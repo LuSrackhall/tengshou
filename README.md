@@ -10,10 +10,10 @@
 
 ## 当前能力（B2 + B3 + B5 + B13 + B6）
 
-- **模板管理（B3）**：导入 `.docx`（Windows 优先用本机 Word 导出，其他平台用
-  LibreOffice headless；也可直接导入已导出的 PDF）；界面用 PDF.js 显示转换后的
-  PDF 页面，拖框绑定合同/相对方字段、甲乙方签名与公章位置；每次保存生成新版本，
-  旧合同仍引用旧版本重出；用样例或真实合同预览后生成套印 PDF。细节见
+- **模板管理（B3）**：导入 `.docx`（Windows 优先用本机 Word 导出，无真实 Word 时自动
+  尝试 WPS，其他平台用 LibreOffice headless；也可直接导入已导出的 PDF）；界面用
+  PDF.js 显示转换后的 PDF 页面，拖框绑定合同/相对方字段、甲乙方签名与公章位置；每次
+  保存生成新版本，旧合同仍引用旧版本重出；用样例或真实合同预览后生成套印 PDF。细节见
   [docs/b3-templates.md](docs/b3-templates.md)。
 - **首装引导与模板向导（B8）**：第一次打开从「我有一份上级模板」开始，
   按五步完成导入、标定、样例预览、试生成与第一份合同；引导内的样例与试生成
@@ -242,7 +242,7 @@ internal/httpapi/       本地 HTTP 服务、台账界面、签名页与应用�
 internal/sign/          一次性签名会话与手写 PNG 归一化
 internal/seal/          公章图片校验、白底透明化与裁剪
 internal/service/       可写业务层：字段、档案、合同、签名、模板、Excel、变更记录
-internal/doctopdf/      Word → PDF 转换（Word COM / LibreOffice headless）
+internal/doctopdf/      Word → PDF 转换（Word / WPS COM / LibreOffice headless）
 internal/overlay/       PDF 套印引擎：定位文字、签名与公章并输出最终 PDF
 internal/mcp/           B6 MCP stdio 连接器与回环 HTTP 客户端
 internal/mcpconn/       桌面 / CLI 共用的 mcp 子命令实现
@@ -260,7 +260,7 @@ internal/model/         稳定数据结构（对外 JSON 契约）
   由 agent 自行填写。
 - B3 模板做得是「Word 是唯一编辑入口 → PDF 高保真 → 位置映射」；不做 HTML
   直接编辑、不做向导式生成、v0.1 不做动态循环表格。PDF 模板需要本机有 Word
-  （Windows）或 LibreOffice 才能从 .docx 转换，否则可导入已导出的 PDF。
+  或 WPS（均 Windows）或 LibreOffice 才能从 .docx 转换，否则可导入已导出的 PDF。
 - B6 MCP 连接器已交付：只读数据 + 新建字段 / 档案 / 合同草稿，不含删除、修改
   或批量破坏性写接口。
 - 手机扫码页 B5 只做手写签名；手机填表 / 信息采集由 D7 边界决定。

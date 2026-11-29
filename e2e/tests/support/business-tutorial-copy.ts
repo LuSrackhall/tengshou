@@ -26,7 +26,7 @@ export const TUTORIAL_COPY: Record<string, TutorialCopy> = {
     title: "开始前：确认 Word → PDF 转换器可用",
     seq: "准备",
     do: [
-      "确认电脑已安装 Microsoft Word（仅 Windows 可用）或 LibreOffice（Windows / macOS / Linux 均可）。",
+      "确认电脑已安装 Microsoft Word、WPS（均仅 Windows 可用）或 LibreOffice（Windows / macOS / Linux 均可）。",
       "首次打开腾手时，新手引导的「本机自检」会检查 Word 转换是否可用；也可以直接导入模板，导入时会实际使用转换器。",
     ],
     see: [
@@ -34,7 +34,7 @@ export const TUTORIAL_COPY: Record<string, TutorialCopy> = {
       "没有可用转换器时，Word 模板无法转成 PDF，后面的步骤都走不下去。",
     ],
     note: [
-      "Windows 装了 Word 会优先用 Word；没装 Word 就装 LibreOffice，效果一样。",
+      "Windows 装了 Word 会优先用 Word；没装 Word 时会自动尝试 WPS，都没有再装 LibreOffice，效果一样。",
       "macOS 请用 LibreOffice（brew install --cask libreoffice）。",
     ],
   },

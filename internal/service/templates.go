@@ -24,7 +24,6 @@ import (
 
 	"github.com/tdewolff/canvas"
 
-	"github.com/LuSrackhall/tengshou/internal/doctopdf"
 	"github.com/LuSrackhall/tengshou/internal/model"
 	"github.com/LuSrackhall/tengshou/internal/overlay"
 	"github.com/LuSrackhall/tengshou/internal/pdfdoc"
@@ -65,11 +64,6 @@ func (s *Service) FontFamily() (*canvas.FontFamily, error) {
 		return nil, business("font_unavailable", "找不到中文字体，无法生成套印文字：%s", s.fontErr.Error())
 	}
 	return s.font, nil
-}
-
-// Converters lists docx→PDF converter availability for the UI.
-func (s *Service) Converters() []doctopdf.Availability {
-	return s.converters.Availability()
 }
 
 // TemplateImportInput is one uploaded template file.

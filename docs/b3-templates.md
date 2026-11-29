@@ -188,7 +188,8 @@ pdfcpu 使用 `api.PDFMultiWatermarkForReadSeeker` + `api.AddWatermarks`：套�
   跳过）；Word / WPS 的真实 COM 导出仅 Windows 可用（CI 由三端 E2E 的
   LibreOffice 路径兜底，WPS 由用户 Windows 真机验收）。
 - `internal/service`：除原有导入编排外，覆盖「系统默认指定转换器」「手动模式优先」
-  「手动不可用回退唯一可用」「多可用且无法跟随默认时阻断导入（converter_selection_required）」。`internal/httpapi`：导入/列表/PDF 下载/非法映射 422/预览/生成（缺少摘要 409）/
+  「手动不可用回退唯一可用」「多可用且无法跟随默认时阻断导入（converter_selection_required）」。
+- `internal/httpapi`：导入/列表/PDF 下载/非法映射 422/预览/生成（缺少摘要 409）/
   输出文件下载/转换器选择响应/转换器设置读写/PDF.js 静态资源与 CSP。
 - 桌面界面：用无头 Chrome 驱动完整流程（打开模板页 → 打开编辑器 → 拖动框
   x 从 120→160 → 新增位置 → 保存 v3 → 真实合同预览 → 生成 PDF），无控制台错误。

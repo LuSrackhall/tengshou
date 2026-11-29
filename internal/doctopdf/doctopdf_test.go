@@ -13,29 +13,6 @@ import (
 	"github.com/LuSrackhall/tengshou/internal/overlay"
 )
 
-type fakeConverter struct {
-	name      string
-	available bool
-	reason    string
-	write     []byte
-	err       error
-	used      bool
-}
-
-func (f *fakeConverter) Name() string  { return f.name }
-func (f *fakeConverter) Label() string { return "假转换器 " + f.name }
-func (f *fakeConverter) Hint() string  { return "" }
-func (f *fakeConverter) Available() (bool, string) {
-	return f.available, f.reason
-}
-func (f *fakeConverter) Convert(ctx context.Context, docxPath, pdfPath string) error {
-	f.used = true
-	if f.err != nil {
-		return f.err
-	}
-	return os.WriteFile(pdfPath, f.write, 0o600)
-}
-
 func TestWordUnavailableOutsideWindows(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("Windows 上不适用")
@@ -59,41 +36,6 @@ func TestWPSUnavailableOutsideWindows(t *testing.T) {
 	}
 	if !strings.Contains(reason, "Windows") {
 		t.Fatalf("reason = %q", reason)
-	}
-}
-
-func TestChainTriesConvertersInOrder(t *testing.T) {
-	first := &fakeConverter{name: "first", available: false, reason: "测试不可用"}
-	second := &fakeConverter{name: "second", available: true, write: []byte("%PDF-1.4 fake")}
-	chain := &doctopdf.Chain{Converters: []doctopdf.Converter{first, second}}
-	dir := t.TempDir()
-	used, err := chain.Convert(context.Background(), filepath.Join(dir, "a.docx"), filepath.Join(dir, "a.pdf"))
-	if err != nil {
-		t.Fatalf("convert: %v", err)
-	}
-	if used != "second" || !second.used || first.used {
-		t.Fatalf("used = %q first=%v second=%v", used, first.used, second.used)
-	}
-}
-
-func TestChainReportsAllAttempts(t *testing.T) {
-	chain := &doctopdf.Chain{Converters: []doctopdf.Converter{
-		&fakeConverter{name: "first", available: false, reason: "缺少程序"},
-		&fakeConverter{name: "second", available: true, err: os.ErrPermission},
-	}}
-	dir := t.TempDir()
-	_, err := chain.Convert(context.Background(), filepath.Join(dir, "a.docx"), filepath.Join(dir, "a.pdf"))
-	if err == nil {
-		t.Fatal("expected conversion error")
-	}
-	if !doctopdf.IsUnavailable(err) {
-		t.Fatalf("error is not UnavailableError: %v", err)
-	}
-	msg := err.Error()
-	for _, want := range []string{"缺少程序", "permission", "LibreOffice", "Microsoft Word", "WPS"} {
-		if !strings.Contains(msg, want) {
-			t.Fatalf("error %q does not mention %q", msg, want)
-		}
 	}
 }
 

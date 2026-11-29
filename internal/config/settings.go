@@ -6,7 +6,10 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"strings"
 	"sync"
+
+	"github.com/LuSrackhall/tengshou/internal/doctopdf"
 )
 
 // Settings is a live, concurrency-safe view of the mutable application
@@ -54,6 +57,40 @@ func (s *Settings) SetMCPWriteEnabled(enabled bool) error {
 	}
 	next := s.cfg
 	next.MCP.WriteEnabled = enabled
+	if err := Save(s.paths, next); err != nil {
+		return err
+	}
+	s.cfg = next
+	return nil
+}
+
+// ConverterMode returns the persisted docx→PDF converter mode (auto when
+// unset or unreadable). The stored value is normalized on load, so callers
+// always see one of auto / word / wps / libreoffice.
+func (s *Settings) ConverterMode() string {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	if mode, valid := doctopdf.NormalizeMode(s.cfg.Converter.Mode); valid {
+		return mode
+	}
+	return doctopdf.ModeAuto
+}
+
+// SetConverterMode persists one of auto / word / wps / libreoffice for the
+// next conversion. The in-memory value only changes after the atomic config
+// write succeeds.
+func (s *Settings) SetConverterMode(mode string) error {
+	normalized, valid := doctopdf.NormalizeMode(mode)
+	if !valid || strings.TrimSpace(mode) == "" {
+		return fmt.Errorf("未知的转换器设置 %q", mode)
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.cfg.Converter.Mode == normalized {
+		return nil
+	}
+	next := s.cfg
+	next.Converter.Mode = normalized
 	if err := Save(s.paths, next); err != nil {
 		return err
 	}

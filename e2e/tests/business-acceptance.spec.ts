@@ -18,6 +18,13 @@ import { repoRoot } from "./support/app";
 import type { FrameRecorder } from "./support/business-frames";
 import type { PlacementBox } from "./support/business-pdf";
 import {
+  converterNameLabel,
+  describeConverters,
+  describeDefaultApp,
+  readConverterSelection,
+  saveConverterMode,
+} from "./support/business-converters";
+import {
   AcceptanceReport,
   assertEmbeddedPhoneVideos,
 } from "./support/business-report";
@@ -55,46 +62,6 @@ const REQUIRE_DOCX = process.env.E2E_REQUIRE_DOCX === "1";
 const TUTORIAL = isTutorialMode();
 const OUTPUT_DIR = join(repoRoot(), "e2e", "test-results", "business-acceptance");
 const PDF_NAME = "房屋租赁合同-已签字盖章.pdf";
-
-/** 模板详情的 converter 字段 → 报告里的中文名称。 */
-function converterNameLabel(name: string): string {
-  switch (name) {
-    case "word":
-      return "Microsoft Word";
-    case "wps":
-      return "WPS Office";
-    case "libreoffice":
-      return "LibreOffice";
-    case "pdf":
-      return "PDF 直接导入";
-    default:
-      return name || "未知";
-  }
-}
-
-interface ConverterItem {
-  name?: string;
-  label?: string;
-  available?: boolean;
-  detail?: string;
-}
-
-/**
- * 如实描述转换器 API 的返回。Word / WPS 的 available 来自真实 COM 注册探测
- * （Windows 上解析 Word.Application / KWPS.Application 的 LocalServer32），
- * LibreOffice 来自可执行文件探测；不可用时附带原因。
- */
-function describeConverters(items: ConverterItem[]): string {
-  return items
-    .map((item) => {
-      const label = item.label ?? item.name ?? "未知转换器";
-      if (!item.available) {
-        return `${label}：不可用${item.detail ? `（${item.detail}）` : ""}`;
-      }
-      return `${label}：可用${item.detail ? `（${item.detail}）` : ""}`;
-    })
-    .join("；");
-}
 
 /**
  * 打开界面后的三张分镜：新手引导 / 合同台账、本机自检的转换器行、右上角
@@ -189,16 +156,12 @@ test.describe("场景 C：真实业务场景验收（Word 合同 → 签字盖�
         {
           action: "确认 Word → PDF 转换器可用",
           expected:
-            "本机已安装 Microsoft Word、WPS 或 LibreOffice，能把 .docx 合同模板转成 PDF。",
+            "本机已安装可用的转换器；导入时能明确看到将使用哪个（系统默认 / 手动 / 唯一可用），" +
+            "单一可用时不会被强制选择。",
           allowEmptyFrames: true,
         },
         async (frames) => {
-          const converters = await page.request.get(
-            `${app.baseURL}/app/api/v1/converters`,
-          );
-          const converterData = (await converters.json()) as {
-            items?: ConverterItem[];
-          };
+          let converterData = await readConverterSelection(page, app.baseURL);
           const items = converterData.items ?? [];
           const usable = items.find((item) => item.available);
           if (!usable) {
@@ -214,16 +177,44 @@ test.describe("场景 C：真实业务场景验收（Word 合同 → 签字盖�
             }
             test.skip(true, reason);
           }
+          if (REQUIRE_DOCX && converterData.selection_required) {
+            // CI 只装 LibreOffice，必须是「唯一可用」而不是强制选择。
+            throw new Error(
+              "CI 环境只应有一个可用转换器（唯一可用），不应要求先选择",
+            );
+          }
+          if (converterData.selection_required) {
+            // 多个可用且无法跟随系统默认时按用户路径选一次（会持久化）。
+            converterData = await saveConverterMode(
+              page,
+              app.baseURL,
+              usable?.name ?? "libreoffice",
+            );
+            if (converterData.selection_required) {
+              throw new Error("选择了可用转换器后 selection_required 仍为 true");
+            }
+          }
+          const effective = converterData.effective ?? "";
+          if (!effective) {
+            throw new Error("转换器 API 没有返回当前生效的转换器");
+          }
+          const effectiveLabel = converterData.effective_label ?? "";
+          const configured = converterData.configured ?? "auto";
+          const defaultText = describeDefaultApp(converterData.default_app);
           frames.card({
             title: "环境检查（这一步不是用户操作，是后续步骤的前提）",
             tone: "info",
             lines: [
               `转换器 API 状态：${describeConverters(items)}`,
-              "用途：导入 Word 合同时由可用转换器把文档转成 PDF，界面再在 PDF 上标定字段、签名与公章。",
+              `系统默认 .docx 程序：${defaultText}；configured=${configured}；` +
+                `effective=${effective}${effectiveLabel ? `（${effectiveLabel}）` : ""}`,
+              "用途：导入 Word 合同时按这个选择把文档转成 PDF，界面再在 PDF 上标定字段、签名与公章。",
             ],
           });
           return (
             `转换器 API 状态：${describeConverters(items)}。` +
+            `系统默认 .docx 程序：${defaultText}；当前生效：` +
+            `${effectiveLabel || effective}（configured=${configured}）。` +
             "实际使用的转换器在模板导入后以模板详情的 converter 字段为准。"
           );
         },

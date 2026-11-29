@@ -5,6 +5,9 @@
 //   internal/service/templates.go    TemplateImportResult / TemplatePreviewResult /
 //                                    TemplateRenderResult
 //   internal/doctopdf/convert.go     Availability（转换程序可用性）
+//   internal/doctopdf/defaultapp.go  DefaultApp（系统默认 .docx 程序分类）
+//   internal/doctopdf/selection.go   Selection / converter.mode 生效规则
+//   internal/httpapi/convertersapi.go GET /converters 与 /settings/converter 包装
 //   internal/httpapi/templateapi.go  import / mapping / preview / generate 的响应包装
 
 import type { CheckStatus } from "./common";
@@ -98,7 +101,51 @@ export interface ConverterAvailability {
   hint?: string;
 }
 
-/** GET /converters 的响应包装。 */
-export interface ConvertersResponse {
+/**
+ * 系统默认 .docx 程序的分类结果（doctopdf.DefaultApp）。仅 Windows 会解析
+ * UserChoice → ProgId → CLSID → LocalServer32；其他平台恒为 unknown。
+ */
+export interface ConverterDefaultApp {
+  kind: "word" | "wps" | "libreoffice" | "unknown";
+  /** 显示名；known 时为 Microsoft Word / WPS Office / LibreOffice。 */
+  name: string;
+  prog_id?: string;
+  /** 解析到的可执行文件路径。 */
+  path?: string;
+  /** unknown 时的原因说明。 */
+  detail?: string;
+}
+
+/** 选择来源：系统默认 / 手动指定 / 唯一可用；未生效时为空串。 */
+export type ConverterSelectionSource =
+  | "system_default"
+  | "manual"
+  | "only_available"
+  | "";
+
+/**
+ * GET /converters 与 GET/PUT/POST /settings/converter 的响应
+ * （doctopdf.Selection 的 HTTP 包装）。
+ */
+export interface ConverterSelection {
+  /** 三个转换程序的完整可用性列表。 */
   items: ConverterAvailability[];
+  /** items 中 available=true 的机器名子集。 */
+  available: string[];
+  default_app: ConverterDefaultApp;
+  /** 持久化模式：auto | word | wps | libreoffice。 */
+  configured: string;
+  /** 当前生效的转换器机器名；待选择或没有可用程序时为空串。 */
+  effective: string;
+  effective_label?: string;
+  source: ConverterSelectionSource;
+  /** true = 多个可用转换器且没有系统默认可跟随，导入前必须先选择。 */
+  selection_required: boolean;
+  /** 给用户看的一句说明（将使用谁 / 为什么 / 下一步）。 */
+  message?: string;
+}
+
+/** PUT/POST /settings/converter 的请求体。 */
+export interface ConverterSettingsInput {
+  mode: string;
 }

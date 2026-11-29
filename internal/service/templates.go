@@ -24,7 +24,6 @@ import (
 
 	"github.com/tdewolff/canvas"
 
-	"github.com/LuSrackhall/tengshou/internal/doctopdf"
 	"github.com/LuSrackhall/tengshou/internal/model"
 	"github.com/LuSrackhall/tengshou/internal/overlay"
 	"github.com/LuSrackhall/tengshou/internal/pdfdoc"
@@ -65,11 +64,6 @@ func (s *Service) FontFamily() (*canvas.FontFamily, error) {
 		return nil, business("font_unavailable", "找不到中文字体，无法生成套印文字：%s", s.fontErr.Error())
 	}
 	return s.font, nil
-}
-
-// Converters lists docx→PDF converter availability for the UI.
-func (s *Service) Converters() []doctopdf.Availability {
-	return s.converters.Availability()
 }
 
 // TemplateImportInput is one uploaded template file.
@@ -237,20 +231,35 @@ func (s *Service) ImportTemplate(ctx context.Context, in TemplateImportInput) (T
 	pdfRel := sourceRel
 	pdfAbs := sourceAbs
 	if !isPDF {
+		// The system default program and the configured mode decide one
+		// converter up front; nothing falls back silently. A pending choice
+		// blocks the import with a clear next step.
+		selection := s.ConverterSelection()
+		if selection.SelectionRequired {
+			cleanup()
+			return TemplateImportResult{}, business("converter_selection_required", "%s", selection.Message)
+		}
+		conv, ok := s.converters.Converter(selection.Effective)
+		if !ok {
+			cleanup()
+			return TemplateImportResult{}, business("converter_unavailable", "%s", converterUnavailableMessage(selection))
+		}
 		// Word COM / LibreOffice can take 5–30 seconds and report no percentage;
 		// the stage switch is the real, honest signal.
-		in.Progress.Report(ProgressConverting, "正在转换为 PDF（Microsoft Word / WPS / LibreOffice）…", 0, 0)
+		in.Progress.Report(ProgressConverting, converterProgressLabel(selection), 0, 0)
 		convertCtx, cancel := context.WithTimeout(ctx, conversionTimeout)
 		converted := filepath.Join(dirAbs, "converted.pdf")
-		converter, err = s.converters.Convert(convertCtx, sourceAbs, converted)
+		err = conv.Convert(convertCtx, sourceAbs, converted)
 		cancel()
 		if err != nil {
 			cleanup()
-			if doctopdf.IsUnavailable(err) {
-				return TemplateImportResult{}, business("converter_unavailable", "%s", err.Error())
-			}
-			return TemplateImportResult{}, business("convert_failed", "Word 转换失败：%s", err.Error())
+			return TemplateImportResult{}, business("convert_failed", "%s 转换失败：%s", conv.Label(), err.Error())
 		}
+		if info, statErr := os.Stat(converted); statErr != nil || info.Size() == 0 {
+			cleanup()
+			return TemplateImportResult{}, business("convert_failed", "%s 未生成 PDF", conv.Label())
+		}
+		converter = conv.Name()
 		pdfRel = path.Join(dirRel, "template.pdf")
 		pdfAbs, err = s.assetFile(pdfRel)
 		if err != nil {

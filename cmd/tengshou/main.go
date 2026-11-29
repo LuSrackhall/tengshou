@@ -115,7 +115,7 @@ func listenWithFallback(a *app.App) (*httpapi.Server, net.Listener, error) {
 			Service:  a.Service,
 			Logger:   a.Logger,
 			Config:   cfg,
-			Settings: config.NewSettings(a.Paths, cfg),
+			Settings: a.Settings,
 			Version:  version.String(),
 		})
 		ln, err := server.Listen()

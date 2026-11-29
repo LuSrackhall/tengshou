@@ -5,18 +5,26 @@
 // v0.4 起导入走后台任务（job 化）：弹窗只负责收集名称与展示真实阶段进度
 // （saving → converting → parsing），启动与轮询由 TemplatesView 持有，因此
 // 等待期间关闭弹窗后任务继续，完成后模板自动出现在列表。
+//
+// 转换器（te-yyv8d）：默认跟随系统默认 .docx 程序，这里展示「将使用谁」并
+// 允许切换；多个可用且无法跟随默认时必须先选择，导入按钮在待选择时禁用。
 import { computed, onBeforeUnmount, onMounted, ref } from "vue";
 import type {
   ConverterAvailability,
+  ConverterSelection,
   JobSnapshot,
   TemplateMutationResponse,
 } from "../../api/types";
+import ConverterSelect from "../common/ConverterSelect.vue";
 import ProgressPanel from "../common/ProgressPanel.vue";
 import type { ImportErrorState } from "./import";
 
 const props = defineProps<{
   file: File;
-  converters: ConverterAvailability[];
+  /** 转换器选择结果（含系统默认程序与当前生效项）。 */
+  selection: ConverterSelection | null;
+  /** 正在保存转换器选择（禁用下拉，避免连点）。 */
+  savingMode: boolean;
   /** 当前导入任务快照（未开始为 null）。 */
   job: JobSnapshot<TemplateMutationResponse> | null;
   /** 任务失败后的错误（逐字段优先，其次整条文案）。 */
@@ -26,6 +34,7 @@ const props = defineProps<{
 const emit = defineEmits<{
   close: [];
   submit: [name: string];
+  selectMode: [mode: string];
 }>();
 
 const name = ref(props.file.name.replace(/\.[^.]+$/, ""));
@@ -35,10 +44,52 @@ const ext = (props.file.name.match(/\.[^.]+$/) ?? [""])[0].toLowerCase();
 const isPDF = ext === ".pdf";
 const sizeMB = (props.file.size / 1024 / 1024).toFixed(2);
 
+const converters = computed<ConverterAvailability[]>(
+  () => props.selection?.items ?? [],
+);
 const anyConverter = computed(() =>
-  props.converters.some((converter) => converter.available),
+  converters.value.some((converter) => converter.available),
 );
 const showWarning = computed(() => !isPDF && !anyConverter.value);
+const selectionRequired = computed(
+  () => !isPDF && (props.selection?.selection_required ?? false),
+);
+
+const SOURCE_LABELS: Record<string, string> = {
+  system_default: "系统默认",
+  manual: "手动指定",
+  only_available: "唯一可用",
+};
+
+const converterHeadline = computed(() => {
+  if (isPDF) {
+    return "";
+  }
+  const selection = props.selection;
+  if (!selection) {
+    return "正在读取转换器…";
+  }
+  if (selection.selection_required) {
+    return "待选择：检测到多个可用转换程序，请先选择。";
+  }
+  if (!selection.effective) {
+    return "没有可用的转换程序。";
+  }
+  const label = selection.effective_label ?? selection.effective;
+  const source = SOURCE_LABELS[selection.source] ?? "";
+  return `将使用：${label}${source ? `（${source}）` : ""}`;
+});
+
+const converterHint = computed(() => {
+  const selection = props.selection;
+  if (isPDF) {
+    return "直接作为模板 PDF 导入，不经过转换器。";
+  }
+  if (selection?.message) {
+    return selection.message;
+  }
+  return "默认跟随系统 .docx 默认程序；可在这里切换，选择会记住。";
+});
 
 function converterText(converter: ConverterAvailability): string {
   const detail = converter.detail ?? "";
@@ -59,7 +110,7 @@ function onKeydown(event: KeyboardEvent): void {
 }
 
 function submit(): void {
-  if (running.value) {
+  if (running.value || selectionRequired.value) {
     return;
   }
   emit("submit", name.value.trim());
@@ -94,7 +145,11 @@ onBeforeUnmount(() => {
             <div v-else-if="errors && errors.message" class="form-errors">{{ errors.message }}</div>
           </div>
           <ProgressPanel v-if="job && job.status === 'running'" :job="job" />
-          <div v-if="showWarning && !running" class="warning-list">
+          <div v-if="selectionRequired && !running" class="warning-list">
+            检测到多个可用转换程序，请先在上方选择要使用哪一个（选一次会记住），再导入；
+            也可以先用 Word / WPS 把文档另存为 PDF，再导入 PDF。
+          </div>
+          <div v-else-if="showWarning && !running" class="warning-list">
             本机未检测到 Microsoft Word、WPS 或 LibreOffice。Word 转换会失败；
             可以安装 Microsoft Word、WPS（Windows）或 LibreOffice（免费），或先用 Word / WPS 将文档另存为 PDF，再导入 PDF。
           </div>
@@ -118,16 +173,24 @@ onBeforeUnmount(() => {
               </span>
             </div>
             <div class="field full">
-              <label>转换程序</label>
+              <label>转换器</label>
+              <div class="converter-summary">
+                <strong v-if="!isPDF" class="mono">{{ converterHeadline }}</strong>
+                <ConverterSelect
+                  v-if="!isPDF"
+                  :mode="selection?.configured ?? 'auto'"
+                  :items="converters"
+                  :disabled="running || savingMode"
+                  @select="emit('selectMode', $event)"
+                />
+              </div>
+              <span class="help">{{ converterHint }}</span>
               <ul class="import-notes">
                 <li v-for="converter in converters" :key="converter.name">
                   {{ converterText(converter) }}
                 </li>
                 <li v-if="!converters.length">未检测到转换程序</li>
               </ul>
-              <span v-if="!isPDF" class="help">
-                优先使用本机 Microsoft Word（Windows，保真度最高）；Windows 上未安装 Word 时尝试 WPS；否则用 LibreOffice，可能出现细微排版差异。
-              </span>
             </div>
           </div>
           <p v-if="running" class="hint">
@@ -136,7 +199,12 @@ onBeforeUnmount(() => {
         </div>
         <div class="modal-foot">
           <button type="button" @click="close">{{ running ? "转到后台" : "取消" }}</button>
-          <button type="button" class="primary" :disabled="running" @click="submit">
+          <button
+            type="button"
+            class="primary"
+            :disabled="running || selectionRequired"
+            @click="submit"
+          >
             {{ running ? "导入中…" : "导入" }}
           </button>
         </div>

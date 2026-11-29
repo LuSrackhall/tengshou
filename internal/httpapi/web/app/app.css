@@ -252,6 +252,8 @@ button.link {
 .import-mapping select { width: 100%; }
 .import-notes { color: var(--muted); font-size: 13px; margin: 0 0 14px; padding-left: 18px; }
 .import-notes li { margin: 3px 0; }
+.converter-summary { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; margin: 2px 0 6px; }
+.converter-summary .converter-select { min-width: 220px; max-width: 360px; }
 .import-summary { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 12px; }
 .row-errors { color: var(--danger); font-size: 12.5px; white-space: normal; margin: 0; padding-left: 16px; }
 .row-warnings { color: var(--warn); font-size: 12.5px; white-space: normal; margin: 0; padding-left: 16px; }

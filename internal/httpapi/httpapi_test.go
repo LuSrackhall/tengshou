@@ -116,6 +116,9 @@ func newFixtureWithOptions(t *testing.T, opts fixtureOptions) *fixture {
 			func(ctx context.Context, dest string) error { return st.Snapshot(dest) },
 			func(ctx context.Context) (int, error) { return st.SchemaVersion() }))
 		settings = config.NewSettings(paths, cfg)
+		// The service reads converter.mode through the same live settings
+		// object the HTTP layer writes, so flipping it applies immediately.
+		svc.SetConverterModeProvider(settings.ConverterMode)
 	}
 	server := httpapi.New(httpapi.Options{
 		Reader:                 reader,

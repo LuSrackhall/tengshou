@@ -20,10 +20,11 @@ import {
   listConverters,
   listTemplates,
   startTemplateImportJob,
+  updateConverterSettings,
 } from "../../api/endpoints";
 import type {
   Contract,
-  ConverterAvailability,
+  ConverterSelection,
   Template,
   TemplateMutationResponse,
 } from "../../api/types";
@@ -66,7 +67,8 @@ interface ImportPayload {
   file: File;
   /** 文件内容的 base64（不含 data: 前缀）。 */
   base64: string;
-  converters: ConverterAvailability[];
+  /** 转换器选择结果：系统默认程序、可用性与当前生效项。 */
+  selection: ConverterSelection | null;
 }
 
 interface EditorPayload {
@@ -81,6 +83,8 @@ const activeQuery = ref("");
 const loaded = ref(false);
 const importPayload = ref<ImportPayload | null>(null);
 const importError = ref<ImportErrorState | null>(null);
+/** 正在保存转换器选择：禁用下拉，避免连点重复写 config。 */
+const converterSaving = ref(false);
 /* 导入任务由本域持有而不是弹窗：关闭弹窗后轮询继续，完成后按「后台完成」
    链路刷新列表；弹窗仍在时保持原有「导入后自动打开标定编辑器」。 */
 const {
@@ -183,8 +187,33 @@ async function onImportFile(event: Event): Promise<void> {
   importPayload.value = {
     file,
     base64,
-    converters: converterData?.items ?? [],
+    selection: converterData,
   };
+}
+
+/**
+ * 在导入弹窗内切换转换器：持久化到 config（自动 / word / wps / libreoffice），
+ * 再用最新选择刷新弹窗。后端同一开关也决定实际使用的转换器。
+ */
+async function selectConverterMode(mode: string): Promise<void> {
+  if (converterSaving.value) {
+    return;
+  }
+  converterSaving.value = true;
+  try {
+    const selection = await updateConverterSettings({ mode });
+    if (importPayload.value) {
+      importPayload.value = { ...importPayload.value, selection };
+    }
+    const label =
+      selection.effective_label ||
+      (mode === "auto" ? "自动（跟随系统默认）" : mode);
+    toast(`转换器已切换：${label}（已记住）`);
+  } catch (error) {
+    toast(errorMessage(error), true);
+  } finally {
+    converterSaving.value = false;
+  }
 }
 
 function openEditor(template: Template, action?: TemplateEditorAction): void {
@@ -404,8 +433,9 @@ onBeforeUnmount(() => {
     <button type="button" id="refreshTemplatesBtn" @click="fetchData">刷新</button>
   </div>
   <p class="hint">
-    导入您自己的 Word 合同模板（.docx）：本机有 Word 时直接用 Word 转成 PDF，Windows 上没有
-    Word 时尝试 WPS，否则用 LibreOffice 或先另存为 PDF 导入。转换后以 PDF 页面显示，拖框标定字段、签名和公章位置。
+    导入您自己的 Word 合同模板（.docx）：默认跟随系统默认 .docx 程序（Windows 上可用
+    Microsoft Word / WPS / LibreOffice），macOS / Linux 用 LibreOffice；导入弹窗会显示将使用哪个转换器，
+    也可以手动切换并记住。转换后以 PDF 页面显示，拖框标定字段、签名和公章位置。
     每次保存都会生成新版本，旧合同仍按旧版本重出。
   </p>
   <div id="templateSummary" class="summary">{{ loaded ? summary : "" }}</div>
@@ -457,11 +487,13 @@ onBeforeUnmount(() => {
   <TemplateImportModal
     v-if="importPayload"
     :file="importPayload.file"
-    :converters="importPayload.converters"
+    :selection="importPayload.selection"
+    :saving-mode="converterSaving"
     :job="importJob"
     :errors="importError"
     @close="closeImport"
     @submit="startImport"
+    @select-mode="selectConverterMode"
   />
   <TemplateEditor
     v-if="editor"

@@ -2,17 +2,16 @@
 //
 // The user only ever edits a Word document; 腾手 stores the original file and
 // uses the PDF for faithful preview and for overlaying contract data. On
-// Windows an installed Microsoft Word is preferred because its export is
-// pixel-faithful to what the user saw; WPS Office (also Windows-only) is tried
-// next. LibreOffice headless is the fallback on every platform. The converters
-// are interfaces so tests (and CI machines with neither program) can substitute
-// a fake and skip real conversions.
+// Windows the converter follows the system default .docx program (Word, WPS
+// Office or LibreOffice) and the user can pin one in settings; elsewhere
+// LibreOffice headless is the single path. The converters are interfaces so
+// tests (and CI machines without these programs) can substitute a fake and
+// skip real conversions.
 package doctopdf
 
 import (
 	"context"
 	"errors"
-	"fmt"
 	"os"
 	"os/exec"
 	"strings"
@@ -44,15 +43,41 @@ type Availability struct {
 	Hint      string `json:"hint,omitempty"`
 }
 
-// Chain tries converters in order and reports the one that succeeded.
+// Chain groups the converters known to this installation. The app import path
+// resolves one effective converter with Selection before calling it.
 type Chain struct {
 	Converters []Converter
+	// DefaultApp overrides the platform .docx default-program probe. It is
+	// used by tests; nil means DefaultDocxApp.
+	DefaultApp func() DefaultApp
 }
 
-// DefaultChain prefers Microsoft Word (Windows only), then WPS Office (Windows
-// only), and falls back to LibreOffice headless.
+// DefaultChain lists Microsoft Word (Windows only), WPS Office (Windows only)
+// and LibreOffice headless. The effective converter comes from Selection.
 func DefaultChain() *Chain {
 	return &Chain{Converters: []Converter{NewWord(), NewWPS(), NewLibreOffice()}}
+}
+
+// Selection resolves the effective converter for the persisted mode, using
+// the system default .docx program and the current availability.
+func (c *Chain) Selection(configured string) Selection {
+	def := DefaultApp{Kind: DefaultAppUnknown, Name: "未知"}
+	if c.DefaultApp != nil {
+		def = c.DefaultApp()
+	} else {
+		def = DefaultDocxApp()
+	}
+	return ResolveSelection(configured, def, c.Availability())
+}
+
+// Converter returns the named converter, if the chain knows it.
+func (c *Chain) Converter(name string) (Converter, bool) {
+	for _, conv := range c.Converters {
+		if conv.Name() == name {
+			return conv, true
+		}
+	}
+	return nil, false
 }
 
 // Availability lists every converter's state for the UI.
@@ -71,29 +96,6 @@ func (c *Chain) Availability() []Availability {
 	return out
 }
 
-// Convert runs the first available converter. It returns the converter name.
-// When nothing works the error lists what was tried and how to recover.
-func (c *Chain) Convert(ctx context.Context, docxPath, pdfPath string) (string, error) {
-	var attempts []string
-	for _, conv := range c.Converters {
-		ok, detail := conv.Available()
-		if !ok {
-			attempts = append(attempts, fmt.Sprintf("%s 不可用（%s）", conv.Label(), detail))
-			continue
-		}
-		if err := conv.Convert(ctx, docxPath, pdfPath); err == nil {
-			if info, statErr := os.Stat(pdfPath); statErr == nil && info.Size() > 0 {
-				return conv.Name(), nil
-			}
-			attempts = append(attempts, fmt.Sprintf("%s 未生成 PDF", conv.Label()))
-			continue
-		} else {
-			attempts = append(attempts, fmt.Sprintf("%s 失败：%s", conv.Label(), compactError(err)))
-		}
-	}
-	return "", &UnavailableError{Attempts: attempts}
-}
-
 // UnavailableError means no converter could produce a PDF.
 type UnavailableError struct {
 	Attempts []string
@@ -107,12 +109,6 @@ func (e *UnavailableError) Error() string {
 	return "无法把 Word 文档转换为 PDF（" + tried + "）。请安装 Microsoft Word 或 WPS（仅 Windows）或 " +
 		"LibreOffice（https://www.libreoffice.org/download/ ，macOS / Windows / Linux 均可），安装后重试；" +
 		"也可以先用 Word / WPS 将文档另存为 PDF，再直接导入 PDF。"
-}
-
-// IsUnavailable reports whether err means no converter is usable.
-func IsUnavailable(err error) bool {
-	var target *UnavailableError
-	return errors.As(err, &target)
 }
 
 // findExecutable looks for the first existing executable among names and

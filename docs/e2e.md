@@ -161,8 +161,9 @@ main 已全绿」的发版前提变成机制，不重跑 E2E），再用 `gh run
 主流程：
 
 1. 导入 `e2e/fixtures/contracts/房屋租赁合同.docx`（v0.3 租赁定稿：3 页、
-   24 个标定位置、12 个动态字段），产品调用转换器（Windows 优先 Microsoft
-   Word，其余平台用 LibreOffice）转成 PDF 并自动进入标定编辑器；
+   24 个标定位置、12 个动态字段），产品按转换器选择导出（Windows 跟随系统
+   默认 `.docx` 程序，macOS / Linux 用 LibreOffice）转成 PDF 并自动进入标定
+   编辑器；
 2. 在「字段」页建立 12 个租赁合同字段（租赁用途、月租金/大写、付款周期、
    押金/大写、交付日期、提前退租通知天数、逾期天数、违约金、费用承担方、
    其他约定），并按「租期 / 租金与押金 / 费用与违约 / 其他约定」分组；
@@ -196,8 +197,9 @@ main 已全绿」的发版前提变成机制，不重跑 E2E），再用 `gh run
 - 本场景在 Linux、Windows、macOS 三端 CI 都真实运行（见下方「场景 × 平台矩阵」）；
   CI 三端都安装转换器并设 `E2E_REQUIRE_DOCX=1`，转换器缺失必须失败，不允许静默跳过。
 - 本地运行前需自行安装转换器：
-  - Windows：Microsoft Word（产品优先用 COM 导出；未安装真实 Word 时依次尝试
-    WPS 与 LibreOffice），或 LibreOffice；
+  - Windows：Microsoft Word / WPS / LibreOffice 任选其一；产品默认跟随系统
+    `.docx` 默认程序，无法跟随且多个可用时验收脚本会通过
+    `POST /app/api/v1/settings/converter` 选一次再继续；
   - macOS / Linux：LibreOffice（产品的 Word/WPS COM 转换仅支持 Windows，macOS 上的
     Word 不参与自动转换）。
 - 本机没有可用转换器且未设 `E2E_REQUIRE_DOCX=1` 时，用例以中文原因 `test.skip`，
@@ -207,8 +209,11 @@ main 已全绿」的发版前提变成机制，不重跑 E2E），再用 `gh run
   并保留步骤内嵌播放器。macOS 可用 `brew install ffmpeg`，Windows 可用
   `choco install ffmpeg`；CI 三端与教程任务都会安装并校验。
 - 报告「运行环境」行写明平台与浏览器项目；转换器步骤展示 `/app/api/v1/converters`
-  的真实状态，导入后以模板详情的 `converter` 字段说明**实际使用**的转换器
-  （Windows 未安装 Word 时会回退 WPS 或 LibreOffice，报告不会声称 Word 可用）。
+  的真实状态（三个转换器、系统默认 `.docx` 程序、`configured` / `effective`），
+  导入后以模板详情的 `converter` 字段说明**实际使用**的转换器
+  （Windows 未安装 Word 时会按默认程序或用户选择使用 WPS / LibreOffice，报告
+  不会声称 Word 可用）。CI 只有 LibreOffice 一个可用项，必须走「唯一可用」
+  路径，不得要求先选择。
 - 扫码签名要求 `allow_lan=true`，本场景启动的 serve **不带** `--loopback`
   （`business-fixture.ts`），测试仍以 127.0.0.1 访问。
 
@@ -266,8 +271,8 @@ npm run report                    # 打开 HTML 报告
 | --- | --- | --- | --- |
 | A 合同主流程 | 运行 | 运行 | 运行 |
 | B MCP 跨层联动 | 运行 | 运行 | 运行 |
-| C 真实业务场景验收 | 运行（LibreOffice） | 运行（装有 Word 时优先 Word，其次 WPS，否则回退 LibreOffice） | 运行（LibreOffice） |
-| H 长操作真实进度 | 运行（LibreOffice） | 运行（同 C 的转换链） | 运行（LibreOffice） |
+| C 真实业务场景验收 | 运行（LibreOffice） | 运行（跟随系统默认；多个可用且无法跟随时脚本先选择一次） | 运行（LibreOffice） |
+| H 长操作真实进度 | 运行（LibreOffice） | 运行（同 C 的转换器选择） | 运行（LibreOffice） |
 
 CI 的 `e2e` job 在每一端都安装转换器，并统一设置 `E2E_REQUIRE_DOCX=1`：
 转换器缺失时任务失败，不会跳过场景 C。
@@ -278,10 +283,13 @@ CI 的 `e2e` job 在每一端都安装转换器，并统一设置 `E2E_REQUIRE_D
 | Windows | `choco install libreoffice-fresh -y --no-progress` | `C:\Program Files\LibreOffice\program\soffice.exe` |
 | macOS | `brew install --cask libreoffice` | `/Applications/LibreOffice.app/Contents/MacOS/soffice` |
 
-Windows 上产品的转换链依次尝试 Microsoft Word、WPS Office（均为 COM），最后回退
-LibreOffice。Word/WPS 的可用性来自真实 COM 注册探测（解析 `Word.Application` /
-`KWPS.Application` 的 `LocalServer32`），不再只看 PowerShell 是否存在。报告以导入
-模板记录的 `converter` 字段说明实际使用的转换器，不会把「平台可尝试」写成「可用」。
+Windows 上产品的转换器默认跟随系统默认 `.docx` 程序（`UserChoice` → ProgId →
+CLSID → LocalServer32），可映射到 Microsoft Word、WPS 或 LibreOffice；系统默认
+无法识别或不可用时，唯一可用项直接使用，多个可用项要求先选择。Word/WPS 的可用性
+来自真实 COM 注册探测（解析 `Word.Application` / `KWPS.Application` 的
+`LocalServer32`），不再只看 PowerShell 是否存在。报告以导入模板记录的
+`converter` 字段说明实际使用的转换器，不会把「平台可尝试」写成「可用」；CI
+只安装 LibreOffice，因此固定走「唯一可用」，不会被强制选择卡住。
 
 ## 三端与浏览器
 

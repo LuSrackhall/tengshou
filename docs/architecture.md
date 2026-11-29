@@ -115,9 +115,12 @@
 
 ## PDF 模板与套印（B3）
 
-1. 导入 `.docx`：Windows 优先用 Word COM（PowerShell 调用 Word.Application）导出
-   PDF；没有真实 Word 时自动尝试 WPS COM（同一 PowerShell 通道），其他情况用
-   LibreOffice headless；也可直接导入用户已导出的 PDF。
+1. 导入 `.docx`：Windows 跟随系统默认 .docx 程序（HKCU 的 UserChoice →
+   ProgId → CLSID → LocalServer32），映射到 Microsoft Word / WPS Office /
+   LibreOffice 中已安装的可用项；无法识别或不可用时，仅一个可用项则直接使用
+   （唯一可用），多个可用项要求用户先选择（选择持久化在 config 的
+   `converter.mode`，可随时切回自动）；其他平台固定 LibreOffice headless；
+   也可直接导入用户已导出的 PDF。
 2. `internal/overlay` 用 tdewolff/canvas 生成与模板页等尺寸的透明套印层：按标定
    位置绘制中文文字（自动换行/缩字号）、签名与公章 PNG。
 3. pdfcpu v0.11.0 以多页 PDF 水印方式把套印层逐页贴到模板 PDF（Scale=1、

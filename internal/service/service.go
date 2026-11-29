@@ -41,6 +41,9 @@ type Service struct {
 	// converters turns imported Word documents into PDF (B3). Callers may
 	// replace the chain, e.g. in tests.
 	converters *doctopdf.Chain
+	// converterMode reads the live converter.mode setting. It is injected by
+	// the app layer so a selection made in the UI applies to the next import.
+	converterMode func() string
 	// backupMgr builds and stages full data backup packages (B9).
 	backupMgr *backup.Manager
 	// fontLoader lazily resolves the CJK font used for template overlays.
@@ -59,12 +62,33 @@ func New(st *store.Store, rd *store.Reader, actor string) *Service {
 		actor = OSUser()
 	}
 	return &Service{
-		st:         st,
-		rd:         rd,
-		actor:      actor,
-		now:        func() time.Time { return model.Now() },
-		converters: doctopdf.DefaultChain(),
+		st:            st,
+		rd:            rd,
+		actor:         actor,
+		now:           func() time.Time { return model.Now() },
+		converters:    doctopdf.DefaultChain(),
+		converterMode: func() string { return doctopdf.ModeAuto },
 	}
+}
+
+// SetConverterModeProvider injects the live reader for the persisted
+// converter.mode setting (auto | word | wps | libreoffice). The default is
+// auto, so tests and library callers keep the follow-the-system behaviour.
+func (s *Service) SetConverterModeProvider(provider func() string) {
+	if provider == nil {
+		provider = func() string { return doctopdf.ModeAuto }
+	}
+	s.converterMode = provider
+}
+
+// SetConverters replaces the converter chain. The app uses DefaultChain;
+// tests use this to exercise selection and import paths without a real
+// Word / WPS / LibreOffice installation.
+func (s *Service) SetConverters(chain *doctopdf.Chain) {
+	if chain == nil {
+		chain = doctopdf.DefaultChain()
+	}
+	s.converters = chain
 }
 
 // OSUser returns a best-effort local user name for the audit log.

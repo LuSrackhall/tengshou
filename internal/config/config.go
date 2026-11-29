@@ -23,12 +23,15 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"log/slog"
 	"net"
 	"os"
 	"path/filepath"
 	"runtime"
 	"strconv"
 	"strings"
+
+	"github.com/LuSrackhall/tengshou/internal/doctopdf"
 )
 
 const (
@@ -107,6 +110,15 @@ type MCP struct {
 	WriteEnabled bool `json:"write_enabled"`
 }
 
+// Converter selects the program that turns imported .docx files into PDF.
+// Mode auto (the default) follows the system default .docx program on
+// Windows; word / wps / libreoffice pin one converter. Unknown values fall
+// back to auto with a warning, so an older or hand-edited config.json never
+// blocks template import.
+type Converter struct {
+	Mode string `json:"mode"`
+}
+
 // Onboarding records first-run guide state (B8). It is UI bookkeeping only:
 // completing, skipping or reopening the guide never writes business data.
 // First-run detection itself is computed from the data directory (no template
@@ -131,6 +143,7 @@ type Config struct {
 	Log          Log          `json:"log"`
 	Signature    Signature    `json:"signature"`
 	MCP          MCP          `json:"mcp"`
+	Converter    Converter    `json:"converter"`
 	Onboarding   Onboarding   `json:"onboarding"`
 	ArchiveReuse ArchiveReuse `json:"archive_reuse"`
 	EnrollEntry  EnrollEntry  `json:"enroll_entry"`
@@ -293,6 +306,9 @@ func Default() Config {
 		MCP: MCP{
 			WriteEnabled: true,
 		},
+		Converter: Converter{
+			Mode: doctopdf.ModeAuto,
+		},
 	}
 }
 
@@ -389,6 +405,13 @@ func (c *Config) normalize(paths Paths) error {
 	}
 	if c.Signature.TTLMinutes <= 0 || c.Signature.TTLMinutes > 120 {
 		c.Signature.TTLMinutes = 10
+	}
+	if mode, valid := doctopdf.NormalizeMode(c.Converter.Mode); valid {
+		c.Converter.Mode = mode
+	} else {
+		slog.Warn("config.json 的 converter.mode 无效，已回退 auto",
+			"value", c.Converter.Mode)
+		c.Converter.Mode = mode
 	}
 	return nil
 }

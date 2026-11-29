@@ -22,12 +22,13 @@ import (
 
 // App owns the long-lived application resources.
 type App struct {
-	Paths   config.Paths
-	Config  config.Config
-	Logger  *slog.Logger
-	Store   *store.Store
-	Reader  *store.Reader
-	Service *service.Service
+	Paths    config.Paths
+	Config   config.Config
+	Settings *config.Settings
+	Logger   *slog.Logger
+	Store    *store.Store
+	Reader   *store.Reader
+	Service  *service.Service
 
 	logCloser io.Closer
 
@@ -73,6 +74,11 @@ func Open(dataDir string) (*App, error) {
 	}
 	svc := service.New(st, reader, cfg.Operator)
 	svc.SetDataDir(paths.Root)
+	// The converter selection (converter.mode) is a live setting: the service
+	// reads it through Settings on every conversion, so flipping it in the UI
+	// applies without a restart.
+	settings := config.NewSettings(paths, cfg)
+	svc.SetConverterModeProvider(settings.ConverterMode)
 	svc.SetBackupManager(backup.New(paths, version.String(),
 		func(ctx context.Context, dest string) error { return st.Snapshot(dest) },
 		func(ctx context.Context) (int, error) { return st.SchemaVersion() },
@@ -80,6 +86,7 @@ func Open(dataDir string) (*App, error) {
 	a := &App{
 		Paths:     paths,
 		Config:    cfg,
+		Settings:  settings,
 		Logger:    logger,
 		Store:     st,
 		Reader:    reader,

@@ -22,7 +22,7 @@ import type {
   BatchGenerateResult,
   BatchPreviewInput,
   BatchPreviewResponse,
-  ConvertersResponse,
+  ConverterSelection,
   DeletedResponse,
   DocumentsQuery,
   List,
@@ -200,6 +200,6 @@ export function downloadDocumentFile(
 /** GET /converters：Word→PDF 转换程序可用性。 */
 export function listConverters(
   options: RequestOptions = {},
-): Promise<ConvertersResponse> {
+): Promise<ConverterSelection> {
   return get("/converters", options);
 }

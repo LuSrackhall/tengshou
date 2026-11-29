@@ -168,3 +168,43 @@ func TestEnrollEntryRotateDisablePersists(t *testing.T) {
 		t.Fatalf("rotate should re-enable with the new token: %q disabled=%v", token, disabled)
 	}
 }
+
+func TestConverterModePersistsAndValidates(t *testing.T) {
+	paths, err := ResolvePaths(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := Load(paths)
+	if err != nil {
+		t.Fatal(err)
+	}
+	settings := NewSettings(paths, cfg)
+	if settings.ConverterMode() != "auto" {
+		t.Fatalf("default converter mode = %q", settings.ConverterMode())
+	}
+	if err := settings.SetConverterMode("wps"); err != nil {
+		t.Fatal(err)
+	}
+	if settings.ConverterMode() != "wps" {
+		t.Fatalf("in-memory converter mode = %q", settings.ConverterMode())
+	}
+	reloaded, err := Load(paths)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if NewSettings(paths, reloaded).ConverterMode() != "wps" {
+		t.Fatal("converter mode was not persisted")
+	}
+	if err := settings.SetConverterMode("bogus"); err == nil {
+		t.Fatal("invalid converter mode should be rejected")
+	}
+	if settings.ConverterMode() != "wps" {
+		t.Fatalf("invalid mode changed the setting to %q", settings.ConverterMode())
+	}
+	if err := settings.SetConverterMode("auto"); err != nil {
+		t.Fatal(err)
+	}
+	if settings.ConverterMode() != "auto" {
+		t.Fatalf("converter mode = %q, want auto", settings.ConverterMode())
+	}
+}

@@ -54,6 +54,7 @@ func (s *Server) handleAppAPIRoot(w http.ResponseWriter, r *http.Request) {
 			"/app/api/v1/enroll-entry/rotate",
 			"/app/api/v1/enroll-entry/disable",
 			"/app/api/v1/settings/archive-reuse",
+			"/app/api/v1/settings/converter",
 			"/app/api/v1/contracts",
 			"/app/api/v1/contracts/years",
 			"/app/api/v1/contracts/{id}",

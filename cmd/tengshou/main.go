@@ -72,7 +72,13 @@ func run() error {
 		Description: "本地合同文书工具",
 		LogLevel:    slog.LevelInfo,
 		Assets: application.AssetOptions{
-			Handler: server.Handler(),
+			// 桌面窗口走 Wails 的进程内资产通道（不监听 TCP）。Wails v3 会给没有
+			// socket 的 webview 请求伪造 RemoteAddr=192.0.2.1:1234（RFC 5737
+			// TEST-NET），WebKit 又把 wails:// 文档的 Origin 序列化成 "null"，
+			// 二者都会让 /app/api/ 的 loopback/origin 守卫 403。包装层只在这条
+			// 进程内通道上把 RemoteAddr 规范为回环、丢弃会被拒绝的 Origin；
+			// 真实网络请求仍走 TCP 监听，withAppGuard 的局域网写入拦截不变。
+			Handler: httpapi.DesktopAssetHandler(server.Handler()),
 		},
 		Mac: application.MacOptions{
 			ApplicationShouldTerminateAfterLastWindowClosed: true,

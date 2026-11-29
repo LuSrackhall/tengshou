@@ -8,11 +8,17 @@
 import { onBeforeUnmount, onMounted, ref } from "vue";
 import {
   getArchiveReuseSettings,
+  getConverterSettings,
   getMCPStatus,
   updateArchiveReuseSettings,
+  updateConverterSettings,
   updateMCPSettings,
 } from "../../api/endpoints";
-import type { ArchiveReuseSettings, MCPStatus } from "../../api/types";
+import type {
+  ArchiveReuseSettings,
+  ConverterSelection,
+  MCPStatus,
+} from "../../api/types";
 import {
   errorMessage,
   subscribeChange,
@@ -26,6 +32,7 @@ import {
   setAgentActivityAnimationsEnabled,
 } from "../../shell/agent-activity";
 import { MCP_ACTOR, fmtDate } from "../../ui/format";
+import ConverterPanel from "./ConverterPanel.vue";
 import MCPAccessPanel from "./MCPAccessPanel.vue";
 
 const status = ref<MCPStatus | null>(null);
@@ -33,6 +40,8 @@ const errorText = ref("");
 const toggling = ref(false);
 const archiveReuse = ref<ArchiveReuseSettings | null>(null);
 const archiveReuseSaving = ref(false);
+const converter = ref<ConverterSelection | null>(null);
+const converterSaving = ref(false);
 
 let unsubTabs: (() => void) | null = null;
 let unsubData: (() => void) | null = null;
@@ -53,6 +62,34 @@ async function loadArchiveReuse(): Promise<void> {
     archiveReuse.value = await getArchiveReuseSettings();
   } catch {
     archiveReuse.value = null;
+  }
+}
+
+async function loadConverter(): Promise<void> {
+  try {
+    converter.value = await getConverterSettings();
+  } catch {
+    converter.value = null;
+  }
+}
+
+/** 切换转换器（自动 / 本机可用项）：持久化后刷新生效结果与系统默认程序。 */
+async function onConverterChange(mode: string): Promise<void> {
+  if (converterSaving.value) {
+    return;
+  }
+  converterSaving.value = true;
+  try {
+    converter.value = await updateConverterSettings({ mode });
+    const label =
+      converter.value.effective_label ||
+      (mode === "auto" ? "自动（跟随系统默认）" : mode);
+    toast(`转换器已切换：${label}（即时生效）`);
+  } catch (error) {
+    toast(errorMessage(error), true);
+    await loadConverter();
+  } finally {
+    converterSaving.value = false;
   }
 }
 
@@ -122,17 +159,20 @@ onMounted(() => {
   if (currentTab.value === "settings") {
     void load();
     void loadArchiveReuse();
+    void loadConverter();
   }
   unsubTabs = subscribeTabChanged((tab) => {
     if (tab === "settings") {
       void load();
       void loadArchiveReuse();
+      void loadConverter();
     }
   });
   unsubData = subscribeDataChanged((detail) => {
     if (currentTab.value === "settings" && detail.entities.includes("settings")) {
       void load();
       void loadArchiveReuse();
+      void loadConverter();
     }
   });
   unsubChanges = subscribeChange((notice) => {
@@ -221,6 +261,11 @@ onBeforeUnmount(() => {
     </div>
     <p v-else class="hint">正在读取 MCP 状态…</p>
     <div class="mcp-grid agent-activity-grid">
+      <ConverterPanel
+        :selection="converter"
+        :saving="converterSaving"
+        @select="onConverterChange"
+      />
       <div class="mcp-card">
         <h3>界面提示</h3>
         <div class="switch-row">

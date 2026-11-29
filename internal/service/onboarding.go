@@ -170,15 +170,17 @@ func (s *Service) checkDatabase(ctx context.Context) OnboardingCheckItem {
 	return item
 }
 
-// checkConverters reports whether Word documents can be converted to PDF.
-// Windows uses Microsoft Word or WPS Office through COM; other platforms use
+// checkConverters reports whether Word documents can be converted to PDF and
+// which program will run: all three converters' states, the system default
+// .docx program and the current effective choice. Windows follows the system
+// default (Word / WPS / LibreOffice, switchable); other platforms use
 // LibreOffice. Importing a PDF directly never depends on any of them.
 func (s *Service) checkConverters() OnboardingCheckItem {
 	item := OnboardingCheckItem{ID: "converter", Label: "Word 转 PDF（模板导入）", Target: "templates"}
-	list := s.Converters()
+	selection := s.ConverterSelection()
+	parts := make([]string, 0, len(selection.Available))
 	available := false
-	parts := make([]string, 0, len(list))
-	for _, conv := range list {
+	for _, conv := range selection.Available {
 		label := conv.Label
 		switch conv.Name {
 		case "word":
@@ -193,13 +195,22 @@ func (s *Service) checkConverters() OnboardingCheckItem {
 		}
 		parts = append(parts, label+"（"+state+"）")
 	}
-	item.Detail = strings.Join(parts, "；") + "。也可以直接用 Word / WPS 另存为 PDF 后导入 PDF，不需要转换程序。"
-	if !available {
+	item.Detail = strings.Join(parts, "；") +
+		"。系统默认 .docx 程序：" + converterDefaultAppText(selection.DefaultApp) +
+		"；当前生效：" + converterEffectiveText(selection) +
+		"。也可以直接用 Word / WPS 另存为 PDF 后导入 PDF，不需要转换程序。"
+	switch {
+	case selection.SelectionRequired:
+		item.Status = CheckStatusWarn
+		item.Target = "settings"
+		item.Action = "在「设置」页或导入模板时选择要使用的转换程序（" +
+			converterUsableLabels(selection) + "），选一次会记住；也可以先用 Word / WPS 另存为 PDF 后导入 PDF"
+	case !available:
 		item.Status = CheckStatusWarn
 		item.Action = "安装 Microsoft Word 或 WPS（Windows）或 LibreOffice（免费），也可以用 Word / WPS 把模板另存为 PDF 后直接导入 PDF"
-		return item
+	default:
+		item.Status = CheckStatusOK
 	}
-	item.Status = CheckStatusOK
 	return item
 }
 

@@ -10,8 +10,9 @@
 
 ## 当前能力（B2 + B3 + B5 + B13 + B6）
 
-- **模板管理（B3）**：导入 `.docx`（Windows 优先用本机 Word 导出，无真实 Word 时自动
-  尝试 WPS，其他平台用 LibreOffice headless；也可直接导入已导出的 PDF）；界面用
+- **模板管理（B3）**：导入 `.docx`（Windows 跟随系统默认 .docx 程序，可用 Word / WPS /
+  LibreOffice 并在导入弹窗与设置页随时切换；其他平台用 LibreOffice headless；也可直接
+  导入已导出的 PDF）；界面用
   PDF.js 显示转换后的 PDF 页面，拖框绑定合同/相对方字段、甲乙方签名与公章位置；每次
   保存生成新版本，旧合同仍引用旧版本重出；用样例或真实合同预览后生成套印 PDF。细节见
   [docs/b3-templates.md](docs/b3-templates.md)。
@@ -260,7 +261,9 @@ internal/model/         稳定数据结构（对外 JSON 契约）
   由 agent 自行填写。
 - B3 模板做得是「Word 是唯一编辑入口 → PDF 高保真 → 位置映射」；不做 HTML
   直接编辑、不做向导式生成、v0.1 不做动态循环表格。PDF 模板需要本机有 Word
-  或 WPS（均 Windows）或 LibreOffice 才能从 .docx 转换，否则可导入已导出的 PDF。
+  或 WPS（均 Windows）或 LibreOffice 才能从 .docx 转换；Windows 默认跟随系统
+  默认 .docx 程序，macOS / Linux 固定 LibreOffice，也可以手动切换并记住，
+  否则可导入已导出的 PDF。
 - B6 MCP 连接器已交付：只读数据 + 新建字段 / 档案 / 合同草稿，不含删除、修改
   或批量破坏性写接口。
 - 手机扫码页 B5 只做手写签名；手机填表 / 信息采集由 D7 边界决定。

@@ -220,7 +220,7 @@ func runServe(dataDir, fontPath string, fontIndex, port int, loopback bool) erro
 		Service:  a.Service,
 		Logger:   a.Logger,
 		Config:   cfg,
-		Settings: config.NewSettings(a.Paths, cfg),
+		Settings: a.Settings,
 		Version:  version.String(),
 	})
 	ln, err := server.Listen()

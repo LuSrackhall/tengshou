@@ -162,3 +162,45 @@ func TestMCPWriteEnabledDefaultsOn(t *testing.T) {
 		t.Fatal("explicit mcp.write_enabled=false should be preserved")
 	}
 }
+
+// TestConverterModeDefaultsAndFallsBack covers REQ-001: converter.mode
+// defaults to auto, an explicit manual value survives a reload, and an
+// unreadable hand-edited value falls back to auto instead of blocking import.
+func TestConverterModeDefaultsAndFallsBack(t *testing.T) {
+	dir := t.TempDir()
+	paths, err := ResolvePaths(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := Load(paths)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Converter.Mode != "auto" {
+		t.Fatalf("default converter mode = %q, want auto", cfg.Converter.Mode)
+	}
+
+	cfg.Converter.Mode = "wps"
+	if err := Save(paths, cfg); err != nil {
+		t.Fatal(err)
+	}
+	loaded, err := Load(paths)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if loaded.Converter.Mode != "wps" {
+		t.Fatalf("manual converter mode = %q, want wps", loaded.Converter.Mode)
+	}
+
+	loaded.Converter.Mode = "wordpad"
+	if err := Save(paths, loaded); err != nil {
+		t.Fatal(err)
+	}
+	fallback, err := Load(paths)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if fallback.Converter.Mode != "auto" {
+		t.Fatalf("invalid converter mode = %q, want auto fallback", fallback.Converter.Mode)
+	}
+}

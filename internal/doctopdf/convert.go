@@ -2,11 +2,11 @@
 //
 // The user only ever edits a Word document; 腾手 stores the original file and
 // uses the PDF for faithful preview and for overlaying contract data. On
-// Windows an installed Microsoft Word is preferred because its export is
-// pixel-faithful to what the user saw; WPS Office (also Windows-only) is tried
-// next. LibreOffice headless is the fallback on every platform. The converters
-// are interfaces so tests (and CI machines with neither program) can substitute
-// a fake and skip real conversions.
+// Windows the converter follows the system default .docx program (Word, WPS
+// Office or LibreOffice) and the user can pin one in settings; elsewhere
+// LibreOffice headless is the single path. The converters are interfaces so
+// tests (and CI machines without these programs) can substitute a fake and
+// skip real conversions.
 package doctopdf
 
 import (
@@ -44,15 +44,43 @@ type Availability struct {
 	Hint      string `json:"hint,omitempty"`
 }
 
-// Chain tries converters in order and reports the one that succeeded.
+// Chain groups the converters known to this installation. Chain.Convert tries
+// them in order for callers that keep the legacy fallback behaviour; the app
+// import path instead resolves one effective converter with Selection.
 type Chain struct {
 	Converters []Converter
+	// DefaultApp overrides the platform .docx default-program probe. It is
+	// used by tests; nil means DefaultDocxApp.
+	DefaultApp func() DefaultApp
 }
 
-// DefaultChain prefers Microsoft Word (Windows only), then WPS Office (Windows
-// only), and falls back to LibreOffice headless.
+// DefaultChain lists Microsoft Word (Windows only), WPS Office (Windows only)
+// and LibreOffice headless. The order is only the legacy fallback order; the
+// effective converter comes from Selection.
 func DefaultChain() *Chain {
 	return &Chain{Converters: []Converter{NewWord(), NewWPS(), NewLibreOffice()}}
+}
+
+// Selection resolves the effective converter for the persisted mode, using
+// the system default .docx program and the current availability.
+func (c *Chain) Selection(configured string) Selection {
+	def := DefaultApp{Kind: DefaultAppUnknown, Name: "未知"}
+	if c.DefaultApp != nil {
+		def = c.DefaultApp()
+	} else {
+		def = DefaultDocxApp()
+	}
+	return ResolveSelection(configured, def, c.Availability())
+}
+
+// Converter returns the named converter, if the chain knows it.
+func (c *Chain) Converter(name string) (Converter, bool) {
+	for _, conv := range c.Converters {
+		if conv.Name() == name {
+			return conv, true
+		}
+	}
+	return nil, false
 }
 
 // Availability lists every converter's state for the UI.

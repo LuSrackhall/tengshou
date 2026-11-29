@@ -415,7 +415,7 @@ func (s *Server) handleAppConverters(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"items": svc.Converters()})
+	writeJSON(w, http.StatusOK, converterSelectionPayload(svc.ConverterSelection()))
 }
 
 // handleAppDocumentFile serves a generated PDF so the user can open, print or

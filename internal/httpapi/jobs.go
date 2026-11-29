@@ -288,6 +288,7 @@ func describeServiceError(err error) (int, map[string]any) {
 			"duplicate_id_number", "lease_conflict", "renewal_termination_confirm":
 			status = http.StatusConflict
 		case "import_errors", "converter_unavailable", "convert_failed",
+			"converter_selection_required",
 			"invalid_pdf", "invalid_kind", "too_many_placements",
 			"invalid_backup", "confirm_required", "conflict_unresolved",
 			"missing_signature", "missing_field", "missing_party", "missing_seal",

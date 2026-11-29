@@ -1,6 +1,7 @@
 // 运行时设置与数据安全端点。
 //
 //   GET  /mcp/status、POST /settings/mcp
+//   GET/POST /settings/converter（转换器跟随系统默认 + 手动切换）
 //   GET  /backup/export、/backup/status、POST /backup/restore
 //   GET  /integrity
 
@@ -19,6 +20,8 @@ import type {
   ArchiveReuseUpdateResponse,
   BackupRestoreResponse,
   BackupStatus,
+  ConverterSelection,
+  ConverterSettingsInput,
   IntegrityReport,
   MCPSettingsInput,
   MCPSettingsResponse,
@@ -51,6 +54,21 @@ export function updateArchiveReuseSettings(
   options: RequestOptions = {},
 ): Promise<ArchiveReuseUpdateResponse> {
   return post("/settings/archive-reuse", input, options);
+}
+
+/** GET /settings/converter：转换器模式、系统默认 .docx 程序与当前生效结果。 */
+export function getConverterSettings(
+  options: RequestOptions = {},
+): Promise<ConverterSelection> {
+  return get("/settings/converter", options);
+}
+
+/** POST /settings/converter：保存转换器选择（auto / word / wps / libreoffice）。 */
+export function updateConverterSettings(
+  input: ConverterSettingsInput,
+  options: RequestOptions = {},
+): Promise<ConverterSelection> {
+  return post("/settings/converter", input, options);
 }
 
 /** GET /backup/export：完整备份包的下载地址。 */

@@ -23,19 +23,19 @@ export interface TutorialCopy {
 
 export const TUTORIAL_COPY: Record<string, TutorialCopy> = {
   "确认 Word → PDF 转换器可用": {
-    title: "开始前：确认 Word → PDF 转换器可用",
+    title: "开始前：确认 Word → PDF 转换器",
     seq: "准备",
     do: [
-      "确认电脑已安装 Microsoft Word、WPS（均仅 Windows 可用）或 LibreOffice（Windows / macOS / Linux 均可）。",
-      "首次打开腾手时，新手引导的「本机自检」会检查 Word 转换是否可用；也可以直接导入模板，导入时会实际使用转换器。",
+      "Windows 上确认电脑已安装 Microsoft Word、WPS 或 LibreOffice（任选其一即可）；macOS / Linux 安装 LibreOffice。",
+      "首次打开腾手时，新手引导的「本机自检」会列出三个转换程序的状态、系统默认 .docx 程序与当前生效的转换器。",
     ],
     see: [
-      "自检面板显示 Word 转换「可用」，或给出可执行的下一步提示。",
-      "没有可用转换器时，Word 模板无法转成 PDF，后面的步骤都走不下去。",
+      "导入 Word 模板时，弹窗顶部显示「将使用：X（系统默认 / 手动指定 / 唯一可用）」，下方便于随时切换。",
+      "本机只有一个可用转换器时直接使用并注明「唯一可用」；多个可用且无法跟随系统默认时，弹窗提示先选择，选一次会记住。",
     ],
     note: [
-      "Windows 装了 Word 会优先用 Word；没装 Word 时会自动尝试 WPS，都没有再装 LibreOffice，效果一样。",
-      "macOS 请用 LibreOffice（brew install --cask libreoffice）。",
+      "默认跟随系统默认 .docx 程序：系统里 .docx 用什么程序打开，腾手就优先用哪个转换，不需要为了腾手去改系统默认程序。",
+      "也可以在导入弹窗或「设置」页随时切换转换器，选择保存在本机配置里；macOS 请用 LibreOffice（brew install --cask libreoffice）。",
     ],
   },
   "打开发布形态界面": {
@@ -58,9 +58,11 @@ export const TUTORIAL_COPY: Record<string, TutorialCopy> = {
     do: [
       "打开「模板」页，点「导入模板」。",
       "选择你的 .docx 合同文件，确认模板名称后点确定。",
+      "弹窗顶部显示「将使用：…（系统默认 / 手动指定 / 唯一可用）」；想换转换器可就地切换，选择会记住。",
       "等待产品自动把 Word 转成 PDF：弹窗里显示真实阶段（保存文件 → 转换为 PDF → 解析）和已用秒数，转换通常几秒到半分钟。",
     ],
     see: [
+      "转换器行明确写着将使用哪个程序以及来源；不是本机唯一的可用程序时还能下拉切换。",
       "进度条随阶段切换（转换占大部分等待时间）；超过 60 秒会提示「可能首次运行转换程序或文件较大」。",
       "也可以点「转到后台」先关掉弹窗：转换继续，完成后模板自动出现在列表。",
       "模板自动转成 PDF（本示例 3 页），并直接打开标定编辑器。",

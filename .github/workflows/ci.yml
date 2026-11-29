@@ -288,9 +288,9 @@ jobs:
         uses: actions/cache/restore@v4
         continue-on-error: true
         with:
-          # 安装步骤用独立的 HOMEBREW_CACHE，这里只缓存其中的下载包目录；
-          # Homebrew 下载按内容 sha256 命名，命中损坏时 brew 校验失败会
-          # 自动重新下载，安装仍走正常流程。
+          # 安装步骤用独立的 HOMEBREW_CACHE，这里只缓存其中的下载包目录。
+          # brew 对 sha256 不匹配的缓存包只会报错退出、不会自动重新下载，
+          # 安装步骤在失败后清空 downloads 重试一次（见下方 macOS 安装步骤）。
           path: ${{ runner.temp }}/homebrew-cache/downloads
           key: libreoffice-macos-${{ steps.lo-macos.outputs.version }}
       - name: 恢复 LibreOffice 安装包缓存（Windows）
@@ -397,9 +397,22 @@ jobs:
           # 独立的下载缓存目录，只存放本次安装的安装包，便于整体缓存复用。
           HOMEBREW_CACHE: ${{ runner.temp }}/homebrew-cache
         run: |
-          # 恢复的 Homebrew 下载缓存命中时跳过下载；
-          # 校验失败时 brew 会自动重新下载，安装仍走正常流程。
-          brew install --cask libreoffice
+          set -euo pipefail
+          # 恢复的 Homebrew 下载缓存命中时跳过下载。brew 对 sha256 不匹配的
+          # 缓存包只报错退出、不会自动重新下载（2026-11 alpha.35 发版实证：
+          # 截断的 dmg 让 macOS job 永久失败），所以失败后清空下载缓存重试
+          # 一次——缓存损坏最多多一次下载，不会让 E2E 永久变红。
+          for attempt in 1 2; do
+            if brew install --cask libreoffice; then
+              break
+            fi
+            if [ "$attempt" -eq 2 ]; then
+              echo "错误：清空下载缓存重试后 brew 仍未能安装 LibreOffice" >&2
+              exit 1
+            fi
+            echo "LibreOffice 安装失败，清空下载缓存后重试：$HOMEBREW_CACHE/downloads" >&2
+            rm -rf "${HOMEBREW_CACHE:?HOMEBREW_CACHE 未设置}/downloads"
+          done
           # 产品检测路径：internal/doctopdf/libreoffice.go 的 macOS 候选。
           test -x "/Applications/LibreOffice.app/Contents/MacOS/soffice"
       # macOS / Windows runner 不自带 ffmpeg；画中画合成需要带 overlay 滤镜与
@@ -572,7 +585,20 @@ jobs:
           HOMEBREW_NO_AUTO_UPDATE: "1"
           HOMEBREW_CACHE: ${{ runner.temp }}/homebrew-cache
         run: |
-          brew install --cask libreoffice
+          set -euo pipefail
+          # 与 e2e job 相同：brew 不会自动重新下载 sha256 不匹配的缓存包，
+          # 安装失败后清空下载缓存重试一次，避免坏缓存让发版教程永久失败。
+          for attempt in 1 2; do
+            if brew install --cask libreoffice; then
+              break
+            fi
+            if [ "$attempt" -eq 2 ]; then
+              echo "错误：清空下载缓存重试后 brew 仍未能安装 LibreOffice" >&2
+              exit 1
+            fi
+            echo "LibreOffice 安装失败，清空下载缓存后重试：$HOMEBREW_CACHE/downloads" >&2
+            rm -rf "${HOMEBREW_CACHE:?HOMEBREW_CACHE 未设置}/downloads"
+          done
           # 产品检测路径：internal/doctopdf/libreoffice.go 的 macOS 候选。
           test -x "/Applications/LibreOffice.app/Contents/MacOS/soffice"
       # 教程录像同样要把手机侧录像合成进主录像画中画（te-fp48w）。

@@ -7,13 +7,16 @@
 // counts, so the two stay in sync.
 package mcpspec
 
-// Tool counts exposed by the B6/B4 connector.
+// Tool counts exposed by the B6/B4 connector and the first business-verb batch.
 const (
 	// ReadToolCount is the number of read-only tools (including generation
-	// preflight and generated-document queries).
-	ReadToolCount = 12
+	// preflight, generated-document queries and property archive reads).
+	ReadToolCount = 14
 	// WriteToolCount is the number of write tools (create field, party and
-	// contract draft, plus generating a contract PDF). Deletion, signature,
-	// activation and bulk mutation are intentionally absent.
-	WriteToolCount = 4
+	// contract draft, generate a contract PDF, import a template, terminate or
+	// renew a contract, and update/delete party and asset archives). Three of
+	// them are destructive (destructiveHint=true): terminate, delete party and
+	// delete asset. Signature capture, activation and bulk mutation are
+	// intentionally absent.
+	WriteToolCount = 11
 )

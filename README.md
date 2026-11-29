@@ -61,9 +61,10 @@
 - **MCP 数据连接器（B6）**：桌面客户端内置 `mcp` 子命令
   （`tengshou-windows-amd64.exe mcp`，客户单文件交付），`tengshou-cli mcp`
   与它共用 `internal/mcpconn` 同一实现；以 stdio 启动，经本机回环
-  HTTP 读取合同 / 相对方 / 动态字段 / 签名状态 / 模板版本 / 生成预检 /
-  已生成 PDF；写工具仅限新建字段、相对方档案、合同草稿与生成合同 PDF
-  （生成前自动预检，未通过不产文件），复用同一 `internal/service` 校验，
+  HTTP 读取合同 / 相对方 / 房产 / 动态字段 / 签名状态 / 模板版本 / 生成预检 /
+  已生成 PDF；写工具覆盖新建字段、相对方档案与合同草稿，导入模板，生成合同
+  PDF（生成前自动预检，未通过不产文件），续签 / 终止合同，以及修改 / 删除
+  相对方与房产档案（终止与删除需显式确认），复用同一 `internal/service` 校验，
   并以 `tengshou-mcp` 记入变更记录；`config.json` 的 `mcp.write_enabled`
   可关闭写入。注册方式、工具 schema 与安全边界见 [docs/mcp.md](docs/mcp.md)。
 - **数据安全与备份（B9）**：一键导出完整备份包（一致性数据库快照 + 签名 /

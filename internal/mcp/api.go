@@ -178,6 +178,38 @@ func (a *API) Post(ctx context.Context, path string, body any) (json.RawMessage,
 	return a.do(ctx, http.MethodPost, path, nil, body, true)
 }
 
+// Put performs an update against /app/api/v1 with the same write-switch and
+// audit marker as Post.
+func (a *API) Put(ctx context.Context, path string, body any) (json.RawMessage, error) {
+	return a.do(ctx, http.MethodPut, path, nil, body, true)
+}
+
+// Delete performs a delete against /app/api/v1 with the same write-switch and
+// audit marker as Post.
+func (a *API) Delete(ctx context.Context, path string) (json.RawMessage, error) {
+	return a.do(ctx, http.MethodDelete, path, nil, nil, true)
+}
+
+// PostWithTimeout is Post with a per-request deadline. Template import converts
+// a Word document server-side (up to 3 minutes), which outlives the default
+// 30s client timeout; every other tool keeps the default.
+func (a *API) PostWithTimeout(ctx context.Context, path string, body any, timeout time.Duration) (json.RawMessage, error) {
+	if timeout <= 0 || (a.client.Timeout > 0 && a.client.Timeout >= timeout) {
+		return a.Post(ctx, path, body)
+	}
+	base, err := a.BaseURL(ctx)
+	if err != nil {
+		return nil, err
+	}
+	client := &http.Client{
+		Transport:     a.client.Transport,
+		CheckRedirect: a.client.CheckRedirect,
+		Jar:           a.client.Jar,
+		Timeout:       timeout,
+	}
+	return a.send(ctx, client, base, http.MethodPost, path, nil, body, true)
+}
+
 // PostRead performs a read-only action that the local app surface exposes as a
 // POST (generation preflight). It keeps the X-Tengshou-App header but omits the
 // MCP marker, so the read tool keeps working when the MCP write switch is off
@@ -191,19 +223,19 @@ func (a *API) do(ctx context.Context, method, path string, q url.Values, body an
 	if err != nil {
 		return nil, err
 	}
-	raw, err := a.send(ctx, base, method, path, q, body, mcpMarker)
+	raw, err := a.send(ctx, a.client, base, method, path, q, body, mcpMarker)
 	if err != nil && method == http.MethodGet && isConnectError(err) {
 		// Read retries are safe; never retry a write, since the server may
 		// have committed it before the connection timed out.
 		a.Forget()
 		if base, derr := a.BaseURL(ctx); derr == nil {
-			return a.send(ctx, base, method, path, q, body, mcpMarker)
+			return a.send(ctx, a.client, base, method, path, q, body, mcpMarker)
 		}
 	}
 	return raw, err
 }
 
-func (a *API) send(ctx context.Context, base, method, path string, q url.Values, body any, mcpMarker bool) (json.RawMessage, error) {
+func (a *API) send(ctx context.Context, client *http.Client, base, method, path string, q url.Values, body any, mcpMarker bool) (json.RawMessage, error) {
 	target := base + path
 	if len(q) > 0 {
 		target += "?" + q.Encode()
@@ -231,7 +263,7 @@ func (a *API) send(ctx context.Context, base, method, path string, q url.Values,
 			req.Header.Set(MCPMarkerHeader, "1")
 		}
 	}
-	resp, err := a.client.Do(req)
+	resp, err := client.Do(req)
 	if err != nil {
 		return nil, err
 	}

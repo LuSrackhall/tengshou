@@ -254,6 +254,8 @@ func TestProtocolInitializeListAndPing(t *testing.T) {
 		toolListContracts, toolGetContract, toolListSignatureAssets, toolListTemplates,
 		toolGetTemplate, toolListDocuments, toolPreflightGeneration,
 		toolCreateField, toolCreateParty, toolCreateContractDraft, toolGenerateContract,
+		toolListAssets, toolGetAsset, toolImportTemplate, toolTerminateContract,
+		toolRenewContract, toolUpdateParty, toolDeleteParty, toolUpdateAsset, toolDeleteAsset,
 	}
 	if len(tools) != len(expected) {
 		t.Fatalf("tools = %d, want %d", len(tools), len(expected))
@@ -288,7 +290,15 @@ func TestProtocolInitializeListAndPing(t *testing.T) {
 	}
 }
 
-func TestToolCatalogHasNoDestructiveTools(t *testing.T) {
+// destructiveTools are the write tools that remove or end existing records.
+// They must be the only ones advertising destructiveHint=true.
+var destructiveTools = map[string]bool{
+	toolTerminateContract: true,
+	toolDeleteParty:       true,
+	toolDeleteAsset:       true,
+}
+
+func TestToolCatalogAnnotations(t *testing.T) {
 	env := newTestEnv(t, true)
 	srv := serverFor(t, env)
 	responses := runRPC(t, srv, `{"jsonrpc":"2.0","id":1,"method":"tools/list"}`)
@@ -297,7 +307,7 @@ func TestToolCatalogHasNoDestructiveTools(t *testing.T) {
 	if len(tools) == 0 {
 		t.Fatal("no tools")
 	}
-	banned := []string{"delete", "remove", "update", "replace", "archive", "import", "bulk"}
+	banned := []string{"remove", "replace", "archive", "bulk"}
 	for _, raw := range tools {
 		tool, _ := raw.(map[string]any)
 		name, _ := tool["name"].(string)
@@ -312,11 +322,21 @@ func TestToolCatalogHasNoDestructiveTools(t *testing.T) {
 		}
 		annotations, _ := tool["annotations"].(map[string]any)
 		if isWriteTool(name) {
-			if annotations["readOnlyHint"] != false || annotations["destructiveHint"] != false {
+			if annotations["readOnlyHint"] != false {
 				t.Fatalf("%s write annotations = %v", name, annotations)
+			}
+			wantDestructive := destructiveTools[name]
+			if annotations["destructiveHint"] != wantDestructive {
+				t.Fatalf("%s destructiveHint = %v, want %v", name,
+					annotations["destructiveHint"], wantDestructive)
 			}
 		} else if annotations["readOnlyHint"] != true {
 			t.Fatalf("%s read annotations = %v", name, annotations)
+		}
+	}
+	for name := range destructiveTools {
+		if !knownTool(name) {
+			t.Fatalf("expected destructive tool %q missing from catalog", name)
 		}
 	}
 }

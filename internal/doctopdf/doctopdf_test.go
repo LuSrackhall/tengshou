@@ -49,6 +49,19 @@ func TestWordUnavailableOutsideWindows(t *testing.T) {
 	}
 }
 
+func TestWPSUnavailableOutsideWindows(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Windows 上不适用")
+	}
+	ok, reason := doctopdf.NewWPS().Available()
+	if ok {
+		t.Fatal("WPS converter must not be available outside Windows")
+	}
+	if !strings.Contains(reason, "Windows") {
+		t.Fatalf("reason = %q", reason)
+	}
+}
+
 func TestChainTriesConvertersInOrder(t *testing.T) {
 	first := &fakeConverter{name: "first", available: false, reason: "测试不可用"}
 	second := &fakeConverter{name: "second", available: true, write: []byte("%PDF-1.4 fake")}
@@ -77,7 +90,7 @@ func TestChainReportsAllAttempts(t *testing.T) {
 		t.Fatalf("error is not UnavailableError: %v", err)
 	}
 	msg := err.Error()
-	for _, want := range []string{"缺少程序", "permission", "LibreOffice", "Microsoft Word"} {
+	for _, want := range []string{"缺少程序", "permission", "LibreOffice", "Microsoft Word", "WPS"} {
 		if !strings.Contains(msg, want) {
 			t.Fatalf("error %q does not mention %q", msg, want)
 		}

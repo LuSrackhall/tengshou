@@ -95,8 +95,8 @@ onBeforeUnmount(() => {
           </div>
           <ProgressPanel v-if="job && job.status === 'running'" :job="job" />
           <div v-if="showWarning && !running" class="warning-list">
-            本机未检测到 Microsoft Word 或 LibreOffice。Word 转换会失败；
-            可以安装 LibreOffice（免费），或先用 Word / WPS 将文档另存为 PDF，再导入 PDF。
+            本机未检测到 Microsoft Word、WPS 或 LibreOffice。Word 转换会失败；
+            可以安装 Microsoft Word、WPS（Windows）或 LibreOffice（免费），或先用 Word / WPS 将文档另存为 PDF，再导入 PDF。
           </div>
           <div class="form-grid">
             <div class="field">
@@ -126,7 +126,7 @@ onBeforeUnmount(() => {
                 <li v-if="!converters.length">未检测到转换程序</li>
               </ul>
               <span v-if="!isPDF" class="help">
-                优先使用本机 Microsoft Word（Windows，保真度最高）；否则用 LibreOffice，可能出现细微排版差异。
+                优先使用本机 Microsoft Word（Windows，保真度最高）；Windows 上未安装 Word 时尝试 WPS；否则用 LibreOffice，可能出现细微排版差异。
               </span>
             </div>
           </div>

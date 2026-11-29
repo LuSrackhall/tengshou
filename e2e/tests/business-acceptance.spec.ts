@@ -61,6 +61,8 @@ function converterNameLabel(name: string): string {
   switch (name) {
     case "word":
       return "Microsoft Word";
+    case "wps":
+      return "WPS Office";
     case "libreoffice":
       return "LibreOffice";
     case "pdf":
@@ -78,9 +80,9 @@ interface ConverterItem {
 }
 
 /**
- * 如实描述转换器 API 的返回：Windows 上 Word 的 available 只表示
- * PowerShell 可启动（产品会先尝试 COM 导出，未安装 Word 时回退
- * LibreOffice），不能据此声称「Word 可用」。
+ * 如实描述转换器 API 的返回。Word / WPS 的 available 来自真实 COM 注册探测
+ * （Windows 上解析 Word.Application / KWPS.Application 的 LocalServer32），
+ * LibreOffice 来自可执行文件探测；不可用时附带原因。
  */
 function describeConverters(items: ConverterItem[]): string {
   return items
@@ -88,13 +90,6 @@ function describeConverters(items: ConverterItem[]): string {
       const label = item.label ?? item.name ?? "未知转换器";
       if (!item.available) {
         return `${label}：不可用${item.detail ? `（${item.detail}）` : ""}`;
-      }
-      if (item.name === "word") {
-        return (
-          `${label}：平台可尝试（检测到 ${item.detail ?? "PowerShell"}；` +
-          "该检测只证明 Windows 会先尝试 COM 导出，不代表已安装 Word；" +
-          "未安装时自动回退 LibreOffice）"
-        );
       }
       return `${label}：可用${item.detail ? `（${item.detail}）` : ""}`;
     })
@@ -194,7 +189,7 @@ test.describe("场景 C：真实业务场景验收（Word 合同 → 签字盖�
         {
           action: "确认 Word → PDF 转换器可用",
           expected:
-            "本机已安装 Microsoft Word 或 LibreOffice，能把 .docx 合同模板转成 PDF。",
+            "本机已安装 Microsoft Word、WPS 或 LibreOffice，能把 .docx 合同模板转成 PDF。",
           allowEmptyFrames: true,
         },
         async (frames) => {
@@ -208,10 +203,10 @@ test.describe("场景 C：真实业务场景验收（Word 合同 → 签字盖�
           const usable = items.find((item) => item.available);
           if (!usable) {
             const reason =
-              "本机未安装可用的 Word→PDF 转换器（Microsoft Word 或 LibreOffice），" +
+              "本机未安装可用的 Word→PDF 转换器（Microsoft Word、WPS 或 LibreOffice），" +
               "无法把 Word 合同模板转成 PDF；真实业务场景验收需要转换器。" +
               "请安装 LibreOffice（macOS / Windows / Linux 均可）或 Windows 上的 " +
-              "Microsoft Word 后重试。";
+              "Microsoft Word / WPS 后重试。";
             if (REQUIRE_DOCX) {
               throw new Error(
                 `${reason}（E2E_REQUIRE_DOCX=1：CI 必须真实运行本场景）`,

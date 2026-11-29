@@ -3,8 +3,6 @@ package doctopdf
 import (
 	"context"
 	"fmt"
-	"os"
-	"os/exec"
 	"runtime"
 	"strings"
 )
@@ -32,28 +30,80 @@ func (w *Word) Hint() string {
 	return "Windows 上安装 Microsoft Word 桌面版时，导出效果与 Word 中完全一致"
 }
 
-// Available implements Converter. Word itself is detected when converting;
-// this only checks the platform and PowerShell.
+// Available implements Converter. PowerShell alone does not prove Word is
+// installed: when WPS Office is the default office suite it hijacks the
+// Word.Application ProgID, so creating that object yields a WPS document that
+// lacks Word's export API. The COM registration is therefore resolved and the
+// server must really be WINWORD.EXE.
 func (w *Word) Available() (bool, string) {
 	if runtime.GOOS != "windows" {
 		return false, "仅 Windows 可用（当前系统 " + runtime.GOOS + "）"
 	}
-	ps := strings.TrimSpace(w.PowerShell)
-	if ps == "" {
-		ps = strings.TrimSpace(os.Getenv("TENGSHOU_POWERSHELL"))
+	powershell, _ := powerShellPath(w.PowerShell)
+	command, err := wordServerCommand()
+	return evaluateWordAvailability(powershell, command, err)
+}
+
+// evaluateWordAvailability decides whether the Word converter is usable from
+// the PowerShell path and the registered COM server command line. It is a pure
+// function so tests can cover the hijack cases without a real COM install.
+func evaluateWordAvailability(powershell, serverCommand string, probeErr error) (bool, string) {
+	if probeErr != nil {
+		return false, "未检测到 Microsoft Word（读取 Word.Application COM 注册失败：" + probeErr.Error() + "）"
 	}
-	if ps != "" {
-		if info, err := os.Stat(ps); err == nil && !info.IsDir() {
-			return true, ps
+	exe, isWord := wordServerExecutable(serverCommand)
+	if !isWord {
+		if exe == "" {
+			return false, "未检测到 Microsoft Word（Word.Application 未注册）"
 		}
+		return false, "Word.Application 已被其他程序接管（COM 服务器：" + exe + "），Microsoft Word 不可用"
 	}
-	if path, err := exec.LookPath("powershell.exe"); err == nil {
-		return true, path
+	if powershell == "" {
+		return false, "找到 Microsoft Word，但找不到 powershell.exe"
 	}
-	if path, err := exec.LookPath("powershell"); err == nil {
-		return true, path
+	return true, powershell
+}
+
+// wordServerExecutable extracts the executable path from a LocalServer32
+// command line and reports whether it really is Microsoft Word. A WPS hijack
+// resolves to wps.exe (or another WPS executable) instead of WINWORD.EXE.
+func wordServerExecutable(command string) (string, bool) {
+	exe := commandExecutable(command)
+	if exe == "" {
+		return "", false
 	}
-	return false, "找不到 powershell.exe"
+	return exe, strings.EqualFold(executableBase(exe), "WINWORD.EXE")
+}
+
+// commandExecutable extracts an executable path from a Windows command line.
+// Registry values are frequently unquoted ("C:\Program Files\...\WINWORD.EXE
+// /automation"), so an unquoted path ends at the first ".exe".
+func commandExecutable(command string) string {
+	command = strings.TrimSpace(command)
+	if command == "" {
+		return ""
+	}
+	if command[0] == '"' {
+		if end := strings.Index(command[1:], `"`); end >= 0 {
+			return strings.TrimSpace(command[1 : end+1])
+		}
+		command = strings.TrimSpace(command[1:])
+	}
+	if idx := strings.Index(strings.ToLower(command), ".exe"); idx >= 0 {
+		return strings.TrimSpace(command[:idx+4])
+	}
+	if idx := strings.IndexAny(command, " \t"); idx >= 0 {
+		return command[:idx]
+	}
+	return command
+}
+
+// executableBase returns the file name portion of a Windows or POSIX path.
+func executableBase(path string) string {
+	if idx := strings.LastIndexAny(path, `\/`); idx >= 0 {
+		return path[idx+1:]
+	}
+	return path
 }
 
 // wordScript opens the document read-only, exports it as PDF (format 17) and
@@ -81,22 +131,5 @@ func (w *Word) Convert(ctx context.Context, docxPath, pdfPath string) error {
 	if !ok {
 		return fmt.Errorf("%s", detail)
 	}
-	_ = os.Remove(pdfPath)
-
-	cmd := exec.CommandContext(ctx, detail, "-NoProfile", "-NonInteractive",
-		"-ExecutionPolicy", "Bypass", "-Command", wordScript)
-	cmd.Env = append(os.Environ(),
-		"TENGSHOU_DOCX="+docxPath,
-		"TENGSHOU_PDF="+pdfPath,
-	)
-	out, err := cmd.CombinedOutput()
-	if err != nil {
-		msg := compactError(fmt.Errorf("%v: %s", err, strings.TrimSpace(string(out))))
-		return fmt.Errorf("Word COM 导出失败：%s", msg)
-	}
-	info, statErr := os.Stat(pdfPath)
-	if statErr != nil || info.Size() == 0 {
-		return errEmptyPDF
-	}
-	return nil
+	return runPowerShellCom(ctx, "Word", detail, wordScript, docxPath, pdfPath)
 }

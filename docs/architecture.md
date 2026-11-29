@@ -40,7 +40,7 @@
                 │                                  │
 ┌───────────────┴──────────────┐   ┌───────────────▼───────────┐
 │ internal/doctopdf             │   │ internal/overlay          │
-│  Word COM / LibreOffice → PDF │   │  套印层 → pdfcpu 合成     │
+│  Word/WPS/LibreOffice → PDF   │   │  套印层 → pdfcpu 合成     │
 └──────────────────────────────┘   └───────────────────────────┘
 
 ┌──────────────────────────────┐   ┌───────────────────────────┐
@@ -116,7 +116,8 @@
 ## PDF 模板与套印（B3）
 
 1. 导入 `.docx`：Windows 优先用 Word COM（PowerShell 调用 Word.Application）导出
-   PDF，其他情况用 LibreOffice headless；也可直接导入用户已导出的 PDF。
+   PDF；没有真实 Word 时自动尝试 WPS COM（同一 PowerShell 通道），其他情况用
+   LibreOffice headless；也可直接导入用户已导出的 PDF。
 2. `internal/overlay` 用 tdewolff/canvas 生成与模板页等尺寸的透明套印层：按标定
    位置绘制中文文字（自动换行/缩字号）、签名与公章 PNG。
 3. pdfcpu v0.11.0 以多页 PDF 水印方式把套印层逐页贴到模板 PDF（Scale=1、

@@ -3,9 +3,10 @@
 // The user only ever edits a Word document; 腾手 stores the original file and
 // uses the PDF for faithful preview and for overlaying contract data. On
 // Windows an installed Microsoft Word is preferred because its export is
-// pixel-faithful to what the user saw. LibreOffice headless is the fallback on
-// every platform. The converters are interfaces so tests (and CI machines with
-// neither program) can substitute a fake and skip real conversions.
+// pixel-faithful to what the user saw; WPS Office (also Windows-only) is tried
+// next. LibreOffice headless is the fallback on every platform. The converters
+// are interfaces so tests (and CI machines with neither program) can substitute
+// a fake and skip real conversions.
 package doctopdf
 
 import (
@@ -20,7 +21,7 @@ import (
 // Converter turns one .docx file into a PDF at pdfPath.
 type Converter interface {
 	// Name is the stable machine name recorded on the template ("word",
-	// "libreoffice").
+	// "wps", "libreoffice").
 	Name() string
 	// Label is the human-facing name shown in errors and the UI.
 	Label() string
@@ -48,10 +49,10 @@ type Chain struct {
 	Converters []Converter
 }
 
-// DefaultChain prefers Microsoft Word (Windows only) and falls back to
-// LibreOffice headless.
+// DefaultChain prefers Microsoft Word (Windows only), then WPS Office (Windows
+// only), and falls back to LibreOffice headless.
 func DefaultChain() *Chain {
-	return &Chain{Converters: []Converter{NewWord(), NewLibreOffice()}}
+	return &Chain{Converters: []Converter{NewWord(), NewWPS(), NewLibreOffice()}}
 }
 
 // Availability lists every converter's state for the UI.
@@ -103,7 +104,7 @@ func (e *UnavailableError) Error() string {
 	if len(e.Attempts) > 0 {
 		tried = strings.Join(e.Attempts, "；")
 	}
-	return "无法把 Word 文档转换为 PDF（" + tried + "）。请安装 Microsoft Word（Windows）或 " +
+	return "无法把 Word 文档转换为 PDF（" + tried + "）。请安装 Microsoft Word 或 WPS（仅 Windows）或 " +
 		"LibreOffice（https://www.libreoffice.org/download/ ，macOS / Windows / Linux 均可），安装后重试；" +
 		"也可以先用 Word / WPS 将文档另存为 PDF，再直接导入 PDF。"
 }

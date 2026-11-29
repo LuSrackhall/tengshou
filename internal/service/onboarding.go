@@ -171,8 +171,8 @@ func (s *Service) checkDatabase(ctx context.Context) OnboardingCheckItem {
 }
 
 // checkConverters reports whether Word documents can be converted to PDF.
-// Windows uses Microsoft Word through COM; other platforms use LibreOffice.
-// Importing a PDF directly never depends on either program.
+// Windows uses Microsoft Word or WPS Office through COM; other platforms use
+// LibreOffice. Importing a PDF directly never depends on any of them.
 func (s *Service) checkConverters() OnboardingCheckItem {
 	item := OnboardingCheckItem{ID: "converter", Label: "Word 转 PDF（模板导入）", Target: "templates"}
 	list := s.Converters()
@@ -180,8 +180,11 @@ func (s *Service) checkConverters() OnboardingCheckItem {
 	parts := make([]string, 0, len(list))
 	for _, conv := range list {
 		label := conv.Label
-		if conv.Name == "word" {
+		switch conv.Name {
+		case "word":
 			label = "Microsoft Word（COM）"
+		case "wps":
+			label = "WPS Office（COM）"
 		}
 		state := "不可用：" + conv.Detail
 		if conv.Available {
@@ -193,7 +196,7 @@ func (s *Service) checkConverters() OnboardingCheckItem {
 	item.Detail = strings.Join(parts, "；") + "。也可以直接用 Word / WPS 另存为 PDF 后导入 PDF，不需要转换程序。"
 	if !available {
 		item.Status = CheckStatusWarn
-		item.Action = "安装 LibreOffice（免费），或用 Word / WPS 把模板另存为 PDF 后直接导入 PDF"
+		item.Action = "安装 Microsoft Word 或 WPS（Windows）或 LibreOffice（免费），也可以用 Word / WPS 把模板另存为 PDF 后直接导入 PDF"
 		return item
 	}
 	item.Status = CheckStatusOK

@@ -9,8 +9,10 @@ PDF**。用户始终只编辑 Word，不学习 HTML，也不经过向导。
 1. 「模板」页 →「导入模板」选择 `.docx`：
    - Windows 且本机安装了 Microsoft Word：用 Word 自身导出 PDF，效果与 Word 中
      所见一致；
-   - 没有 Word 时使用 LibreOffice headless；
-   - 两者都不可用、或用户已经自行导出：可以直接导入 `.pdf`。
+   - Windows 上没有真实 Word（未安装，或 `Word.Application` 被 WPS 接管）时尝试
+     本机 WPS Office，效果与 WPS 中所见一致；
+   - 上述都不可用时使用 LibreOffice headless；
+   - 都不可用、或用户已经自行导出：可以直接导入 `.pdf`。
 2. 导入后立即进入标定编辑器：PDF.js 把转换后的 PDF 页面渲染成画布，用户从右侧
    选择「字段文字 / 手写签名 / 公章图片」并添加位置，然后拖动、缩放框；字段可设
    字号与对齐。
@@ -26,12 +28,14 @@ PDF**。用户始终只编辑 Word，不学习 HTML，也不经过向导。
 
 | 环境 | 方案 | 说明 |
 | --- | --- | --- |
-| Windows | Microsoft Word COM | 通过 `powershell.exe -Command` 调用 `Word.Application`，以 `ExportAsFixedFormat(..., 17)` 导出 PDF。保真度最高，所见即所得。无需 cgo。 |
+| Windows | Microsoft Word COM | 通过 `powershell.exe -Command` 调用 `Word.Application`，以 `ExportAsFixedFormat(..., 17)` 导出 PDF。保真度最高，所见即所得。无需 cgo。可用性解析 `Word.Application\CLSID` → `LocalServer32`，服务器必须是 `WINWORD.EXE`；被 WPS 接管时报告不可用并说明原因。 |
+| Windows | WPS Office COM | 通过 `powershell.exe -Command` 依次尝试 `KWPS.Application`、`WPS.Application` 驱动 WPS 文字，优先 `ExportAsFixedFormat(..., 17)`，不支持时回退 `SaveAs2(..., 17)`。无需 cgo。 |
 | macOS / Windows / Linux | LibreOffice headless | `soffice --headless --norestore --convert-to pdf:writer_pdf_Export`，使用临时用户配置目录，可与用户已打开的 LibreOffice 并存。个别字体/行距可能有细微差异，导入时会提示。 |
 | 任意平台 | 直接导入 PDF | 用户先用 Word / WPS「另存为 PDF」；不经过转换，保真度取决于用户导出的文件。 |
 
 - 覆盖路径：`TENGHSHOU_SOFFICE`（soffice 可执行文件）、`TENGHSHOU_POWERSHELL`。
-- 两者都不可用时返回明确提示：安装 Word（Windows）或 LibreOffice，或先导出
+- Windows 上驱动 PowerShell / soffice 时设置隐藏窗口，不弹出控制台黑框。
+- 都不可用时返回明确提示：安装 Word、WPS（Windows）或 LibreOffice，或先导出
   PDF 再导入。
 - 原始 `.docx` 作为资产保留（`templates/pdf/<id>/source.docx`），转换后的 PDF
   为 `template.pdf`，均只记录相对路径与 SHA-256。
@@ -124,7 +128,7 @@ pdfcpu 使用 `api.PDFMultiWatermarkForReadSeeker` + `api.AddWatermarks`：套�
 | POST | `/app/api/v1/templates/{id}/preview` | `{contract_id}` 或 `{sample:true}`，返回 `pdf_base64`、`preview_sha256`、`warnings` |
 | POST | `/app/api/v1/templates/{id}/generate` | `{contract_id, preview_sha256}`，生成并记录 PDF |
 | GET | `/app/api/v1/documents/{id}/file` | 打开/下载已生成 PDF |
-| GET | `/app/api/v1/converters` | Word / LibreOffice 可用性 |
+| GET | `/app/api/v1/converters` | Word / WPS / LibreOffice 可用性 |
 | DELETE | `/app/api/v1/templates/{id}` | 删除未被引用的版本 |
 
 写入请求仍要求 `X-Tengshou-App: 1` 且只允许回环访问。
@@ -162,8 +166,11 @@ pdfcpu 使用 `api.PDFMultiWatermarkForReadSeeker` + `api.AddWatermarks`：套�
 - `internal/service`：导入（直接 PDF）、保存标定（版本递增）、样例/真实合同预览、
   预览摘要校验、生成并记录 PDF、合同版本固定、旧版本重出、影响统计、删除保护、
   非法绑定（未知字段/图片字段/越界/无签名方/未选公章）。
-- `internal/doctopdf`：转换器顺序、错误信息、LibreOffice 路径在有 soffice 的机器上
-  真实转换（没有则跳过）；Word 路径仅 Windows 可用（本机 macOS 无法实测）。
+- `internal/doctopdf`：转换器顺序（Word → WPS → LibreOffice）、错误信息、
+  Word/WPS 可用性判定与 PowerShell 脚本/命令构造的纯函数单测（不依赖真实 COM）、
+  LibreOffice 路径在有 soffice 的机器上真实转换（没有则跳过）；Word / WPS 的
+  真实 COM 导出仅 Windows 可用（CI 由三端 E2E 的 LibreOffice 路径兜底，WPS
+  由用户 Windows 真机验收）。
 - `internal/httpapi`：导入/列表/PDF 下载/非法映射 422/预览/生成（缺少摘要 409）/
   输出文件下载/转换器列表/PDF.js 静态资源与 CSP。
 - 桌面界面：用无头 Chrome 驱动完整流程（打开模板页 → 打开编辑器 → 拖动框

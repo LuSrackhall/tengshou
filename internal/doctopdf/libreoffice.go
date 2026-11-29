@@ -167,6 +167,8 @@ func libreOfficeCommand(ctx context.Context, bin, profileURL, outDir, input stri
 	// soffice.bin can keep the output pipes open, so CombinedOutput would
 	// wait forever; WaitDelay bounds that wait after the kill.
 	cmd.WaitDelay = 10 * time.Second
+	// Windows 桌面壳是 GUI 子系统进程：不隐藏窗口会闪现控制台黑框。
+	hideConsole(cmd)
 	return cmd
 }
 

@@ -404,8 +404,8 @@ onBeforeUnmount(() => {
     <button type="button" id="refreshTemplatesBtn" @click="fetchData">刷新</button>
   </div>
   <p class="hint">
-    导入您自己的 Word 合同模板（.docx）：本机有 Word 时直接用 Word 转成 PDF，否则用
-    LibreOffice 或先另存为 PDF 导入。转换后以 PDF 页面显示，拖框标定字段、签名和公章位置。
+    导入您自己的 Word 合同模板（.docx）：本机有 Word 时直接用 Word 转成 PDF，Windows 上没有
+    Word 时尝试 WPS，否则用 LibreOffice 或先另存为 PDF 导入。转换后以 PDF 页面显示，拖框标定字段、签名和公章位置。
     每次保存都会生成新版本，旧合同仍按旧版本重出。
   </p>
   <div id="templateSummary" class="summary">{{ loaded ? summary : "" }}</div>

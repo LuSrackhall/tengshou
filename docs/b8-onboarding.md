@@ -68,7 +68,7 @@
 | --- | --- | --- |
 | `data_dir` | 数据目录可写 | 检查目录权限，或换到可写位置 |
 | `database` | SQLite schema 版本与完整性 | 重新打开腾手；必要时从备份恢复 |
-| `converter` | Word 转换：Windows 报 Microsoft Word（COM），其它平台报 LibreOffice | 安装 LibreOffice，或用 Word / WPS 另存为 PDF 后直接导入 |
+| `converter` | Word 转换：Windows 报 Microsoft Word / WPS（COM），其它平台报 LibreOffice | 安装 Microsoft Word、WPS（Windows）或 LibreOffice，或用 Word / WPS 另存为 PDF 后直接导入 |
 | `signature_lan` | `http.allow_lan` 与可用局域网地址 | 开启 allow_lan 并重启；连接 Wi-Fi / 网线 |
 | `fields` | 合同 / 相对方字段定义可读 | 重新打开腾手 |
 | `template` | 模板数量与当前版本标定 | 去「模板」页导入或标定 |
@@ -78,8 +78,9 @@
 
 ## 常见失败与处理
 
-- **导入 .docx 时提示转换程序不可用**：安装免费的 LibreOffice，或用
-  Word / WPS 把模板另存为 PDF 后直接导入 PDF；导入 PDF 不依赖转换程序。
+- **导入 .docx 时提示转换程序不可用**：安装 Microsoft Word 或 WPS（Windows）或
+  免费的 LibreOffice，或用 Word / WPS 把模板另存为 PDF 后直接导入 PDF；导入 PDF
+  不依赖转换程序。
 - **样例预览或试生成提示找不到中文字体**：安装中文字体，或在
   `config.json` 的 `pdf.font_path` 指定字体文件后重新打开腾手。
 - **模板体检提示未知字段**：该位置引用的字段已不存在。去「字段」页新增

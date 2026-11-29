@@ -239,7 +239,7 @@ func (s *Service) ImportTemplate(ctx context.Context, in TemplateImportInput) (T
 	if !isPDF {
 		// Word COM / LibreOffice can take 5–30 seconds and report no percentage;
 		// the stage switch is the real, honest signal.
-		in.Progress.Report(ProgressConverting, "正在转换为 PDF（Microsoft Word / LibreOffice）…", 0, 0)
+		in.Progress.Report(ProgressConverting, "正在转换为 PDF（Microsoft Word / WPS / LibreOffice）…", 0, 0)
 		convertCtx, cancel := context.WithTimeout(ctx, conversionTimeout)
 		converted := filepath.Join(dirAbs, "converted.pdf")
 		converter, err = s.converters.Convert(convertCtx, sourceAbs, converted)
@@ -1370,6 +1370,8 @@ func converterLabel(name string) string {
 	switch name {
 	case "word":
 		return "Microsoft Word"
+	case "wps":
+		return "WPS Office"
 	case "libreoffice":
 		return "LibreOffice"
 	case "pdf":

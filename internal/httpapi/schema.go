@@ -154,7 +154,7 @@ func (s *Server) handleSchema(w http.ResponseWriter, r *http.Request) {
 					{"source_path", "string", "原始 .docx / .pdf 资产路径（相对数据目录）"},
 					{"pdf_path", "string", "转换后的模板 PDF 资产路径"},
 					{"page_count", "integer", "模板 PDF 页数"},
-					{"converter", "string", "word / libreoffice / pdf（PDF 直接导入）"},
+					{"converter", "string", "word / wps / libreoffice / pdf（PDF 直接导入）"},
 					{"source_sha256", "string", "原始文件摘要"},
 					{"pdf_sha256", "string", "模板 PDF 摘要"},
 					{"placements", "array", "PDF 模板标定位置：{id,page,x,y,w,h,type,field,party,seal_mode,seal_id,font_size,align}"},

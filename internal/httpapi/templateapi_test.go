@@ -54,7 +54,7 @@ func TestTemplateAPIImportCalibratePreviewGenerate(t *testing.T) {
 	if err := json.Unmarshal(body, &converters); err != nil {
 		t.Fatal(err)
 	}
-	if len(converters.Items) != 2 {
+	if len(converters.Items) != 3 {
 		t.Fatalf("converters = %s", body)
 	}
 

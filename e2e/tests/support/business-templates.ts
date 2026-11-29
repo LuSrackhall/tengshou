@@ -19,7 +19,7 @@ export interface ImportedTemplate {
 
 /**
  * 导入 .docx 要把 Word 转成 PDF：服务端转换上限 3 分钟（导入端点已清除
- * 服务端 WriteTimeout），Windows 还会先尝试 Word COM 再回退 LibreOffice。
+ * 服务端 WriteTimeout），Windows 还会依次尝试 Word / WPS COM 再回退 LibreOffice。
  * 等待取 240s（高于 180s 转换上限 + 余量），确保服务端超时后能回显真实
  * 错误文案，而不是把「服务端已返回错误」误判为「界面卡死」。
  */

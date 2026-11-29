@@ -196,18 +196,19 @@ main 已全绿」的发版前提变成机制，不重跑 E2E），再用 `gh run
 - 本场景在 Linux、Windows、macOS 三端 CI 都真实运行（见下方「场景 × 平台矩阵」）；
   CI 三端都安装转换器并设 `E2E_REQUIRE_DOCX=1`，转换器缺失必须失败，不允许静默跳过。
 - 本地运行前需自行安装转换器：
-  - Windows：Microsoft Word（产品优先用 COM 导出）或 LibreOffice；
-  - macOS / Linux：LibreOffice（产品的 Word COM 转换仅支持 Windows，macOS 上的
+  - Windows：Microsoft Word（产品优先用 COM 导出；未安装真实 Word 时依次尝试
+    WPS 与 LibreOffice），或 LibreOffice；
+  - macOS / Linux：LibreOffice（产品的 Word/WPS COM 转换仅支持 Windows，macOS 上的
     Word 不参与自动转换）。
 - 本机没有可用转换器且未设 `E2E_REQUIRE_DOCX=1` 时，用例以中文原因 `test.skip`，
-  提示安装 LibreOffice 或 Windows 上的 Microsoft Word。
+  提示安装 LibreOffice，或 Windows 上的 Microsoft Word / WPS。
 - 主录像画中画合成需要 PATH 中的系统 ffmpeg（带 `overlay` 滤镜与 `libvpx-vp9`
   编码器）；本机没有时 E2E 照常运行，报告视频区会写明「未合成手机侧画中画」
   并保留步骤内嵌播放器。macOS 可用 `brew install ffmpeg`，Windows 可用
   `choco install ffmpeg`；CI 三端与教程任务都会安装并校验。
 - 报告「运行环境」行写明平台与浏览器项目；转换器步骤展示 `/app/api/v1/converters`
   的真实状态，导入后以模板详情的 `converter` 字段说明**实际使用**的转换器
-  （Windows 未安装 Word 时会回退 LibreOffice，报告不会声称 Word 可用）。
+  （Windows 未安装 Word 时会回退 WPS 或 LibreOffice，报告不会声称 Word 可用）。
 - 扫码签名要求 `allow_lan=true`，本场景启动的 serve **不带** `--loopback`
   （`business-fixture.ts`），测试仍以 127.0.0.1 访问。
 
@@ -265,7 +266,7 @@ npm run report                    # 打开 HTML 报告
 | --- | --- | --- | --- |
 | A 合同主流程 | 运行 | 运行 | 运行 |
 | B MCP 跨层联动 | 运行 | 运行 | 运行 |
-| C 真实业务场景验收 | 运行（LibreOffice） | 运行（装有 Word 时优先 Word，否则回退 LibreOffice） | 运行（LibreOffice） |
+| C 真实业务场景验收 | 运行（LibreOffice） | 运行（装有 Word 时优先 Word，其次 WPS，否则回退 LibreOffice） | 运行（LibreOffice） |
 | H 长操作真实进度 | 运行（LibreOffice） | 运行（同 C 的转换链） | 运行（LibreOffice） |
 
 CI 的 `e2e` job 在每一端都安装转换器，并统一设置 `E2E_REQUIRE_DOCX=1`：
@@ -277,9 +278,10 @@ CI 的 `e2e` job 在每一端都安装转换器，并统一设置 `E2E_REQUIRE_D
 | Windows | `choco install libreoffice-fresh -y --no-progress` | `C:\Program Files\LibreOffice\program\soffice.exe` |
 | macOS | `brew install --cask libreoffice` | `/Applications/LibreOffice.app/Contents/MacOS/soffice` |
 
-Windows 上产品的转换链先尝试 Microsoft Word（COM）。该检测只确认 PowerShell
-可启动，不代表 Word 已安装；转换失败会回退 LibreOffice。报告以导入模板记录的
-`converter` 字段说明实际使用的转换器，不会把「平台可尝试 Word」写成「Word 可用」。
+Windows 上产品的转换链依次尝试 Microsoft Word、WPS Office（均为 COM），最后回退
+LibreOffice。Word/WPS 的可用性来自真实 COM 注册探测（解析 `Word.Application` /
+`KWPS.Application` 的 `LocalServer32`），不再只看 PowerShell 是否存在。报告以导入
+模板记录的 `converter` 字段说明实际使用的转换器，不会把「平台可尝试」写成「可用」。
 
 ## 三端与浏览器
 

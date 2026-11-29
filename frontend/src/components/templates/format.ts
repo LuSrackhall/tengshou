@@ -9,6 +9,9 @@ export function converterLabel(converter?: string): string {
   if (converter === "word") {
     return "Microsoft Word";
   }
+  if (converter === "wps") {
+    return "WPS Office";
+  }
   if (converter === "libreoffice") {
     return "LibreOffice";
   }

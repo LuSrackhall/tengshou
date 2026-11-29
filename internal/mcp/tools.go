@@ -51,7 +51,7 @@ type toolResult struct {
 }
 
 func toolDefinitions() []toolDefinition {
-	return []toolDefinition{
+	definitions := []toolDefinition{
 		readTool(toolStatus, "腾手服务状态",
 			"检查腾手本地服务是否可用，返回版本、数据库 schema 版本、记录统计、年度计数、当前操作者与 MCP 写开关。所有工具都要求腾手桌面应用正在运行。",
 			objectSchema(map[string]any{}, nil)),
@@ -181,6 +181,7 @@ func toolDefinitions() []toolDefinition {
 				"kind":                  enumProp("initial", "regenerate", "生成类型；省略时按合同是否已有成功 PDF 自动判断"),
 			}, []string{"template_id", "contract_id"})),
 	}
+	return append(definitions, batch1ToolDefinitions()...)
 }
 
 func readTool(name, title, description string, schema map[string]any) toolDefinition {
@@ -209,6 +210,15 @@ func writeTool(name, title, description string, schema map[string]any) toolDefin
 			"openWorldHint":   false,
 		},
 	}
+}
+
+// destructiveTool marks a write tool whose effect removes or ends existing
+// records. It stays a write tool for the write switch (readOnlyHint=false) and
+// additionally advertises destructiveHint=true to MCP clients.
+func destructiveTool(name, title, description string, schema map[string]any) toolDefinition {
+	tool := writeTool(name, title, description, schema)
+	tool.Annotations["destructiveHint"] = true
+	return tool
 }
 
 func objectSchema(props map[string]any, required []string) map[string]any {
@@ -319,6 +329,24 @@ func (s *Server) executeTool(ctx context.Context, name string, args json.RawMess
 		raw, err = s.toolCreateContractDraft(ctx, args)
 	case toolGenerateContract:
 		raw, err = s.toolGenerateContract(ctx, args)
+	case toolListAssets:
+		raw, err = s.toolListAssets(ctx, args)
+	case toolGetAsset:
+		raw, err = s.toolGetByID(ctx, args, "/app/api/v1/assets/")
+	case toolImportTemplate:
+		raw, err = s.toolImportTemplate(ctx, args)
+	case toolTerminateContract:
+		raw, err = s.toolTerminateContract(ctx, args)
+	case toolRenewContract:
+		raw, err = s.toolRenewContract(ctx, args)
+	case toolUpdateParty:
+		raw, err = s.toolUpdateParty(ctx, args)
+	case toolDeleteParty:
+		raw, err = s.toolDeleteParty(ctx, args)
+	case toolUpdateAsset:
+		raw, err = s.toolUpdateAsset(ctx, args)
+	case toolDeleteAsset:
+		raw, err = s.toolDeleteAsset(ctx, args)
 	default:
 		err = fmt.Errorf("未知工具 %q", name)
 	}

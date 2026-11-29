@@ -246,8 +246,9 @@ CI 的 tag 发布任务用同一工具打包，并在发布前断言 zip 内容�
 ## 工具清单
 
 工具 schema 由 MCP `tools/list` 直接提供（JSON Schema，`additionalProperties:
-false`）。只读工具标注 `readOnlyHint=true`；写工具标注
-`readOnlyHint=false, destructiveHint=false`。
+false`）。共 25 个：14 个只读、11 个写；其中终止合同、删除相对方、删除房产
+3 个破坏性写工具标注 `destructiveHint=true`，其余写工具标注 `readOnlyHint=false,
+destructiveHint=false`。
 
 ### 只读工具
 
@@ -265,6 +266,8 @@ false`）。只读工具标注 `readOnlyHint=true`；写工具标注
 | `tengshou_get_template` | `id` | 模板详情（含 kind、变量；HTML 模板含正文，PDF 模板含 pdf_path / page_count / placements） |
 | `tengshou_list_documents` | `contract_id`、`status`、`limit`、`offset` | 已生成 PDF 记录：合同编号、模板名称与版本、生成类型（initial / regenerate）、状态、时间与下载路径 |
 | `tengshou_preflight_generation` | `template_id`、`contract_id` | 生成前只读预检：`ready`、`issues`、`warnings`、`preview_sha256`、`signatures`、`previous_documents` |
+| `tengshou_list_assets` | `q`、`limit`、`offset` | 房产档案列表：名称 / 地址 / 房号搜索，含面积、启用与租赁状态 |
+| `tengshou_get_asset` | `id` | 单个房产档案 |
 
 ### 写工具
 
@@ -272,7 +275,14 @@ false`）。只读工具标注 `readOnlyHint=true`；写工具标注
 | --- | --- | --- |
 | `tengshou_create_field` | `entity`、`key`、`label`、`type`、`required`、`default_value`、`options`、`group`、`in_ledger`、`in_template`、`note` | 新建动态字段，立即用于表单 / Excel / 模板；`group` 指定合同表单分组（留空归「其他约定」） |
 | `tengshou_create_party` | `name`、`kind`、`id_number`、`phone`、`address`、`note`、`data` | 新建相对方档案 |
+| `tengshou_update_party` | `id` + 可选 `kind`、`name`、`id_number`、`phone`、`address`、`note`、`data` | 修改档案；只覆盖提供的字段，`data` 浅合并、值为 `null` 删除该键 |
+| `tengshou_delete_party`（破坏性） | `id`、`confirm=true` | 删除未被合同引用的档案；被引用返回 `in_use` |
+| `tengshou_update_asset` | `id` + 可选 `asset_type`、`name`、`address`、`room_no`、`area_sqm`、`note`、`enabled` | 修改房产档案；只覆盖提供的字段，`area_sqm=null` 清除面积 |
+| `tengshou_delete_asset`（破坏性） | `id`、`confirm=true` | 删除未被合同引用的房产；被引用返回 `in_use` |
+| `tengshou_import_template` | `file_path`（本机绝对路径，.docx / .pdf）、`name` | 导入模板；docx 由服务端转换，文件上限 40MB，同名自动升版本 |
 | `tengshou_create_contract_draft` | `title`、`year`、`type`、`party_b_id` / `party_b`、`amount`、`template_id`、日期、`contract_no`、`data` | 新建合同草稿（状态固定 `draft`） |
+| `tengshou_renew_contract` | `contract_id` + 可选 `lease_start`、`lease_end`、`amount`、`year`、`title`、`data`、`renewal_termination_confirm` | 基于源合同新建续签**草稿**，保留 `source_contract_id` |
+| `tengshou_terminate_contract`（破坏性） | `contract_id`、`terminated_on`、`reason`、`note`、`confirm=true` | 终止生效中的合同（提前退租 / 作废 / 其他），保留台账并释放房产 |
 | `tengshou_generate_contract` | `template_id`、`contract_id`、`allow_stale_signature`、`kind` | 套用 PDF 模板生成合同文件；内部先预检，未通过不写记录、不产文件 |
 
 写工具的共同约束：
@@ -281,8 +291,15 @@ false`）。只读工具标注 `readOnlyHint=true`；写工具标注
   绕过校验的裸 SQL。
 - 变更记录 actor 固定为 `tengshou-mcp`（`X-Tengshou-MCP` 标记），与桌面 UI
   操作者、`config.json` 的 `operator` 区分。
-- **不提供**删除、修改既有记录、替换公章、归档字段、批量导入等破坏性工具。
-- 合同草稿只能以 `draft` 新建；生效 / 已终止 / 归档仍由用户在桌面应用内完成。
+- 终止合同与删除档案是破坏性操作，必须由用户确认后传 `confirm=true`；缺少或
+  为 `false` 时工具直接返回 `isError`，不会发出写请求。
+- 被合同引用的相对方 / 房产不能删除，服务端返回 `in_use` 中文说明，应改用
+  停用（房产）或改名标注（档案）。
+- 合同续签与新建合同都只产生 `draft`；源合同在草稿激活前不会被终止。
+  合同激活、签名采集、替换公章、字段归档与批量操作仍不在 MCP 范围。
+- 模板导入由 MCP 进程直接读取本机文件（不接收 base64），`file_path` 必须是
+  绝对路径且为 `.docx` / `.pdf`；`.docx` 转换需要先在「设置 → 转换器」选择
+  Word 转换器。
 
 ### 生成工具的共同约束
 
@@ -293,10 +310,11 @@ false`）。只读工具标注 `readOnlyHint=true`；写工具标注
 - `allow_stale_signature` 默认 `false`。只有用户明确确认「合同内容未实质
   变化、可复用旧签名」时才可置 `true`；它只放行 `content_changed`，其余
   阻断项仍然生效，确认行为会写入变更记录。
-- 生成成功后合同可能被固定为所选模板版本；不提供签名采集、合同激活、
-  删除或修改既有记录的工具。
+- 生成成功后合同可能被固定为所选模板版本；生成工具不涉及签名采集或合同激活。
 
 ## 典型 agent 流程
+
+### 生成合同 PDF
 
 1. `tengshou_list_templates` / `tengshou_get_template`：确认 PDF 模板与版本。
 2. `tengshou_get_contract`：确认合同字段、相对方、签名状态与已生成记录。
@@ -307,7 +325,26 @@ false`）。只读工具标注 `readOnlyHint=true`；写工具标注
 6. `tengshou_list_documents`：核对记录；成功记录的 `download_path`
    （`/app/api/v1/documents/{id}/file`）可交给用户下载 / 打印。
 
-签名采集、合同激活、删除或修改既有记录不在 MCP 范围内；遇到时提示用户
+### 导入模板 → 建合同 → 终止 / 续签
+
+1. `tengshou_import_template`：用本机 `.docx` / `.pdf` 绝对路径导入模板；
+   同名文件生成新版本。`.docx` 转换较慢，工具单次等待 4 分钟。
+2. `tengshou_list_templates` / `tengshou_get_template`：确认新模板与版本。
+3. `tengshou_create_contract_draft`：用新模板新建草稿。
+4. `tengshou_renew_contract`：需要续签时基于源合同新建续签草稿；新合同激活前
+   源合同保持生效。
+5. `tengshou_terminate_contract`：用户要求提前结束时，先向用户复述合同编号、
+   终止日期与原因，确认后传 `confirm=true`。
+
+### 维护档案与房产
+
+1. `tengshou_get_party` / `tengshou_get_asset`：先读取现有值。
+2. `tengshou_update_party` / `tengshou_update_asset`：只传需要修改的字段；
+   未提供的字段保持原值。房产 `area_sqm` 传 `null` 可清除面积。
+3. `tengshou_delete_party` / `tengshou_delete_asset`：仅在用户明确要求并确认后
+   传 `confirm=true`；被合同引用时服务端返回 `in_use`，应改用停用 / 改名。
+
+签名采集、合同激活、替换公章、批量操作不在 MCP 范围内；遇到时提示用户
 在桌面应用内完成。
 
 ## 生成被阻断：排查表
@@ -334,6 +371,9 @@ agent 不代为签名或激活。
   `preview_sha256`、`signatures`、`previous_documents` 等）；
 - 写操作：`{"item":{...},"warnings":[...]}`；生成 PDF 时 `item` 为新增的
   `output_documents` 记录，`warnings` 为版式提示对象数组；
+- 模板导入：`{"item":{模板},"usage":{...},"warnings":[...]}`；
+- 终止合同：`{"item":{合同}}`；修改档案 / 房产：`{"item":{...},"warnings":[...]}`；
+  删除档案 / 房产：`{"deleted":true}`；
 - 工具执行错误：`result.isError=true`，文本为中文说明 + 本地接口原始错误
   JSON，例如：
 
@@ -363,9 +403,10 @@ agent 不代为签名或激活。
 ```
 
 - 默认 `true`；旧配置没有 `mcp` 段时按开启处理。
-- 关闭后：只读工具（含生成预检与文档查询）正常；写工具（含生成合同 PDF）
-  返回 HTTP 403 `mcp_write_disabled`，桌面 UI 的写入不受影响。预检虽然走
-  POST，但属于只读动作，不带 `X-Tengshou-MCP` 标记，因此不受写开关影响。
+- 关闭后：只读工具（含生成预检与文档查询）正常；写工具（含生成合同 PDF、模板
+  导入、合同终止 / 续签、档案与房产修改删除）返回 HTTP 403
+  `mcp_write_disabled`，桌面 UI 的写入不受影响。预检虽然走 POST，但属于只读
+  动作，不带 `X-Tengshou-MCP` 标记，因此不受写开关影响。
 - **即时生效（B18）**：桌面应用「设置」页提供读写开关。写开关由 HTTP 服务的
   运行时设置持有，切换后下一次请求立即按新值判定；连接器在每次写工具调用前
   也会重新读取 `config.json`，因此无需重启 MCP 进程或桌面应用。
@@ -381,7 +422,9 @@ agent 不代为签名或激活。
   `localhost`；`--api-url` 传非回环地址会在启动时报错退出。不监听端口、不
   暴露公网。
 - 只读请求走 `/api/v1`，带 `Authorization: Bearer <token>`；令牌来自
-  `config.json`（0600），不打印、不写日志。
+  `config.json`（0600），不打印、不写日志。房产读取复用 `/app/api/v1/assets`
+  的 `GET`（`/api/v1` 暂无资产端点）：仅回环可达、无写副作用，不需要
+  `X-Tengshou-App`。
 - 写请求走 `/app/api/v1`，必须同时满足：本机回环、`X-Tengshou-App: 1`、
   JSON 请求体，以及（MCP 请求）写开关开启。Windows / macOS 的桌面 UI 路径
   不受影响。
@@ -502,8 +545,17 @@ go test -count=1 ./internal/mcp/ -v
 变更记录），再通过 stdio 协议的进程内调用验证：
 
 - 初始化、`tools/list`、`ping`、未知方法；
-- 全部只读工具（合同 / 相对方 / 动态字段 / 签名状态 / 模板版本 / schema）；
+- 全部只读工具（合同 / 相对方 / 房产 / 动态字段 / 签名状态 / 模板版本 / schema）；
 - 建字段、建档案、建合同草稿；变更记录 actor = `tengshou-mcp`；
+- 房产读取、修改与删除：只覆盖提供的字段、`area_sqm=null` 清除面积、
+  被合同引用时 `in_use`、缺少 `confirm` 被拒；
+- 相对方修改与删除：浅合并 `data`、值为 `null` 删除键、未定义键报错、
+  `in_use` 与 `confirm` 校验；
+- 模板导入：PDF 导入成功并返回 `usage` / `warnings`；文件不存在、非绝对路径、
+  扩展名不符、空文件、超过 40MB 均返回明确错误；`PostWithTimeout` 覆盖默认
+  30s 超时用于 Word 转换；
+- 合同终止 / 续签：`confirm` 校验、终止后状态与二次终止冲突、续签草稿保留
+  `source_contract_id` 且源合同保持生效；
 - 预检通过 → 生成 PDF → 文档可查询、可经 `download_path` 下载；变更记录
   actor = `tengshou-mcp`；
 - 预检阻断（模板含签名位但合同未签名）→ 生成返回 `isError`，且不产生
@@ -555,6 +607,10 @@ printf '%s\n' \
 | `无法连接腾手本地服务` | 启动桌面应用；确认 `--data-dir` 与桌面端一致；未带 `--api-url` 时会自动探测端口回退 |
 | `401 unauthorized` | 令牌不匹配：使用同一数据目录，或显式传 `--token` |
 | `403 mcp_write_disabled` | `mcp.write_enabled=false`；在桌面应用「设置」页打开写开关即即时生效（也可修改 `config.json`） |
+| 返回 `in_use` | 相对方 / 房产被合同引用，不能删除；改用停用（房产）或改名标注（档案） |
+| 提示需要 `confirm=true` | 终止合同或删除档案是破坏性操作：先向用户复述对象并取得确认，再传 `confirm=true` |
+| 导入返回 `converter_selection_required` | `.docx` 需要先在桌面应用「设置 → 转换器」选择 Word 转换器 |
+| 模板导入报文件不存在 / 过大 / 扩展名不符 | `file_path` 必须是本机绝对路径的 `.docx` / `.pdf`，且不超过 40MB |
 | Windows 配置不生效 | 反斜杠写成 `\\`，使用完整路径，确认 `command` 指向 `tengshou-windows-amd64.exe`（桌面客户端内置 mcp） |
 | 工具列表为空 | 客户端未完成 `initialize`，或连接的是其它 MCP 服务 |
 
@@ -562,7 +618,8 @@ printf '%s\n' \
 
 - 不解析 / 生成 / 代填外部部门表格；不内置外部表模板引擎。
 - 不做平台登录、自动填报、爬取或对外提交。自动填报是未来付费插件。
-- 不暴露删除 / 修改 / 批量破坏性写接口；写接口只到「新建草稿」与
-  「生成合同 PDF」，不提供签名采集、合同激活或替换公章。
+- 不提供签名采集、合同激活、替换公章、字段归档或批量操作：签名采集与合同激活
+  仍由人在桌面应用完成。修改 / 删除只覆盖相对方与房产档案；合同只支持新建 /
+  续签为草稿与显式终止（均受 `confirm` 与写开关约束）。
 - 不代填外部部门表格；不承诺自动填报。
 - 不通过局域网或公网提供 MCP 服务；只有本机 stdio 客户端可用。

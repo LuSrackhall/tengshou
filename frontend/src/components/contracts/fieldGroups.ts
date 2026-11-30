@@ -1,9 +1,11 @@
 // 合同表单分组（te-bzqhx）：把内置控件与动态字段归入租赁业务分区。
 //
 // 规则：
-//   - 内置字段固定归组，不读取字段定义里的 group：
-//     编号/年度/名称/类型/状态/签订日期 → 基本信息；
-//     租赁起止/生效/到期 → 租期；金额 → 租金与押金；
+//   - 内核字段固定归组，不读取字段定义里的 group：
+//     编号/年度/名称/状态/签订日期 → 基本信息；租赁起止 → 租期；
+//     金额 → 租金与押金；
+//   - 「合同类型」已下沉为普通字段（v17 字段内核重划），分组读字段定义
+//     （迁移置「基本信息」）；
 //   - 甲方/乙方/房产三个档案选择控件固定放在基本信息开头，沿用迁移前顺序；
 //   - 动态字段按 field.group 归位；未分组（空/缺省）落「其他约定」；
 //   - 空组不渲染；组内顺序沿用字段列表现有顺序（sort_order）。
@@ -24,19 +26,16 @@ export const CONTRACT_GROUP_PRESETS = [
   CONTRACT_GROUP_OTHER,
 ] as const;
 
-/** 内置字段的固定分组（内置字段在字段页不可改分组）。 */
+/** 内核字段的固定分组（内置字段在字段页不可改分组）。 */
 const BUILT_IN_GROUPS: Record<string, string> = {
   contract_no: CONTRACT_GROUP_BASIC,
   year: CONTRACT_GROUP_BASIC,
   title: CONTRACT_GROUP_BASIC,
-  type: CONTRACT_GROUP_BASIC,
   status: CONTRACT_GROUP_BASIC,
   signed_on: CONTRACT_GROUP_BASIC,
   party_b: CONTRACT_GROUP_BASIC,
   lease_start: CONTRACT_GROUP_LEASE,
   lease_end: CONTRACT_GROUP_LEASE,
-  valid_from: CONTRACT_GROUP_LEASE,
-  valid_to: CONTRACT_GROUP_LEASE,
   amount: CONTRACT_GROUP_MONEY,
 };
 

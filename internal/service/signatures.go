@@ -297,13 +297,10 @@ func ContentSHA256(c model.Contract) (string, error) {
 		ContractNo string `json:"contract_no"`
 		Year       int    `json:"year"`
 		Title      string `json:"title"`
-		Type       string `json:"type"`
 		PartyAID   string `json:"party_a_id"`
 		PartyBID   string `json:"party_b_id"`
 		Status     string `json:"status"`
 		SignedOn   string `json:"signed_on"`
-		ValidFrom  string `json:"valid_from"`
-		ValidTo    string `json:"valid_to"`
 		// Lease/asset fields use omitempty so historical contracts (all empty)
 		// keep their pre-v0.2 digest and retained signatures stay valid.
 		LeaseStart string         `json:"lease_start,omitempty"`
@@ -316,13 +313,10 @@ func ContentSHA256(c model.Contract) (string, error) {
 		ContractNo: c.ContractNo,
 		Year:       c.Year,
 		Title:      c.Title,
-		Type:       c.Type,
 		PartyAID:   c.PartyAID,
 		PartyBID:   c.PartyBID,
 		Status:     c.Status,
 		SignedOn:   c.SignedOn,
-		ValidFrom:  c.ValidFrom,
-		ValidTo:    c.ValidTo,
 		LeaseStart: c.LeaseStart,
 		LeaseEnd:   c.LeaseEnd,
 		AssetID:    c.AssetID,

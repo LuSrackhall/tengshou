@@ -2,8 +2,9 @@
 // partyControlValue / collectPartyInput：
 //   - 控件值统一按字符串处理（input / textarea / select 的 value 语义）；
 //   - 新建时内置「类型」默认「个人」，其余取字段默认值；
-//   - 提交：内置字段直接映射到一级字段，自定义字段进 data，空串照旧提交
-//     （服务端负责裁剪与校验，行为与迁移前一致）。
+//   - 提交：内核字段（名称 / 类型 / 证件号）直接映射到一级字段，其余普通
+//     字段（电话、地址、备注等）进 data，空串照旧提交（服务端负责裁剪与
+//     校验，行为与迁移前一致）。
 
 import type { FieldDefinition, Party, PartyInput, PartyKind } from "../../api/types";
 import { kindLabel } from "./format";
@@ -20,12 +21,6 @@ export function partyControlValue(field: FieldDefinition, party: Party | null): 
       return kindLabel(party.kind);
     case "id_number":
       return party.id_number ?? "";
-    case "phone":
-      return party.phone ?? "";
-    case "address":
-      return party.address ?? "";
-    case "note":
-      return party.note ?? "";
   }
   const value = party.data ? party.data[field.key] : undefined;
   return rawToControlValue(field, value);
@@ -74,15 +69,6 @@ export function collectPartyInput(
         break;
       case "id_number":
         input.id_number = value;
-        break;
-      case "phone":
-        input.phone = value;
-        break;
-      case "address":
-        input.address = value;
-        break;
-      case "note":
-        input.note = value;
         break;
     }
   }

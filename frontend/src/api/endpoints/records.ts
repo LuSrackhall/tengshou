@@ -1,6 +1,6 @@
 // 台账核心端点：字段定义、相对方、合同、变更记录。
 //
-//   GET/POST/PUT  /fields、/fields/{id}、/fields/{id}/archive
+//   GET/POST/PUT/DELETE /fields、/fields/{id}、/fields/{id}/archive
 //   GET/POST/PUT/DELETE /parties、/parties/{id}
 //   GET/POST/PUT/DELETE /contracts、/contracts/{id}
 //   GET /contracts/years、/contracts/{id}/renewal-draft
@@ -85,6 +85,14 @@ export function archiveField(
   options: RequestOptions = {},
 ): Promise<ItemResponse<FieldDefinition>> {
   return post(`/fields/${enc(id)}/archive`, {}, options);
+}
+
+/** DELETE /fields/{id}：删除普通字段定义；已录入的历史值保留在 data 中。 */
+export function deleteField(
+  id: string,
+  options: RequestOptions = {},
+): Promise<DeletedResponse> {
+  return del(`/fields/${enc(id)}`, options);
 }
 
 // ---------- 相对方 ----------

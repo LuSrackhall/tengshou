@@ -65,6 +65,14 @@ func TestMigrationRebuildsContractLifecycleTable(t *testing.T) {
 			t.Fatalf("drop %s: %v", column, err)
 		}
 	}
+	// The v11 table still carried the v0.1 columns that a later kernel
+	// migration (v17) removes; restore them so replaying 0012 sees the same
+	// shape it saw historically.
+	for _, column := range []string{"type", "valid_from", "valid_to"} {
+		if _, err := db.Exec(`ALTER TABLE contracts ADD COLUMN ` + column + ` TEXT NOT NULL DEFAULT ''`); err != nil {
+			t.Fatalf("restore %s: %v", column, err)
+		}
+	}
 	var sigContract, docContract, sealContracts string
 	if err := db.QueryRow(`SELECT contract_id FROM signature_assets WHERE id = ?`, sig.ID).Scan(&sigContract); err != nil {
 		t.Fatal(err)

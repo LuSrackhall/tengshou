@@ -205,7 +205,6 @@ test.describe("场景 F：自助录入海报与档案复用", () => {
       await expect(phone.locator("#enrollNameLabel")).toHaveText("单位名称");
       await phone.locator("#enrollName").fill(tenantName);
       await phone.locator("#enrollIDNumber").fill(idNumber);
-      await phone.locator("#enrollPhone").fill("13800003333");
       await phone
         .locator("#enrollIdFront")
         .setInputFiles({ name: "front.png", mimeType: "image/png", buffer: ONE_PIXEL_PNG });

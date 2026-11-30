@@ -68,7 +68,6 @@ test.describe("场景 D：局域网自助建档", () => {
       await expect(phone.locator("#enrollCard")).toBeVisible();
       await phone.locator("#enrollName").fill(tenantName);
       await phone.locator("#enrollIDNumber").fill(idNumber);
-      await phone.locator("#enrollPhone").fill("13800001111");
       await phone
         .locator("#enrollIdFront")
         .setInputFiles({ name: "front.png", mimeType: "image/png", buffer: ONE_PIXEL_PNG });

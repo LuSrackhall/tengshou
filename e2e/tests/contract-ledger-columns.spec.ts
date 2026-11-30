@@ -146,13 +146,12 @@ test.describe("合同台账列设置", () => {
         party_b_id: tenant.id,
         year,
         title: `E2E 列设置合同 ${stamp}`,
-        type: "租赁",
         status: "active",
         signed_on: `${year}-01-05`,
         lease_start: `${year}-02-01`,
         lease_end: `${year + 1}-01-31`,
         amount: 4200,
-        data: { monthly_rent: "3500", house_area: "89.5" },
+        data: { type: "租赁", monthly_rent: "3500", house_area: "89.5" },
       });
       createdContracts.push(contract.id);
       // 30 天内到期的合同：状态列带「即将到期」徽标，默认布局仍不能横向溢出。
@@ -162,13 +161,12 @@ test.describe("合同台账列设置", () => {
         party_b_id: tenant.id,
         year,
         title: `E2E 列设置到期合同 ${stamp}`,
-        type: "租赁",
         status: "active",
         signed_on: `${year}-01-05`,
         lease_start: `${year}-02-01`,
         lease_end: soon.toISOString().slice(0, 10),
         amount: 2800,
-        data: { monthly_rent: "2800" },
+        data: { type: "租赁", monthly_rent: "2800" },
       });
       createdContracts.push(expiring.id);
 
@@ -180,7 +178,8 @@ test.describe("合同台账列设置", () => {
         }
         await expect(header(page, "月租金（元）")).toHaveCount(0);
         await expect(header(page, "房屋面积")).toHaveCount(0);
-        // 生效日期/到期日期是内置字段但不在默认关键列，同样默认隐藏。
+        // 生效日期/到期日期字段已在 v17 字段内核重划中删除，台账与列设置
+        // 里都不应再出现。
         await expect(header(page, "生效日期")).toHaveCount(0);
         // 到期徽标行为不变：默认状态列仍显示「即将到期」。
         await expect(
@@ -200,6 +199,9 @@ test.describe("合同台账列设置", () => {
       await test.step("勾选月租金后列立即出现并持久化", async () => {
         const dialog = await openColumnSettings(page);
         await expect(dialog.locator('[data-column-key="monthly_rent"]')).not.toBeChecked();
+        // v17 删除了生效/到期字段定义，列设置里不应再有对应勾选项。
+        await expect(dialog.locator('[data-column-key="valid_from"]')).toHaveCount(0);
+        await expect(dialog.locator('[data-column-key="valid_to"]')).toHaveCount(0);
         for (const column of KEY_COLUMNS) {
           await expect(
             dialog.locator(`[data-column-key="${column.key}"]`),

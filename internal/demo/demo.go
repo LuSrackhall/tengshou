@@ -93,10 +93,10 @@ func Run(ctx context.Context, a *app.App, now time.Time) (Result, error) {
 	}
 
 	partyA, err := upsertParty(ctx, svc, service.PartyInput{
-		Kind:    model.PartyOrganization,
-		Name:    "幸福村股份经济合作社",
-		Address: "幸福村村民委员会办公楼",
+		Kind: model.PartyOrganization,
+		Name: "幸福村股份经济合作社",
 		Data: map[string]any{
+			"address":              "幸福村村民委员会办公楼",
 			"legal_representative": "李国强",
 			"contact_phone":        "13800000001",
 		},
@@ -108,9 +108,9 @@ func Run(ctx context.Context, a *app.App, now time.Time) (Result, error) {
 		Kind:     model.PartyPerson,
 		Name:     "张三",
 		IDNumber: "11010119900101001X",
-		Phone:    "13800000002",
-		Address:  "幸福村 3 组 12 号",
 		Data: map[string]any{
+			"phone":             "13800000002",
+			"address":           "幸福村 3 组 12 号",
 			"emergency_contact": "李四 13800000003",
 		},
 	})
@@ -177,16 +177,14 @@ func Run(ctx context.Context, a *app.App, now time.Time) (Result, error) {
 		ContractNo: "DEMO-2026-001",
 		Year:       2026,
 		Title:      "幸福村 3 组 12 号房屋租赁合同",
-		Type:       "房屋租赁",
 		TemplateID: template.ID,
 		PartyAID:   partyA.ID,
 		PartyBID:   partyB.ID,
 		Status:     model.ContractActive,
 		SignedOn:   "2026-11-22",
-		ValidFrom:  "2026-12-01",
-		ValidTo:    "2027-11-30",
 		Amount:     1200,
 		Data: map[string]any{
+			"type":       "房屋租赁",
 			"address":    "幸福村 3 组 12 号",
 			"area_sqm":   120,
 			"usage":      "居住",
@@ -210,16 +208,14 @@ func Run(ctx context.Context, a *app.App, now time.Time) (Result, error) {
 		ContractNo: "DEMO-2025-001",
 		Year:       2025,
 		Title:      "幸福村 2 组 8 号房屋租赁合同（2025 年）",
-		Type:       "房屋租赁",
 		TemplateID: template.ID,
 		PartyAID:   partyA.ID,
 		PartyBID:   partyB.ID,
 		Status:     model.ContractActive,
 		SignedOn:   "2025-01-05",
-		ValidFrom:  "2025-01-10",
-		ValidTo:    "2025-12-31",
 		Amount:     1000,
 		Data: map[string]any{
+			"type":     "房屋租赁",
 			"address":  "幸福村 2 组 8 号",
 			"area_sqm": 96,
 			"usage":    "居住",

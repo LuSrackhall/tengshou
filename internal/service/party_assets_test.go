@@ -178,7 +178,6 @@ func TestEnrollPartyCreatesArchiveWithAssets(t *testing.T) {
 	party, err := svc.EnrollParty(ctx, service.EnrollPartyInput{
 		Name:            "自助租户",
 		IDNumber:        "330102198001010011",
-		Phone:           "13800001111",
 		IDFront:         testPNG(t, 40, 30),
 		IDBack:          testPNG(t, 40, 30),
 		SignaturePNG:    sigPNG,
@@ -400,7 +399,6 @@ func TestEnrollPartyValidation(t *testing.T) {
 		return service.EnrollPartyInput{
 			Name:            "待补全",
 			IDNumber:        "330102198001019999",
-			Phone:           "13800001111",
 			IDFront:         testPNG(t, 20, 12),
 			IDBack:          testPNG(t, 20, 12),
 			SignaturePNG:    sigPNG,

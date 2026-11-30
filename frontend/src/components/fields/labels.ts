@@ -60,6 +60,17 @@ export function isSystemRequired(
   return field.built_in && SYSTEM_REQUIRED[field.entity].includes(field.key);
 }
 
+/**
+ * 建档规则必填（不是字段定义的 required）：相对方证件号在 HTTP 新建档案
+ * 时由服务层 RequireIDNumber 规则要求，字段页在必填列加「新建档案必填」
+ * 标注，提醒用户这里的 required 只控制编辑时的必填校验。
+ */
+export function isArchiveRequired(
+  field: Pick<FieldDefinition, "entity" | "key">,
+): boolean {
+  return field.entity === "party" && field.key === "id_number";
+}
+
 /** 资产字段适用类型的中文标签；空串表示全部类型。 */
 export function appliesToLabel(value: string | undefined): string {
   return value === "house" ? "房产" : "全部类型";

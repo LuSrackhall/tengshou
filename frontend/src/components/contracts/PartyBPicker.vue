@@ -88,7 +88,7 @@ const filtered = computed(() => {
   }
   return allParties.value
     .filter((party) =>
-      [party.name, party.id_number ?? "", party.phone ?? ""]
+      [party.name, party.id_number ?? "", String(party.data.phone ?? "")]
         .some((value) => value.toLowerCase().includes(keyword)),
     )
     .slice(0, 20);
@@ -138,7 +138,7 @@ async function submitQuick(): Promise<void> {
       kind: "person",
       name,
       id_number: idNumber,
-      phone: quickPhone.value.trim(),
+      data: quickPhone.value.trim() ? { phone: quickPhone.value.trim() } : {},
     });
     createdParties.value = [result.item, ...createdParties.value];
     choose(result.item);
@@ -175,7 +175,7 @@ async function submitQuick(): Promise<void> {
         </div>
         <span class="help">
           证件号：{{ selected.id_number || "未补录" }}
-          <template v-if="selected.phone"> · 电话：{{ selected.phone }}</template>
+          <template v-if="selected.data.phone"> · 电话：{{ selected.data.phone }}</template>
         </span>
         <span v-if="!selected.id_number" class="help warn">
           该档案还没有证件号，请在「档案」页补录一次，补录后长期有效。

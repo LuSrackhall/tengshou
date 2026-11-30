@@ -263,6 +263,34 @@ func (s *Service) ArchiveField(ctx context.Context, id string) (model.FieldDefin
 	return s.UpdateField(ctx, id, FieldInput{Archived: &archived})
 }
 
+// DeleteField removes one user-defined field definition. Only ordinary
+// (built_in=0) fields can be deleted: kernel fields carry system logic. Values
+// already stored in data_json are intentionally kept, so recreating a field
+// with the same key shows the old values again; the confirmation dialog in the
+// UI tells the user exactly that.
+func (s *Service) DeleteField(ctx context.Context, id string) error {
+	field, err := s.rd.GetFieldDefinition(ctx, strings.TrimSpace(id))
+	if err != nil {
+		if isNotFound(err) {
+			return business("not_found", "字段不存在")
+		}
+		return err
+	}
+	if field.BuiltIn {
+		return business("invalid", "系统字段「%s」属于内核字段，不能删除", field.Label)
+	}
+	if err := s.st.DeleteFieldDefinition(ctx, field.ID); err != nil {
+		if isNotFound(err) {
+			return business("not_found", "字段不存在")
+		}
+		return err
+	}
+	s.logChange(ctx, model.ChangeEntityField, field.ID, model.ChangeActionDelete,
+		fmt.Sprintf("删除字段「%s」（%s）；已录入的历史值保留在数据中", field.Label, field.Key),
+		[]model.FieldChange{{Field: field.Key, Label: field.Label, Old: field.Label, New: ""}})
+	return nil
+}
+
 // fieldGroupMaxRunes bounds the optional form section name so a stray paste
 // cannot bloat the field list; the preset names are at most five runes.
 const fieldGroupMaxRunes = 20

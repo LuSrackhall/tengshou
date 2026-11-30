@@ -246,9 +246,9 @@ CI 的 tag 发布任务用同一工具打包，并在发布前断言 zip 内容�
 ## 工具清单
 
 工具 schema 由 MCP `tools/list` 直接提供（JSON Schema，`additionalProperties:
-false`）。共 25 个：14 个只读、11 个写；其中终止合同、删除相对方、删除房产
-3 个破坏性写工具标注 `destructiveHint=true`，其余写工具标注 `readOnlyHint=false,
-destructiveHint=false`。
+false`）。共 26 个：14 个只读、12 个写；其中终止合同、删除字段、删除相对方、
+删除房产 4 个破坏性写工具标注 `destructiveHint=true`，其余写工具标注
+`readOnlyHint=false, destructiveHint=false`。
 
 ### 只读工具
 
@@ -274,13 +274,14 @@ destructiveHint=false`。
 | 工具 | 主要参数 | 用途 |
 | --- | --- | --- |
 | `tengshou_create_field` | `entity`、`key`、`label`、`type`、`required`、`default_value`、`options`、`applies_to`、`group`、`in_ledger`、`in_template`、`note` | 新建动态字段，立即用于表单 / Excel / 模板；`group` 指定合同表单分组（留空归「其他约定」）；`applies_to` 限定资产字段的适用类型（空 = 全部类型，house = 房产专属） |
-| `tengshou_create_party` | `name`、`kind`、`id_number`、`phone`、`address`、`note`、`data` | 新建档案 |
-| `tengshou_update_party` | `id` + 可选 `kind`、`name`、`id_number`、`phone`、`address`、`note`、`data` | 修改档案；只覆盖提供的字段，`data` 浅合并、值为 `null` 删除该键 |
+| `tengshou_delete_field`（破坏性） | `id`、`confirm=true` | 删除普通（非系统）字段定义；只删定义，`data` 中已录入的历史值保留（同键重建会再次看到），系统字段拒绝删除 |
+| `tengshou_create_party` | `name`、`kind`、`id_number`、`data` | 新建档案；电话、地址、备注等普通字段随 `data` 提交 |
+| `tengshou_update_party` | `id` + 可选 `kind`、`name`、`id_number`、`data` | 修改档案；只覆盖提供的字段，`data` 浅合并、值为 `null` 删除该键（电话、地址、备注等普通字段也在 `data`） |
 | `tengshou_delete_party`（破坏性） | `id`、`confirm=true` | 删除未被合同引用的档案；被引用返回 `in_use` |
 | `tengshou_update_asset` | `id` + 可选 `asset_type`、`name`、`address`、`room_no`、`area_sqm`、`note`、`data`、`enabled` | 修改资产档案；只覆盖提供的字段，`area_sqm=null` 清除面积，`data` 浅合并、值为 `null` 删除该键 |
 | `tengshou_delete_asset`（破坏性） | `id`、`confirm=true` | 删除未被合同引用的房产；被引用返回 `in_use` |
 | `tengshou_import_template` | `file_path`（本机绝对路径，.docx / .pdf）、`name` | 导入模板；docx 由服务端转换，文件上限 40MB，同名自动升版本 |
-| `tengshou_create_contract_draft` | `title`、`year`、`type`、`party_b_id` / `party_b`、`amount`、`template_id`、日期、`contract_no`、`data` | 新建合同草稿（状态固定 `draft`） |
+| `tengshou_create_contract_draft` | `title`、`year`、`party_b_id` / `party_b`、`amount`、`template_id`、日期、`contract_no`、`data` | 新建合同草稿（状态固定 `draft`）；合同类型等普通字段随 `data` 提交 |
 | `tengshou_renew_contract` | `contract_id` + 可选 `lease_start`、`lease_end`、`amount`、`year`、`title`、`data`、`renewal_termination_confirm` | 基于源合同新建续签**草稿**，保留 `source_contract_id` |
 | `tengshou_terminate_contract`（破坏性） | `contract_id`、`terminated_on`、`reason`、`note`、`confirm=true` | 终止生效中的合同（提前退租 / 作废 / 其他），保留台账并释放房产 |
 | `tengshou_generate_contract` | `template_id`、`contract_id`、`allow_stale_signature`、`kind` | 套用 PDF 模板生成合同文件；内部先预检，未通过不写记录、不产文件 |

@@ -209,14 +209,15 @@ func TestUpdateAndDeletePartyTools(t *testing.T) {
 	})
 
 	callToolJSON(t, srv, toolUpdateParty, map[string]any{
-		"id": env.partyBID, "address": "幸福村 3 组 12 号",
+		"id": env.partyBID, "data": map[string]any{"address": "幸福村 3 组 12 号"},
 	})
 	updated := callToolJSON(t, srv, toolUpdateParty, map[string]any{
-		"id": env.partyBID, "phone": "13911112222",
+		"id": env.partyBID, "data": map[string]any{"phone": "13911112222"},
 	})
 	item := updated["item"].(map[string]any)
-	if item["phone"] != "13911112222" || item["name"] != "张三" ||
-		item["address"] != "幸福村 3 组 12 号" {
+	itemData, _ := item["data"].(map[string]any)
+	if itemData["phone"] != "13911112222" || item["name"] != "张三" ||
+		itemData["address"] != "幸福村 3 组 12 号" {
 		t.Fatalf("partial party update = %v", item)
 	}
 
@@ -241,7 +242,7 @@ func TestUpdateAndDeletePartyTools(t *testing.T) {
 	if !isError || !strings.Contains(text, "字段未定义") {
 		t.Fatalf("undefined data key: isError=%v text=%s", isError, text)
 	}
-	text, isError = callTool(t, srv, toolUpdateParty, map[string]any{"id": "pty_missing", "phone": "x"})
+	text, isError = callTool(t, srv, toolUpdateParty, map[string]any{"id": "pty_missing", "data": map[string]any{"phone": "x"}})
 	if !isError || !strings.Contains(text, "相对方不存在") {
 		t.Fatalf("update missing party: isError=%v text=%s", isError, text)
 	}
@@ -382,7 +383,7 @@ func TestWriteSwitchGatesBatchOneTools(t *testing.T) {
 			"contract_id": env.contractID, "terminated_on": "2026-06-30",
 			"reason": "作废", "confirm": true,
 		}},
-		{toolUpdateParty, map[string]any{"id": env.partyBID, "phone": "x"}},
+		{toolUpdateParty, map[string]any{"id": env.partyBID, "data": map[string]any{"phone": "x"}}},
 		{toolDeleteAsset, map[string]any{"id": "ast_x", "confirm": true}},
 	} {
 		text, isError := callTool(t, srv, call.name, call.args)

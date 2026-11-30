@@ -14,7 +14,7 @@ import { errorMessage, refreshAfterWrite, toast } from "../../bridge/app";
 import FormErrors from "../../ui/FormErrors.vue";
 import { CONTRACT_GROUP_PRESETS } from "../contracts/fieldGroups";
 import { FIELD_KEY_PATTERN, generateFieldKey } from "./fieldKey";
-import { FIELD_TYPE_LABELS, USER_FIELD_TYPES, isSystemRequired } from "./labels";
+import { FIELD_TYPE_LABELS, USER_FIELD_TYPES, isArchiveRequired, isSystemRequired } from "./labels";
 
 const props = defineProps<{
   /** 编辑目标；null 表示新建。 */
@@ -52,6 +52,10 @@ const showLedgerOptions = computed(
 // 不可取消，复选框禁用并显式标注。
 const systemRequired = computed(() =>
   props.field ? isSystemRequired(props.field) : false,
+);
+// 相对方证件号：新建档案时必填由服务层规则保证，这里只控制编辑时的必填。
+const archiveRequired = computed(() =>
+  props.field ? isArchiveRequired(props.field) : false,
 );
 
 const label = ref(props.field?.label ?? "");
@@ -306,6 +310,7 @@ onBeforeUnmount(() => {
                   :disabled="systemRequired"
                 > 必填
                 <span v-if="systemRequired" class="help">系统必填·不可取消</span>
+                <span v-else-if="archiveRequired" class="help">新建档案时必填（档案创建规则），此处控制编辑时的必填校验</span>
               </div>
               <div v-if="showLedgerOptions" class="check-row">
                 <input id="fieldLedger" v-model="inLedger" type="checkbox"> 出现在应用内台账表格

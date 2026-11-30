@@ -60,7 +60,6 @@ export async function runPosterEnrollStep(
   await phonePause(phone, 300);
   await phoneType(phone.locator("#enrollIDNumber"), selfID);
   await phonePause(phone, 300);
-  await phoneType(phone.locator("#enrollPhone"), "13800009999");
   await phone.locator("#enrollIdFront").setInputFiles({
     name: "front.png", mimeType: "image/png", buffer: ONE_PIXEL_PNG,
   });

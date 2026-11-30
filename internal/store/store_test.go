@@ -359,7 +359,7 @@ func TestMigrationUpgradesB1Database(t *testing.T) {
 		t.Fatalf("legacy data lost: %#v", contract.Data)
 	}
 	fields, err := reader.ListFieldDefinitions(ctx, model.FieldEntityContract, false)
-	if err != nil || len(fields) != 12 {
+	if err != nil || len(fields) != 10 {
 		t.Fatalf("seeded contract fields = %d err=%v", len(fields), err)
 	}
 	leaseFields := map[string]bool{}

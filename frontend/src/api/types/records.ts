@@ -19,11 +19,9 @@ export interface Party {
   id: string;
   kind: PartyKind;
   name: string;
+  /** 证件号：新建档案时由服务层规则要求必填（字段定义本身非必填）。 */
   id_number?: string;
-  phone?: string;
-  address?: string;
-  note?: string;
-  /** 用户自定义字段的值，键为字段定义的 key。 */
+  /** 用户自定义字段的值，键为字段定义的 key（电话、地址、备注等普通字段也在这里）。 */
   data: Record<string, unknown>;
   /** v0.2 档案升级：证件照（压缩后的 JPG）相对数据目录的路径与摘要。 */
   id_front_path?: string;
@@ -62,7 +60,6 @@ export interface Contract {
   contract_no: string;
   year: number;
   title: string;
-  type?: string;
   template_id?: string;
   party_a_id?: string;
   party_b_id?: string;
@@ -71,9 +68,7 @@ export interface Contract {
   status: ContractStatus;
   /** 日期均为 YYYY-MM-DD。 */
   signed_on?: string;
-  valid_from?: string;
-  valid_to?: string;
-  /** 租赁起止日；与合同自身生效/到期日期分开，驱动房产占用。 */
+  /** 租赁起止日；驱动房产占用（合同类型等普通字段在 data 中）。 */
   lease_start?: string;
   lease_end?: string;
   /** 终止信息；仅在 status 为 terminated 时有值。 */

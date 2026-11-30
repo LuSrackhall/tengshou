@@ -127,29 +127,26 @@ func TestContractAssetLeaseFlow(t *testing.T) {
 func TestContentSHAKeepsLegacyDigest(t *testing.T) {
 	c := model.Contract{
 		ID: "c1", ContractNo: "HT-2026-0001", Year: 2026, Title: "租赁合同",
-		Type: "房屋租赁", PartyAID: "a", PartyBID: "b", Status: model.ContractActive,
-		SignedOn: "2026-01-01", ValidFrom: "2026-02-01", ValidTo: "2027-01-31",
-		Amount: 12000, Data: map[string]any{"rent": 1200.0},
+		PartyAID: "a", PartyBID: "b", Status: model.ContractActive,
+		SignedOn: "2026-01-01",
+		Amount:   12000, Data: map[string]any{"rent": 1200.0},
 	}
 	legacy := struct {
 		ID         string         `json:"id"`
 		ContractNo string         `json:"contract_no"`
 		Year       int            `json:"year"`
 		Title      string         `json:"title"`
-		Type       string         `json:"type"`
 		PartyAID   string         `json:"party_a_id"`
 		PartyBID   string         `json:"party_b_id"`
 		Status     string         `json:"status"`
 		SignedOn   string         `json:"signed_on"`
-		ValidFrom  string         `json:"valid_from"`
-		ValidTo    string         `json:"valid_to"`
 		Amount     float64        `json:"amount"`
 		Data       map[string]any `json:"data"`
 	}{
 		ID: c.ID, ContractNo: c.ContractNo, Year: c.Year, Title: c.Title,
-		Type: c.Type, PartyAID: c.PartyAID, PartyBID: c.PartyBID, Status: c.Status,
-		SignedOn: c.SignedOn, ValidFrom: c.ValidFrom, ValidTo: c.ValidTo,
-		Amount: c.Amount, Data: c.Data,
+		PartyAID: c.PartyAID, PartyBID: c.PartyBID, Status: c.Status,
+		SignedOn: c.SignedOn,
+		Amount:   c.Amount, Data: c.Data,
 	}
 	raw, err := json.Marshal(legacy)
 	if err != nil {

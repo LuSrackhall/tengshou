@@ -548,18 +548,23 @@ func (s *Service) templatePages(tpl model.Template) (string, []overlay.PageSize,
 	return abs, pages, nil
 }
 
+// contractBindableBuiltins lists the kernel contract fields that bind without
+// the data. prefix. Ordinary fields (including the former contract type) bind
+// through contract.data.<key>.
 var contractBindableBuiltins = map[string]string{
-	"contract_no": "合同编号", "year": "年度", "title": "合同名称", "type": "合同类型",
+	"contract_no": "合同编号", "year": "年度", "title": "合同名称",
 	"party_b": "相对方名称", "amount": "金额", "amount.words": "金额（大写）", "signed_on": "签订日期",
-	"valid_from": "生效日期", "valid_to": "到期日期", "status": "状态",
+	"status":      "状态",
 	"lease_start": "租赁起租日", "lease_end": "租赁到期日",
 	"asset_name": "房产名称", "asset_address": "房产地址",
 	"asset_room_no": "房号", "asset_area": "面积（㎡）",
 }
 
+// partyBindableBuiltins lists the kernel party fields. Contact fields such as
+// phone / address / note are ordinary fields bound via party_a.data.<key> or
+// party_b.data.<key>.
 var partyBindableBuiltins = map[string]string{
 	"name": "名称", "kind": "类型", "id_number": "证件号",
-	"phone": "电话", "address": "地址", "note": "备注",
 }
 
 // validatePlacements normalizes and checks calibrated boxes against the real
@@ -892,8 +897,6 @@ func (rc *templateRenderContext) contractValue(rest string) string {
 		return strconv.Itoa(rc.contract.Year)
 	case "title":
 		return rc.contract.Title
-	case "type":
-		return rc.contract.Type
 	case "party_b":
 		if rc.partyB != nil {
 			return rc.partyB.Name
@@ -912,10 +915,6 @@ func (rc *templateRenderContext) contractValue(rest string) string {
 		return MoneyWords(rc.contract.Amount)
 	case "signed_on":
 		return chineseDate(rc.contract.SignedOn)
-	case "valid_from":
-		return chineseDate(rc.contract.ValidFrom)
-	case "valid_to":
-		return chineseDate(rc.contract.ValidTo)
 	case "lease_start":
 		return chineseDate(rc.contract.LeaseStart)
 	case "lease_end":
@@ -977,12 +976,6 @@ func (rc *templateRenderContext) partyValue(party *model.Party, rest string) str
 		return KindLabel(party.Kind)
 	case "id_number":
 		return party.IDNumber
-	case "phone":
-		return party.Phone
-	case "address":
-		return party.Address
-	case "note":
-		return party.Note
 	}
 	if dataKey, ok := strings.CutPrefix(rest, "data."); ok {
 		field, exists := rc.partyFields[dataKey]
@@ -1296,11 +1289,8 @@ func (s *Service) sampleContract(ctx context.Context) (model.Contract, error) {
 		ContractNo: "HT-2026-0001",
 		Year:       2026,
 		Title:      "示例合同（预览）",
-		Type:       "房屋租赁",
 		Status:     model.ContractActive,
 		SignedOn:   "2026-01-01",
-		ValidFrom:  "2026-02-01",
-		ValidTo:    "2027-01-31",
 		AssetID:    "sample-asset",
 		LeaseStart: "2026-02-01",
 		LeaseEnd:   "2027-01-31",
@@ -1322,13 +1312,13 @@ func sampleAsset() *model.Asset {
 func (s *Service) sampleParties(ctx context.Context) (*model.Party, *model.Party) {
 	partyA := &model.Party{
 		ID: "sample-party-a", Kind: model.PartyOrganization, Name: "示例甲方单位",
-		IDNumber: "91110000MA00000000", Phone: "13800000001", Address: "示例地址 1 号",
-		Data: map[string]any{},
+		IDNumber: "91110000MA00000000",
+		Data:     map[string]any{},
 	}
 	partyB := &model.Party{
 		ID: "sample-party-b", Kind: model.PartyPerson, Name: "示例乙方",
-		IDNumber: "11010119900101001X", Phone: "13800000002", Address: "示例地址 2 号",
-		Data: map[string]any{},
+		IDNumber: "11010119900101001X",
+		Data:     map[string]any{},
 	}
 	if fields, err := s.rd.ListFieldDefinitions(ctx, model.FieldEntityParty, false); err == nil {
 		for _, field := range fields {

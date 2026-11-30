@@ -271,8 +271,6 @@ export async function createContract(
   await dialog.locator("#f_contract_signed_on").fill(CONTRACT_VALUES.signedOn);
   await dialog.locator("#f_contract_lease_start").fill(CONTRACT_VALUES.leaseStart);
   await dialog.locator("#f_contract_lease_end").fill(CONTRACT_VALUES.leaseEnd);
-  await dialog.locator("#f_contract_valid_from").fill(CONTRACT_VALUES.validFrom);
-  await dialog.locator("#f_contract_valid_to").fill(CONTRACT_VALUES.validTo);
   for (const [key, value] of Object.entries(CONTRACT_DATA)) {
     await dialog.locator(`#f_contract_${key}`).fill(value);
   }

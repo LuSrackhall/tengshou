@@ -225,10 +225,12 @@ func (s *Service) AttachPartySignature(ctx context.Context, partyID, signatureID
 }
 
 // EnrollPartyInput is one LAN self-enrollment submission: the tenant fills the
-// archive fields, photographs both sides of the ID card and signs on a phone.
-// The signature may be handwritten (SignaturePNG, already normalized by
+// kernel archive fields, photographs both sides of the ID card and signs on a
+// phone. The signature may be handwritten (SignaturePNG, already normalized by
 // internal/sign) or a signature-stamp picture (SignatureSeal, raw bytes). The
-// company seal (Seal) is optional for enterprise tenants.
+// company seal (Seal) is optional for enterprise tenants. Contact fields are
+// ordinary dynamic fields now, so the quick phone page does not collect them;
+// they can be completed later on the desktop.
 type EnrollPartyInput struct {
 	// Kind selects the archive type. Empty means a natural person, which keeps
 	// the historical behavior of the phone page; organization tenants pass
@@ -236,8 +238,6 @@ type EnrollPartyInput struct {
 	Kind            string
 	Name            string
 	IDNumber        string
-	Phone           string
-	Address         string
 	IDFront         []byte
 	IDBack          []byte
 	SignaturePNG    []byte
@@ -326,8 +326,6 @@ func (s *Service) EnrollParty(ctx context.Context, in EnrollPartyInput) (model.P
 		Kind:            kind,
 		Name:            name,
 		IDNumber:        idNumber,
-		Phone:           in.Phone,
-		Address:         in.Address,
 		RequireIDNumber: true,
 		Source:          "self_enroll",
 	})

@@ -87,33 +87,29 @@ const (
 	FieldTypeStatus = "status"
 )
 
-// Built-in field keys. They map to first-class columns; user-defined fields
-// live in the data JSON object under their key.
+// Built-in (kernel) field keys. They map to first-class columns; user-defined
+// fields live in the data JSON object under their key. The kernel keeps only
+// fields with system logic (identity, numbering, lease period, status);
+// everything else — including the former contract type and party contact
+// fields — is an ordinary dynamic field.
 const (
 	FieldContractNo = "contract_no"
 	FieldYear       = "year"
 	FieldTitle      = "title"
-	FieldType       = "type"
 	FieldPartyB     = "party_b"
 	FieldAmount     = "amount"
 	FieldSignedOn   = "signed_on"
-	FieldValidFrom  = "valid_from"
-	FieldValidTo    = "valid_to"
-	// FieldLeaseStart / FieldLeaseEnd are the formal lease period (v0.2). They
-	// are distinct from valid_from/valid_to, which describe when the contract
-	// itself takes effect: the lease period drives asset occupancy.
+	// FieldLeaseStart / FieldLeaseEnd are the formal lease period (v0.2); they
+	// drive asset occupancy, renewals and expiry reminders.
 	FieldLeaseStart = "lease_start"
 	FieldLeaseEnd   = "lease_end"
 	FieldStatus     = "status"
 	// FieldAssetID binds a contract to one property archive. It is not a
 	// configurable field: the form uses a dedicated asset picker.
-	FieldAssetID    = "asset_id"
-	FieldPartyName  = "name"
-	FieldPartyKind  = "kind"
-	FieldPartyIDNo  = "id_number"
-	FieldPartyPhone = "phone"
-	FieldPartyAddr  = "address"
-	FieldPartyNote  = "note"
+	FieldAssetID   = "asset_id"
+	FieldPartyName = "name"
+	FieldPartyKind = "kind"
+	FieldPartyIDNo = "id_number"
 	// Built-in asset field keys (entity=asset). They bind to the fixed columns
 	// of the assets table; user-defined asset fields live in data_json.
 	FieldAssetName    = "name"
@@ -157,17 +153,14 @@ const (
 	PartyPhotoBack  = "back"
 )
 
-// Party is a counterparty (person or organization) in a contract. The v0.2
-// archive upgrade adds the ID-card photos and an archive-level handwritten
-// signature that can be reused by later contracts.
+// Party is a counterparty (person or organization) in a contract. The kernel
+// keeps identity (name / kind / ID number) and archive assets; contact fields
+// such as phone, address and note are ordinary dynamic fields stored in Data.
 type Party struct {
 	ID       string         `json:"id"`
 	Kind     string         `json:"kind"`
 	Name     string         `json:"name"`
 	IDNumber string         `json:"id_number,omitempty"`
-	Phone    string         `json:"phone,omitempty"`
-	Address  string         `json:"address,omitempty"`
-	Note     string         `json:"note,omitempty"`
 	Data     map[string]any `json:"data"`
 	// IDFrontPath / IDBackPath are asset paths (relative to the data dir) of
 	// the compressed ID-card photos; the digest pins the exact file.
@@ -225,23 +218,21 @@ type Asset struct {
 
 // Contract is one agreement between two parties. v0.2 makes the third party
 // explicit: AssetID points at the rented property archive, and the lease
-// period is kept separately from the contract's own validity dates.
+// period drives occupancy, renewals and expiry reminders. The contract type is
+// an ordinary dynamic field (Data["type"]), not a kernel column.
 type Contract struct {
 	ID         string `json:"id"`
 	ContractNo string `json:"contract_no"`
 	Year       int    `json:"year"`
 	Title      string `json:"title"`
-	Type       string `json:"type,omitempty"`
 	TemplateID string `json:"template_id,omitempty"`
 	PartyAID   string `json:"party_a_id,omitempty"`
 	PartyBID   string `json:"party_b_id,omitempty"`
 	// AssetID is empty for historical contracts created before the asset
 	// archive existed; those rows keep displaying and editing normally.
-	AssetID   string `json:"asset_id,omitempty"`
-	Status    string `json:"status"`
-	SignedOn  string `json:"signed_on,omitempty"`
-	ValidFrom string `json:"valid_from,omitempty"`
-	ValidTo   string `json:"valid_to,omitempty"`
+	AssetID  string `json:"asset_id,omitempty"`
+	Status   string `json:"status"`
+	SignedOn string `json:"signed_on,omitempty"`
 	// LeaseStart / LeaseEnd are the rental period (YYYY-MM-DD). Empty on
 	// historical rows; such contracts are skipped by overlap checks.
 	LeaseStart string `json:"lease_start,omitempty"`

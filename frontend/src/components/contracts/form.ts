@@ -3,7 +3,8 @@
 //   - 控件值统一按字符串处理（input / textarea / select 的 value 语义）；
 //   - 新建时内置「年度」取当前年度、「状态」默认草稿；
 //   - 续签草稿：带出原合同值，编号/日期/状态重置（REUSE-7 语义不变）；
-//   - 提交：内置字段直接映射到一级字段，自定义字段进 data，空串照旧提交。
+//   - 提交：内核字段直接映射到一级字段，其余普通字段（合同类型等）进 data，
+//     空串照旧提交。
 
 import type {
   ContractInput,
@@ -19,15 +20,12 @@ export interface ContractSeed {
   contract_no?: string;
   year?: number;
   title?: string;
-  type?: string;
   party_a_id?: string;
   party_b_id?: string;
   asset_id?: string;
   template_id?: string;
   amount?: number;
   signed_on?: string;
-  valid_from?: string;
-  valid_to?: string;
   lease_start?: string;
   lease_end?: string;
   status?: string;
@@ -44,15 +42,12 @@ export function renewalSeed(draft: RenewalDraft): ContractSeed {
     contract_no: "",
     year: input.year,
     title: input.title,
-    type: input.type,
     party_a_id: input.party_a_id ?? "",
     party_b_id: input.party_b_id ?? "",
     asset_id: input.asset_id ?? "",
     template_id: input.template_id ?? "",
     amount: input.amount ?? 0,
     signed_on: "",
-    valid_from: "",
-    valid_to: "",
     // 续签重新约定租期；表单打开时按默认一年带出。
     lease_start: "",
     lease_end: "",
@@ -107,8 +102,6 @@ export function contractControlValue(
       return seed.year === undefined ? "" : String(seed.year);
     case "title":
       return seed.title ?? "";
-    case "type":
-      return seed.type ?? "";
     case "party_b":
       return partyBName || "";
     case "amount":
@@ -116,10 +109,6 @@ export function contractControlValue(
       return seed.amount ? String(seed.amount) : "";
     case "signed_on":
       return seed.signed_on ?? "";
-    case "valid_from":
-      return seed.valid_from ?? "";
-    case "valid_to":
-      return seed.valid_to ?? "";
     case "lease_start":
       return seed.lease_start ?? "";
     case "lease_end":
@@ -220,9 +209,6 @@ export function collectContractInput(
       case "title":
         input.title = value;
         break;
-      case "type":
-        input.type = value;
-        break;
       case "party_b":
         input.party_b = value;
         break;
@@ -231,12 +217,6 @@ export function collectContractInput(
         break;
       case "signed_on":
         input.signed_on = value;
-        break;
-      case "valid_from":
-        input.valid_from = value;
-        break;
-      case "valid_to":
-        input.valid_to = value;
         break;
       case "lease_start":
         input.lease_start = value;

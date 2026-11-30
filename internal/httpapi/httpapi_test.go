@@ -69,7 +69,7 @@ func newFixtureWithOptions(t *testing.T, opts fixtureOptions) *fixture {
 	var partyAID, partyBID, contractID string
 	if !opts.empty {
 		partyA := model.Party{Kind: model.PartyOrganization, Name: "幸福村合作社"}
-		partyB := model.Party{Kind: model.PartyPerson, Name: "张三", Phone: "13800000002"}
+		partyB := model.Party{Kind: model.PartyPerson, Name: "张三", Data: map[string]any{"phone": "13800000002"}}
 		if err := st.PutParty(ctx, &partyA); err != nil {
 			t.Fatal(err)
 		}

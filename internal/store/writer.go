@@ -42,14 +42,13 @@ func (s *Store) PutParty(ctx context.Context, p *model.Party) error {
 		return err
 	}
 	_, err = s.db.ExecContext(ctx, `
-		INSERT INTO parties (id, kind, name, id_number, phone, address, note, data_json,
+		INSERT INTO parties (id, kind, name, id_number, data_json,
 			id_front_path, id_front_sha256, id_back_path, id_back_sha256,
 			signature_asset_id, seal_asset_id, seal_source, signature_seal_asset_id,
 			signature_seal_source, created_at, updated_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT (id) DO UPDATE SET
 			kind = excluded.kind, name = excluded.name, id_number = excluded.id_number,
-			phone = excluded.phone, address = excluded.address, note = excluded.note,
 			data_json = excluded.data_json,
 			id_front_path = excluded.id_front_path,
 			id_front_sha256 = excluded.id_front_sha256,
@@ -61,7 +60,7 @@ func (s *Store) PutParty(ctx context.Context, p *model.Party) error {
 			signature_seal_asset_id = excluded.signature_seal_asset_id,
 			signature_seal_source = excluded.signature_seal_source,
 			updated_at = excluded.updated_at`,
-		p.ID, p.Kind, p.Name, p.IDNumber, p.Phone, p.Address, p.Note, string(data),
+		p.ID, p.Kind, p.Name, p.IDNumber, string(data),
 		p.IDFrontPath, p.IDFrontSHA256, p.IDBackPath, p.IDBackSHA256,
 		p.SignatureID, p.SealAssetID, p.SealSource, p.SignatureSealID,
 		p.SignatureSealSource, formatTime(p.CreatedAt), formatTime(p.UpdatedAt))
@@ -113,28 +112,27 @@ func (s *Store) PutContract(ctx context.Context, c *model.Contract) error {
 		return err
 	}
 	_, err = s.db.ExecContext(ctx, `
-		INSERT INTO contracts (id, contract_no, year, title, type, template_id, party_a_id,
-			party_b_id, asset_id, status, signed_on, valid_from, valid_to,
+		INSERT INTO contracts (id, contract_no, year, title, template_id, party_a_id,
+			party_b_id, asset_id, status, signed_on,
 			lease_start, lease_end, terminated_on, termination_reason, termination_note,
 			amount, data_json, source_contract_id, created_at, updated_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT (id) DO UPDATE SET
 			contract_no = excluded.contract_no, year = excluded.year,
-			title = excluded.title, type = excluded.type,
+			title = excluded.title,
 			template_id = excluded.template_id,
 			party_a_id = excluded.party_a_id, party_b_id = excluded.party_b_id,
 			asset_id = excluded.asset_id,
 			status = excluded.status, signed_on = excluded.signed_on,
-			valid_from = excluded.valid_from, valid_to = excluded.valid_to,
 			lease_start = excluded.lease_start, lease_end = excluded.lease_end,
 			terminated_on = excluded.terminated_on,
 			termination_reason = excluded.termination_reason,
 			termination_note = excluded.termination_note,
 			amount = excluded.amount,
 			data_json = excluded.data_json, updated_at = excluded.updated_at`,
-		c.ID, c.ContractNo, c.Year, c.Title, c.Type, nullString(c.TemplateID),
+		c.ID, c.ContractNo, c.Year, c.Title, nullString(c.TemplateID),
 		nullString(c.PartyAID), nullString(c.PartyBID), nullString(c.AssetID),
-		c.Status, c.SignedOn, c.ValidFrom, c.ValidTo, c.LeaseStart, c.LeaseEnd,
+		c.Status, c.SignedOn, c.LeaseStart, c.LeaseEnd,
 		c.TerminatedOn, c.TerminationReason, c.TerminationNote,
 		c.Amount, string(data), c.SourceContractID,
 		formatTime(c.CreatedAt), formatTime(c.UpdatedAt))

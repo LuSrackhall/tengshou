@@ -26,7 +26,7 @@ export function usePartyIDBackfill(
         /* 隐私模式禁用 localStorage 时仍提示，但不落标记 */
       }
       toast(
-        `相对方「${match.name}」还没有证件号，请在「相对方档案」页补录一次，补录后长期有效`,
+        `相对方「${match.name}」还没有证件号，请在「档案」页补录一次，补录后长期有效`,
         true,
       );
     },

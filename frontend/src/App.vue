@@ -145,7 +145,7 @@ onBeforeUnmount(() => {
       <SealsView />
     </section>
 
-    <section id="view-parties" class="view" :class="{ active: currentTab === 'parties' }" aria-label="相对方档案">
+    <section id="view-parties" class="view" :class="{ active: currentTab === 'parties' }" aria-label="档案">
       <PartiesView />
     </section>
 

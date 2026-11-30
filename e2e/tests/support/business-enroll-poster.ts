@@ -14,7 +14,7 @@ const ONE_PIXEL_PNG = Buffer.from(
 );
 
 /**
- * 打开相对方档案页的「自助录入海报」，让手机侧扫码完成一次企业租户建档
+ * 打开档案页的「自助录入海报」，让手机侧扫码完成一次企业租户建档
  * （证件照 + 签名章 + 公章，不手写），并核对桌面收到档案与图片来源。
  */
 export async function runPosterEnrollStep(

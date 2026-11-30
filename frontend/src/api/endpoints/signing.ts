@@ -71,7 +71,7 @@ export function exportSignature(
 }
 
 /**
- * POST /parties/{id}/signature-sessions：为相对方档案采集长期复用的
+ * POST /parties/{id}/signature-sessions：为档案采集长期复用的
  * 手写签名（手机扫码页 /sign/{token}）。
  */
 export function createPartySignatureSession(

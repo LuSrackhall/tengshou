@@ -1,4 +1,4 @@
-// 台账域动作：合同字段与业务分组、相对方档案、房产档案、新建合同草稿。
+// 台账域动作：合同字段与业务分组、档案、房产档案、新建合同草稿。
 // 选择器与操作细节集中在这里；分镜采集通过可选的 FrameRecorder 注入。
 import { expect, type Page } from "@playwright/test";
 import { appUrl } from "./business-api";
@@ -101,7 +101,7 @@ export async function createFields(
   );
 }
 
-/** 新建一份相对方档案，返回档案 id。 */
+/** 新建一份档案，返回档案 id。 */
 export async function createParty(
   page: Page,
   values: Record<string, string>,
@@ -110,7 +110,7 @@ export async function createParty(
   await page.locator('#tabs button[data-tab="parties"]').click();
   await expect(page.locator("#view-parties")).toHaveClass(/active/);
   if (values.name === PARTY_A_NAME) {
-    await frames?.capture("① 打开『相对方档案』，点击『新建相对方』", {
+    await frames?.capture("① 打开『档案』，点击『新建相对方』", {
       targets: [page.locator("#newPartyBtn")],
     });
   }

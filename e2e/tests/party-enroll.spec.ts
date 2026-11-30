@@ -1,6 +1,6 @@
 // 场景 D：租户档案升级与局域网自助建档（v0.2）。
 //
-// 业务含义：出租方在「相对方档案」页生成一次性二维码，租户用手机（测试用
+// 业务含义：出租方在「档案」页生成一次性二维码，租户用手机（测试用
 // 本机回环模拟手机浏览器）填写姓名、证件号、上传证件照正反面并手写签名；
 // 提交后档案自动建立，出租方档案列表通过 SSE/轮询刷新看到新档案。
 // 全程只驱动发布形态的 tengshou-cli serve，不访问公网。
@@ -24,14 +24,14 @@ test.describe("场景 D：局域网自助建档", () => {
     const tenantName = `自助租户 ${stamp}`;
     const idNumber = `33010219800101${stamp.slice(-6).padEnd(6, "0")}`;
 
-    await test.step("打开发布形态界面并进入相对方档案", async () => {
+    await test.step("打开发布形态界面并进入档案", async () => {
       const response = await page.goto(`${app.baseURL}/app/`, {
         waitUntil: "domcontentloaded",
       });
       expect(response?.status()).toBe(200);
       await page.locator('#tabs button[data-tab="parties"]').click();
       await expect(page.locator("#view-parties")).toHaveClass(/active/);
-      await shot(page, testInfo, "01-相对方档案页");
+      await shot(page, testInfo, "01-档案页");
     });
 
     let enrollURL = "";

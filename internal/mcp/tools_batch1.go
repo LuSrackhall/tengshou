@@ -84,8 +84,8 @@ func batch1ToolDefinitions() []toolDefinition {
 				"data":                        map[string]any{"type": "object", "additionalProperties": true, "description": "动态字段值，浅合并进续签草稿 data；键必须已在字段定义中"},
 				"renewal_termination_confirm": boolProp("源合同需在新租期开始前提前结束时置 true，表示已确认按续签联动终止源合同"),
 			}, []string{"contract_id"})),
-		writeTool(toolUpdateParty, "修改相对方档案",
-			"修改既有相对方档案：只覆盖调用方提供的字段，未提供的字段保持原值。data 浅合并，某个键显式传 null 时删除该键。写操作以 actor=tengshou-mcp 记入变更记录。",
+		writeTool(toolUpdateParty, "修改档案",
+			"修改既有档案：只覆盖调用方提供的字段，未提供的字段保持原值。data 浅合并，某个键显式传 null 时删除该键。写操作以 actor=tengshou-mcp 记入变更记录。",
 			objectSchema(map[string]any{
 				"id":        stringProp("相对方 id"),
 				"kind":      enumProp("person", "organization", "个人或单位"),
@@ -96,8 +96,8 @@ func batch1ToolDefinitions() []toolDefinition {
 				"note":      stringProp("备注"),
 				"data":      map[string]any{"type": "object", "additionalProperties": true, "description": "动态字段值，浅合并；值为 null 删除该键"},
 			}, []string{"id"})),
-		destructiveTool(toolDeleteParty, "删除相对方档案",
-			"删除未被合同引用的相对方档案。被引用时服务端返回 in_use 原样透传，应改用停用 / 改名。必须由用户确认后以 confirm=true 调用，否则拒绝。写操作以 actor=tengshou-mcp 记入变更记录。",
+		destructiveTool(toolDeleteParty, "删除档案",
+			"删除未被合同引用的档案。被引用时服务端返回 in_use 原样透传，应改用停用 / 改名。必须由用户确认后以 confirm=true 调用，否则拒绝。写操作以 actor=tengshou-mcp 记入变更记录。",
 			objectSchema(map[string]any{
 				"id":      stringProp("相对方 id"),
 				"confirm": boolProp("必须显式为 true，表示用户已确认删除这份档案"),
@@ -307,11 +307,11 @@ func (s *Server) toolUpdateParty(ctx context.Context, args json.RawMessage) (jso
 		if errors.As(err, &apiErr) && apiErr.Status == http.StatusNotFound {
 			return nil, fmt.Errorf("相对方不存在：%s", id)
 		}
-		return nil, fmt.Errorf("读取相对方档案失败：%w", err)
+		return nil, fmt.Errorf("读取档案失败：%w", err)
 	}
 	var existing partyWire
 	if err := json.Unmarshal(raw, &existing); err != nil {
-		return nil, fmt.Errorf("解析相对方档案失败：%w", err)
+		return nil, fmt.Errorf("解析档案失败：%w", err)
 	}
 	// 服务层会用提交值整体覆盖核心字段，因此未提供的字段必须回填原值。
 	payload := map[string]any{

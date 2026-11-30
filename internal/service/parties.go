@@ -52,14 +52,14 @@ func (s *Service) SaveParty(ctx context.Context, in PartyInput) (model.Party, []
 		return model.Party{}, nil, err
 	}
 	action := model.ChangeActionCreate
-	summary := fmt.Sprintf("新建相对方档案「%s」", party.Name)
+	summary := fmt.Sprintf("新建档案「%s」", party.Name)
 	if existing == nil && in.Source == "self_enroll" {
 		summary = fmt.Sprintf("租户自助建档「%s」（证件号 %s）", party.Name, MaskIDNumber(party.IDNumber))
 	}
 	var changes []model.FieldChange
 	if existing != nil {
 		action = model.ChangeActionUpdate
-		summary = fmt.Sprintf("修改相对方档案「%s」", party.Name)
+		summary = fmt.Sprintf("修改档案「%s」", party.Name)
 		changes = s.diffParty(ctx, existing, &party)
 	} else {
 		changes = s.partyChanges(ctx, &party)
@@ -170,7 +170,7 @@ func (s *Service) DeleteParty(ctx context.Context, id string) error {
 		return err
 	}
 	s.logChange(ctx, model.ChangeEntityParty, id, model.ChangeActionDelete,
-		fmt.Sprintf("删除相对方档案「%s」", party.Name), nil)
+		fmt.Sprintf("删除档案「%s」", party.Name), nil)
 	return nil
 }
 

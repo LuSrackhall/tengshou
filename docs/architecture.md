@@ -61,7 +61,7 @@
 
 | 表 | 作用 |
 | --- | --- |
-| `parties` | 相对方档案（个人 / 组织），`data_json` 存动态字段 |
+| `parties` | 档案（个人 / 组织），`data_json` 存动态字段 |
 | `contracts` | 合同台账（`contract_no` 唯一不可变、`year`、类型、金额、双方、状态、日期、`data_json`；`source_contract_id` 记录续签来源，仅创建时写入且不进入内容指纹） |
 | `field_definitions` | 可配置字段定义（实体、键、类型、必填、默认值、台账/模板开关、内置、归档、排序） |
 | `change_log` | 追加式变更记录（谁、何时、改了什么、字段级 diff） |

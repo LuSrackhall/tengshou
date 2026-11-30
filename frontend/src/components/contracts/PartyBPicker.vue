@@ -51,6 +51,11 @@ const selected = computed(
   () => allParties.value.find((party) => party.id === props.modelValue) ?? null,
 );
 
+/** 本次在表单内建档且仍被选中：提示可稍后到档案页补充证件照/签名。 */
+const quickCreatedSelected = computed(() =>
+  createdParties.value.some((party) => party.id === props.modelValue),
+);
+
 function readRecent(): string[] {
   try {
     const raw = JSON.parse(window.localStorage.getItem(RECENT_KEY) ?? "[]");
@@ -138,7 +143,7 @@ async function submitQuick(): Promise<void> {
     createdParties.value = [result.item, ...createdParties.value];
     choose(result.item);
     // 一键带入姓名证件号后立即选中，后续合同保存无需重复录入。
-    toast("租户档案已新建并选中");
+    toast("档案已新建并选中");
     const warnings = result.warnings ?? [];
     if (warnings.length) {
       window.setTimeout(() => toast(warnings.join("；"), true), 350);
@@ -173,7 +178,10 @@ async function submitQuick(): Promise<void> {
           <template v-if="selected.phone"> · 电话：{{ selected.phone }}</template>
         </span>
         <span v-if="!selected.id_number" class="help warn">
-          该档案还没有证件号，请在「相对方档案」页补录一次，补录后长期有效。
+          该档案还没有证件号，请在「档案」页补录一次，补录后长期有效。
+        </span>
+        <span v-if="quickCreatedSelected" id="partyBArchiveHint" class="help">
+          可稍后到「档案」补充证件照/签名。
         </span>
         <span v-if="duplicate" class="help warn">
           证件号 {{ selected.id_number }} 同时存在于档案「{{ duplicate.name }}」，
@@ -208,11 +216,14 @@ async function submitQuick(): Promise<void> {
             <span class="picker-meta">{{ kindLabel(party.kind) }} · {{ party.id_number || "无证件号" }}</span>
           </button>
         </li>
-        <li v-if="!filtered.length" class="picker-empty">没有匹配的租户档案</li>
+        <li v-if="!filtered.length" class="picker-empty">没有匹配的档案</li>
       </ul>
+      <span v-if="!allParties.length" id="partyBEmptyHint" class="help">
+        暂无档案，可快速新建一条
+      </span>
       <div class="picker-actions">
         <button type="button" id="quickCreatePartyBtn" class="link" @click="creating = !creating">
-          {{ creating ? "收起快速新建" : "快速新建租户档案" }}
+          {{ creating ? "收起快速新建" : "快速新建档案" }}
         </button>
       </div>
       <div v-if="creating" class="picker-create">

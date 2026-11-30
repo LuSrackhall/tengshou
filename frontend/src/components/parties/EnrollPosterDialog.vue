@@ -123,7 +123,7 @@ onBeforeUnmount(() => {
           <div v-if="errorText" class="form-errors">{{ errorText }}</div>
           <template v-else-if="entry">
             <p class="help">
-              把海报打印出来贴在墙上：租户用手机扫码即可填写姓名、证件号、证件照与签名（或签名章），企业租户还可上传公章。提交后档案自动出现在「相对方档案」，建合同时可直接选择。
+              把海报打印出来贴在墙上：租户用手机扫码即可填写姓名、证件号、证件照与签名（或签名章），企业租户还可上传公章。提交后档案自动出现在「档案」，建合同时可直接选择。
             </p>
             <div class="poster-tools">
               <button type="button" id="posterPrintBtn" class="primary" :disabled="!enabled" @click="printPoster">打印海报</button>

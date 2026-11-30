@@ -104,7 +104,7 @@ func (s *Server) handleAppCreatePartySignatureSession(w http.ResponseWriter, r *
 	party, err := s.opts.Reader.GetParty(r.Context(), r.PathValue("id"))
 	if err != nil {
 		if errors.Is(err, store.ErrNotFound) {
-			writeError(w, http.StatusNotFound, "not_found", "相对方档案不存在")
+			writeError(w, http.StatusNotFound, "not_found", "档案不存在")
 			return
 		}
 		s.internalError(w, "read party", err)

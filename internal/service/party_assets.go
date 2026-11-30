@@ -94,7 +94,7 @@ func (s *Service) SavePartyIDPhoto(ctx context.Context, partyID, side string, ra
 	party, err := s.rd.GetParty(ctx, strings.TrimSpace(partyID))
 	if err != nil {
 		if isNotFound(err) {
-			return model.Party{}, business("not_found", "相对方档案不存在")
+			return model.Party{}, business("not_found", "档案不存在")
 		}
 		return model.Party{}, err
 	}
@@ -132,7 +132,7 @@ func (s *Service) PartyIDPhoto(ctx context.Context, partyID, side string) ([]byt
 	party, err := s.rd.GetParty(ctx, strings.TrimSpace(partyID))
 	if err != nil {
 		if isNotFound(err) {
-			return nil, business("not_found", "相对方档案不存在")
+			return nil, business("not_found", "档案不存在")
 		}
 		return nil, err
 	}
@@ -167,7 +167,7 @@ func (s *Service) PartySignatureImage(ctx context.Context, partyID string) ([]by
 	party, err := s.rd.GetParty(ctx, strings.TrimSpace(partyID))
 	if err != nil {
 		if isNotFound(err) {
-			return nil, business("not_found", "相对方档案不存在")
+			return nil, business("not_found", "档案不存在")
 		}
 		return nil, err
 	}
@@ -203,7 +203,7 @@ func (s *Service) AttachPartySignature(ctx context.Context, partyID, signatureID
 	party, err := s.rd.GetParty(ctx, strings.TrimSpace(partyID))
 	if err != nil {
 		if isNotFound(err) {
-			return business("not_found", "相对方档案不存在")
+			return business("not_found", "档案不存在")
 		}
 		return err
 	}

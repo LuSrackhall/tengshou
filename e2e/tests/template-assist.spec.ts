@@ -66,7 +66,7 @@ async function fetchTemplate(
 }
 
 /**
- * 建一份相对方档案与草稿合同：生成 PDF 要求合同有相对方（乙方）档案。
+ * 建一份档案与草稿合同：生成 PDF 要求合同有相对方（乙方）档案。
  * 只在测试内使用接口，标定与预览/生成仍全部走界面。
  */
 async function createPartyAndContract(

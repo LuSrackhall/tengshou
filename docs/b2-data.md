@@ -16,7 +16,7 @@
 | --- | --- |
 | `field_definitions` | 字段定义：实体（contract/party）、键、名称、类型、必填、默认值、选项、台账/模板开关、内置标记、归档、排序 |
 | `contracts` | 合同：`contract_no`（唯一、不可变）、`year`、`type`、`amount`、`asset_id`（租赁房产）、`lease_start`/`lease_end`（租期）；动态值在 `data_json` |
-| `parties` | 相对方档案；动态值在 `data_json` |
+| `parties` | 档案；动态值在 `data_json` |
 | `change_log` | 追加式变更记录：实体、实体 id、动作、操作者、摘要、字段级 diff |
 
 迁移 `0003_b2_fields.sql` 会：

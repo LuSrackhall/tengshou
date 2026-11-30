@@ -111,7 +111,7 @@ async function submit(): Promise<void> {
       ? await updateParty(props.party.id, input)
       : await createParty(input);
     emit("close");
-    toast("相对方档案已保存");
+    toast("档案已保存");
     const warnings = result.warnings ?? [];
     if (warnings.length) {
       window.setTimeout(() => toast(warnings.join("；")), 350);

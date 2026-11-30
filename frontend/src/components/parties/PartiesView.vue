@@ -150,7 +150,7 @@ onBeforeUnmount(() => {
       id="partySearch"
       v-model="search"
       type="search"
-      placeholder="搜索名称 / 证件号 / 电话"
+      placeholder="搜索名称 / 证件号"
       autocomplete="off"
     >
     <span class="spacer"></span>

@@ -61,7 +61,7 @@ X-Api-Token: <token>
 | GET | `/api/v1/schema` | 机器可读的数据契约与字段说明 |
 | GET | `/api/v1/stats` | 各类记录数量 |
 | GET | `/api/v1/fields?entity=contract\|party` | 字段定义（运行时新增字段立即可见） |
-| GET | `/api/v1/parties?q=&limit=&offset=` | 相对方列表（按姓名 / 证件号 / 电话搜索） |
+| GET | `/api/v1/parties?q=&limit=&offset=` | 相对方列表（按姓名 / 证件号搜索） |
 | GET | `/api/v1/parties/{id}` | 相对方详情（含证件照路径与档案级签名 id） |
 | GET | `/api/v1/contracts?q=&status=&year=&party_id=&limit=&offset=` | 合同列表；`year` 省略即跨年查询；`party_id` 按相对方（甲方或乙方）过滤 |
 | GET | `/api/v1/contracts/{id}` | 合同详情（相对方、签名、公章关联、模板版本、PDF 记录） |

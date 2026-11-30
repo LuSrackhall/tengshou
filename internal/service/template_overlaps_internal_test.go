@@ -100,7 +100,7 @@ func TestRequiredFieldCovered(t *testing.T) {
 	if requiredFieldCovered("contract.party_b", map[string]bool{"party_a.name": true}) {
 		t.Fatal("party_a.* binding must not cover contract.party_b")
 	}
-	if requiredFieldCovered("contract.year", map[string]bool{"contract.valid_to": true}) {
+	if requiredFieldCovered("contract.year", map[string]bool{"contract.amount": true}) {
 		t.Fatal("unrelated contract binding must not cover 年度")
 	}
 	if requiredFieldCovered("contract.title", bound) {

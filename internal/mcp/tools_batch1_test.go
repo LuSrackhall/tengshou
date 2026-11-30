@@ -500,3 +500,54 @@ func TestAssetToolsDynamicFields(t *testing.T) {
 		t.Fatalf("orientation field applies_to = %#v, want house", orientation)
 	}
 }
+
+// TestDeleteFieldTool pins the MCP delete-field path: the confirm gate, a real
+// delete of an ordinary field, kernel-field rejection and not-found mapping.
+func TestDeleteFieldTool(t *testing.T) {
+	env := newTestEnv(t, true)
+	srv := serverFor(t, env)
+
+	created := callToolJSON(t, srv, toolCreateField, map[string]any{
+		"entity": "contract", "key": "removable_note", "label": "可删备注", "type": "text",
+	})
+	item, _ := created["item"].(map[string]any)
+	id, _ := item["id"].(string)
+	if id == "" {
+		t.Fatalf("create field item = %v", created)
+	}
+
+	for _, args := range []map[string]any{{"id": id}, {"id": id, "confirm": false}} {
+		text, isError := callTool(t, srv, toolDeleteField, args)
+		if !isError || !strings.Contains(text, "确认") {
+			t.Fatalf("delete field without confirm: isError=%v text=%s", isError, text)
+		}
+	}
+
+	deleted := callToolJSON(t, srv, toolDeleteField, map[string]any{"id": id, "confirm": true})
+	if deleted["deleted"] != true {
+		t.Fatalf("delete field = %v", deleted)
+	}
+
+	// 内核字段（built_in）拒绝删除。
+	fields := callToolJSON(t, srv, toolListFields, map[string]any{"entity": "contract"})
+	var builtInID string
+	for _, raw := range fields["items"].([]any) {
+		field, _ := raw.(map[string]any)
+		if field["key"] == "amount" && field["built_in"] == true {
+			builtInID, _ = field["id"].(string)
+			break
+		}
+	}
+	if builtInID == "" {
+		t.Fatalf("built-in amount field not found: %v", fields)
+	}
+	text, isError := callTool(t, srv, toolDeleteField, map[string]any{"id": builtInID, "confirm": true})
+	if !isError || !strings.Contains(text, "系统字段") {
+		t.Fatalf("delete system field: isError=%v text=%s", isError, text)
+	}
+
+	text, isError = callTool(t, srv, toolDeleteField, map[string]any{"id": "fld_missing", "confirm": true})
+	if !isError || !strings.Contains(text, "字段不存在") {
+		t.Fatalf("delete missing field: isError=%v text=%s", isError, text)
+	}
+}

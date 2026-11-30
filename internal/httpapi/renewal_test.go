@@ -24,8 +24,6 @@ type renewalDraftPayload struct {
 		PartyBID         string         `json:"party_b_id"`
 		Status           string         `json:"status"`
 		SignedOn         string         `json:"signed_on"`
-		ValidFrom        string         `json:"valid_from"`
-		ValidTo          string         `json:"valid_to"`
 		Amount           float64        `json:"amount"`
 		TemplateID       string         `json:"template_id"`
 		SourceContractID string         `json:"source_contract_id"`
@@ -64,7 +62,7 @@ func TestAppRenewalDraftAndSourceTrace(t *testing.T) {
 		t.Fatalf("source status = %q, want active", draft.Source.Status)
 	}
 	if draft.Input.ContractNo != "" || draft.Input.Status != "draft" ||
-		draft.Input.SignedOn != "" || draft.Input.ValidFrom != "" || draft.Input.ValidTo != "" {
+		draft.Input.SignedOn != "" {
 		t.Fatalf("draft should clear identity/dates: %+v", draft.Input)
 	}
 	if draft.Input.SourceContractID != f.contractID ||

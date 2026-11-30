@@ -173,6 +173,48 @@ func TestAppFieldCRUD(t *testing.T) {
 			t.Fatal("archived field must not be listed active")
 		}
 	}
+
+	// 删除普通字段：仅删定义，返回 {deleted:true}；归档字段同样可删。
+	resp, body = f.appRequest(t, http.MethodDelete, "/app/api/v1/fields/"+id, nil, nil)
+	if resp.StatusCode != http.StatusOK || !strings.Contains(string(body), `"deleted":true`) {
+		t.Fatalf("delete field: %d %s", resp.StatusCode, body)
+	}
+	resp, body = f.get(t, "/app/api/v1/fields?entity=contract&archived=1", true)
+	if resp.StatusCode != http.StatusOK || strings.Contains(string(body), `"area_sqm"`) {
+		t.Fatalf("deleted field still listed: %d %s", resp.StatusCode, body)
+	}
+
+	// 系统（内核）字段不可删除：错误码 invalid → 400，文案点名系统字段。
+	var contractFields struct {
+		Items []struct {
+			ID      string `json:"id"`
+			Key     string `json:"key"`
+			BuiltIn bool   `json:"built_in"`
+		} `json:"items"`
+	}
+	if err := json.Unmarshal(body, &contractFields); err != nil {
+		t.Fatalf("decode contract fields: %v body=%s", err, body)
+	}
+	builtInID := ""
+	for _, item := range contractFields.Items {
+		if item.Key == "amount" && item.BuiltIn {
+			builtInID = item.ID
+			break
+		}
+	}
+	if builtInID == "" {
+		t.Fatalf("built-in amount field not found: %s", body)
+	}
+	resp, body = f.appRequest(t, http.MethodDelete, "/app/api/v1/fields/"+builtInID, nil, nil)
+	if resp.StatusCode != http.StatusBadRequest || !strings.Contains(string(body), "系统字段") {
+		t.Fatalf("delete system field: %d %s", resp.StatusCode, body)
+	}
+
+	// 不存在的字段 → 404。
+	resp, body = f.appRequest(t, http.MethodDelete, "/app/api/v1/fields/fld_missing", nil, nil)
+	if resp.StatusCode != http.StatusNotFound || !strings.Contains(string(body), "字段不存在") {
+		t.Fatalf("delete missing field: %d %s", resp.StatusCode, body)
+	}
 }
 
 func TestAppContractLifecycle(t *testing.T) {

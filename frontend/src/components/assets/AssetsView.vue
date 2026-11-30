@@ -9,7 +9,7 @@
 // 实时刷新：shell/realtime.ts 收到变更后派发 tengshou:data-changed，本组件
 // 据此重取资产与字段定义，外部（后续 MCP/agent）写入数秒内可见。
 import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
-import { listAssets, listFields, updateAsset } from "../../api/endpoints";
+import { listAssets, listFieldsForEntity, updateAsset } from "../../api/endpoints";
 import type {
   Asset,
   AssetInput,
@@ -82,14 +82,14 @@ async function fetchData(): Promise<void> {
   try {
     const [data, fieldData] = await Promise.all([
       listAssets(query),
-      listFields({ archived: "1" }),
+      listFieldsForEntity("asset"),
     ]);
     if (seq !== loadSeq) {
       return;
     }
     assets.value = data.items ?? [];
     total.value = data.total ?? assets.value.length;
-    fields.value = (fieldData.asset ?? []).filter((field) => !field.archived);
+    fields.value = fieldData.items ?? [];
     activeQuery.value = keyword;
     loaded.value = true;
   } catch (error) {

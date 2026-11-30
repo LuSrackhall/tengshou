@@ -434,9 +434,14 @@ func TestAssetToolsDynamicFields(t *testing.T) {
 	srv := serverFor(t, env)
 	ctx := context.Background()
 
-	callToolJSON(t, srv, toolCreateField, map[string]any{
-		"entity": "asset", "key": "orientation", "label": "朝向", "type": "text", "required": true,
+	created := callToolJSON(t, srv, toolCreateField, map[string]any{
+		"entity": "asset", "key": "orientation", "label": "朝向", "type": "text",
+		"required": true, "applies_to": "house",
 	})
+	createdItem, _ := created["item"].(map[string]any)
+	if createdItem["applies_to"] != "house" {
+		t.Fatalf("create field applies_to = %#v, want house", createdItem["applies_to"])
+	}
 	callToolJSON(t, srv, toolCreateField, map[string]any{
 		"entity": "asset", "key": "decor", "label": "装修", "type": "text",
 	})
@@ -480,5 +485,17 @@ func TestAssetToolsDynamicFields(t *testing.T) {
 	fields := callToolJSON(t, srv, toolListFields, map[string]any{"entity": "asset"})
 	if total, _ := fields["total"].(float64); total < 7 {
 		t.Fatalf("asset field total = %v, want >= 7", fields["total"])
+	}
+	// applies_to 回读一致：create 之后的列表里仍是 house。
+	var orientation map[string]any
+	for _, raw := range fields["items"].([]any) {
+		item, _ := raw.(map[string]any)
+		if item["key"] == "orientation" {
+			orientation = item
+			break
+		}
+	}
+	if orientation == nil || orientation["applies_to"] != "house" {
+		t.Fatalf("orientation field applies_to = %#v, want house", orientation)
 	}
 }

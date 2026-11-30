@@ -266,8 +266,8 @@ destructiveHint=false`。
 | `tengshou_get_template` | `id` | 模板详情（含 kind、变量；HTML 模板含正文，PDF 模板含 pdf_path / page_count / placements） |
 | `tengshou_list_documents` | `contract_id`、`status`、`limit`、`offset` | 已生成 PDF 记录：合同编号、模板名称与版本、生成类型（initial / regenerate）、状态、时间与下载路径 |
 | `tengshou_preflight_generation` | `template_id`、`contract_id` | 生成前只读预检：`ready`、`issues`、`warnings`、`preview_sha256`、`signatures`、`previous_documents` |
-| `tengshou_list_assets` | `q`、`limit`、`offset` | 房产档案列表：名称 / 地址 / 房号搜索，含面积、启用、租赁状态与自定义字段 `data` |
-| `tengshou_get_asset` | `id` | 单个房产档案（含 `data`） |
+| `tengshou_list_assets` | `q`、`limit`、`offset` | 资产档案列表：名称 / 地址 / 房号搜索，含面积、启用、租赁状态与自定义字段 `data` |
+| `tengshou_get_asset` | `id` | 单个资产档案（含 `data`） |
 
 ### 写工具
 
@@ -277,7 +277,7 @@ destructiveHint=false`。
 | `tengshou_create_party` | `name`、`kind`、`id_number`、`phone`、`address`、`note`、`data` | 新建档案 |
 | `tengshou_update_party` | `id` + 可选 `kind`、`name`、`id_number`、`phone`、`address`、`note`、`data` | 修改档案；只覆盖提供的字段，`data` 浅合并、值为 `null` 删除该键 |
 | `tengshou_delete_party`（破坏性） | `id`、`confirm=true` | 删除未被合同引用的档案；被引用返回 `in_use` |
-| `tengshou_update_asset` | `id` + 可选 `asset_type`、`name`、`address`、`room_no`、`area_sqm`、`note`、`data`、`enabled` | 修改房产档案；只覆盖提供的字段，`area_sqm=null` 清除面积，`data` 浅合并、值为 `null` 删除该键 |
+| `tengshou_update_asset` | `id` + 可选 `asset_type`、`name`、`address`、`room_no`、`area_sqm`、`note`、`data`、`enabled` | 修改资产档案；只覆盖提供的字段，`area_sqm=null` 清除面积，`data` 浅合并、值为 `null` 删除该键 |
 | `tengshou_delete_asset`（破坏性） | `id`、`confirm=true` | 删除未被合同引用的房产；被引用返回 `in_use` |
 | `tengshou_import_template` | `file_path`（本机绝对路径，.docx / .pdf）、`name` | 导入模板；docx 由服务端转换，文件上限 40MB，同名自动升版本 |
 | `tengshou_create_contract_draft` | `title`、`year`、`type`、`party_b_id` / `party_b`、`amount`、`template_id`、日期、`contract_no`、`data` | 新建合同草稿（状态固定 `draft`） |
@@ -620,7 +620,7 @@ printf '%s\n' \
 - 不解析 / 生成 / 代填外部部门表格；不内置外部表模板引擎。
 - 不做平台登录、自动填报、爬取或对外提交。自动填报是未来付费插件。
 - 不提供签名采集、合同激活、替换公章、字段归档或批量操作：签名采集与合同激活
-  仍由人在桌面应用完成。修改 / 删除只覆盖相对方与房产档案；合同只支持新建 /
+  仍由人在桌面应用完成。修改 / 删除只覆盖相对方与资产档案；合同只支持新建 /
   续签为草稿与显式终止（均受 `confirm` 与写开关约束）。
 - 不代填外部部门表格；不承诺自动填报。
 - 不通过局域网或公网提供 MCP 服务；只有本机 stdio 客户端可用。

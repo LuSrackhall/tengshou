@@ -558,7 +558,7 @@ func (s *Service) preflightRenderContext(rc *templateRenderContext) (*generation
 	if templateUsesAsset(rc.template) && rc.asset == nil {
 		pf.issues = append(pf.issues, PreflightIssue{
 			Code:    "missing_asset_record",
-			Message: "模板引用了房产信息，但合同没有选择房产档案，请先在合同表单选择",
+			Message: "模板引用了房产信息，但合同没有选择资产档案，请先在合同表单选择",
 		})
 	}
 

@@ -66,7 +66,7 @@ export interface Contract {
   template_id?: string;
   party_a_id?: string;
   party_b_id?: string;
-  /** 租赁房产档案 id；v0.2 之前的历史合同可为空。 */
+  /** 租赁资产档案 id；v0.2 之前的历史合同可为空。 */
   asset_id?: string;
   status: ContractStatus;
   /** 日期均为 YYYY-MM-DD。 */
@@ -96,7 +96,7 @@ export interface ContractDetail {
   contract: Contract;
   party_a?: Party;
   party_b?: Party;
-  /** 租赁房产档案（历史合同为空）。 */
+  /** 租赁资产档案（历史合同为空）。 */
   asset?: Asset;
   template?: Template;
   signatures: Signature[];

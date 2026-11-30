@@ -1,5 +1,5 @@
 <script setup lang="ts">
-// 租赁房产选择器：从房产档案搜索/选择，显示空置/在租与启用状态；
+// 租赁房产选择器：从资产档案搜索/选择，显示空置/在租与启用状态；
 // 没有档案时可快速新建（名称必填）。在租/空置由后端按生效合同派生。
 import { computed, ref } from "vue";
 import { createAsset } from "../../api/endpoints";
@@ -100,7 +100,7 @@ async function submitQuick(): Promise<void> {
     });
     createdAssets.value = [result.item, ...createdAssets.value];
     choose(result.item);
-    toast("房产档案已新建并选中");
+    toast("资产档案已新建并选中");
     const warnings = result.warnings ?? [];
     if (warnings.length) {
       window.setTimeout(() => toast(warnings.join("；"), true), 350);
@@ -156,12 +156,12 @@ async function submitQuick(): Promise<void> {
           </button>
         </li>
         <li v-if="!filtered.length" class="picker-empty">
-          没有匹配的房产档案
+          没有匹配的资产档案
         </li>
       </ul>
       <div class="picker-actions">
         <button type="button" id="quickCreateAssetBtn" class="link" @click="creating = !creating">
-          {{ creating ? "收起快速新建" : "快速新建房产档案" }}
+          {{ creating ? "收起快速新建" : "快速新建资产档案" }}
         </button>
       </div>
       <div v-if="creating" class="picker-create">

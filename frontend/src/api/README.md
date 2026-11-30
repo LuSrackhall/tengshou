@@ -9,7 +9,7 @@ frontend/src/api/
   endpoints/
     onboarding.ts      bootstrap / onboarding / events
     records.ts         fields / parties / contracts / changelog
-    assets.ts          assets（房产档案）
+    assets.ts          assets（资产档案）
     seals.ts           seals
     imports.ts         excel 导入导出
     templates.ts       templates / generation / batch / documents / converters

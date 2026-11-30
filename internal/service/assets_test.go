@@ -117,7 +117,7 @@ func TestAssetLifecycle(t *testing.T) {
 		summaries = append(summaries, entry.Summary)
 	}
 	joined := strings.Join(summaries, "\n")
-	for _, want := range []string{"新建房产档案", "修改房产档案", "停用房产档案"} {
+	for _, want := range []string{"新建资产档案", "修改资产档案", "停用资产档案"} {
 		if !strings.Contains(joined, want) {
 			t.Fatalf("change log missing %q: %s", want, joined)
 		}

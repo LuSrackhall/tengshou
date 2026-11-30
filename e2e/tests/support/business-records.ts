@@ -1,4 +1,4 @@
-// 台账域动作：合同字段与业务分组、档案、房产档案、新建合同草稿。
+// 台账域动作：合同字段与业务分组、档案、资产档案、新建合同草稿。
 // 选择器与操作细节集中在这里；分镜采集通过可选的 FrameRecorder 注入。
 import { expect, type Page } from "@playwright/test";
 import { appUrl } from "./business-api";
@@ -162,14 +162,14 @@ export async function createParty(
   return id;
 }
 
-/** 新建出租房产档案（地址/房号/面积），返回房产 id。 */
+/** 新建出租资产档案（地址/房号/面积），返回资产 id。 */
 export async function createAsset(
   page: Page,
   frames?: FrameRecorder,
 ): Promise<string> {
   await page.locator('#tabs button[data-tab="assets"]').click();
   await expect(page.locator("#view-assets")).toHaveClass(/active/);
-  await frames?.capture("① 打开『房产档案』，点击『新建房产』", {
+  await frames?.capture("① 打开『资产档案』，点击『新建房产』", {
     targets: [page.locator("#newAssetBtn")],
   });
   await page.locator("#newAssetBtn").click();
@@ -199,7 +199,7 @@ export async function createAsset(
   await expect(row).toBeVisible();
   const id = (await row.getAttribute("data-id")) ?? "";
   expect(id).not.toBe("");
-  await frames?.capture("③ 房产档案就绪，新建合同时可直接选择", {
+  await frames?.capture("③ 资产档案就绪，新建合同时可直接选择", {
     targets: [row],
   });
   return id;
@@ -220,7 +220,7 @@ export interface CreatedContract {
 
 /**
  * 关闭标定编辑器，在合同页新建草稿：甲方下拉选择出租方、乙方从档案选择、
- * 房产从房产档案选择，再填租期与租金押金，核对服务端返回的三方与金额。
+ * 房产从资产档案选择，再填租期与租金押金，核对服务端返回的三方与金额。
  */
 export async function createContract(
   page: Page,

@@ -45,17 +45,17 @@ const (
 // batch1ToolDefinitions appends the first business-verb batch to the catalog.
 func batch1ToolDefinitions() []toolDefinition {
 	return []toolDefinition{
-		readTool(toolListAssets, "查询房产档案",
-			"查询房产档案（三方法律关系的第三方），可按名称 / 地址 / 房号搜索并分页；返回资产类型、房号、面积、启用状态、租赁状态与自定义字段 data。",
+		readTool(toolListAssets, "查询资产档案",
+			"查询资产档案（三方法律关系的第三方），可按名称 / 地址 / 房号搜索并分页；返回资产类型、房号、面积、启用状态、租赁状态与自定义字段 data。",
 			objectSchema(map[string]any{
 				"q":      stringProp("关键词（名称 / 地址 / 房号）"),
 				"limit":  intProp("每页条数，1～500，默认 50"),
 				"offset": intProp("偏移量，默认 0"),
 			}, nil)),
-		readTool(toolGetAsset, "读取房产档案",
-			"读取单个房产档案：类型、名称、地址、房号、面积、备注、启用状态、租赁状态与自定义字段 data。",
+		readTool(toolGetAsset, "读取资产档案",
+			"读取单个资产档案：类型、名称、地址、房号、面积、备注、启用状态、租赁状态与自定义字段 data。",
 			objectSchema(map[string]any{
-				"id": stringProp("房产档案 id"),
+				"id": stringProp("资产档案 id"),
 			}, []string{"id"})),
 		writeTool(toolImportTemplate, "导入合同模板",
 			"从本机文件导入合同模板：.docx 由服务端转换（最长约 3 分钟），.pdf 直接解析；文件上限 40MB。同名模板自动生成新版本，返回 {item, usage, warnings}。写操作以 actor=tengshou-mcp 记入变更记录。",
@@ -102,10 +102,10 @@ func batch1ToolDefinitions() []toolDefinition {
 				"id":      stringProp("相对方 id"),
 				"confirm": boolProp("必须显式为 true，表示用户已确认删除这份档案"),
 			}, []string{"id", "confirm"})),
-		writeTool(toolUpdateAsset, "修改房产档案",
-			"修改既有房产档案：只覆盖调用方提供的字段，未提供的字段保持原值。area_sqm 显式传 null 表示清除面积；enabled 控制启用 / 停用；data 为自定义资产字段（键必须已在字段定义中，值为 null 删除该键）。写操作以 actor=tengshou-mcp 记入变更记录。",
+		writeTool(toolUpdateAsset, "修改资产档案",
+			"修改既有资产档案：只覆盖调用方提供的字段，未提供的字段保持原值。area_sqm 显式传 null 表示清除面积；enabled 控制启用 / 停用；data 为自定义资产字段（键必须已在字段定义中，值为 null 删除该键）。写操作以 actor=tengshou-mcp 记入变更记录。",
 			objectSchema(map[string]any{
-				"id":         stringProp("房产档案 id"),
+				"id":         stringProp("资产档案 id"),
 				"asset_type": enumProp("house", "资产类型；目前只支持房产"),
 				"name":       stringProp("名称"),
 				"address":    stringProp("地址"),
@@ -115,11 +115,11 @@ func batch1ToolDefinitions() []toolDefinition {
 				"data":       map[string]any{"type": "object", "additionalProperties": true, "description": "自定义资产字段值，键必须已在字段定义中；值为 null 删除该键"},
 				"enabled":    boolProp("是否启用（停用的房产不参与新建合同选择）"),
 			}, []string{"id"})),
-		destructiveTool(toolDeleteAsset, "删除房产档案",
-			"删除未被合同引用的房产档案。被引用时服务端返回 in_use 原样透传，应改用停用。必须由用户确认后以 confirm=true 调用，否则拒绝。写操作以 actor=tengshou-mcp 记入变更记录。",
+		destructiveTool(toolDeleteAsset, "删除资产档案",
+			"删除未被合同引用的资产档案。被引用时服务端返回 in_use 原样透传，应改用停用。必须由用户确认后以 confirm=true 调用，否则拒绝。写操作以 actor=tengshou-mcp 记入变更记录。",
 			objectSchema(map[string]any{
-				"id":      stringProp("房产档案 id"),
-				"confirm": boolProp("必须显式为 true，表示用户已确认删除这份房产档案"),
+				"id":      stringProp("资产档案 id"),
+				"confirm": boolProp("必须显式为 true，表示用户已确认删除这份资产档案"),
 			}, []string{"id", "confirm"})),
 	}
 }
@@ -387,7 +387,7 @@ func (s *Server) toolUpdateAsset(ctx context.Context, args json.RawMessage) (jso
 	}
 	var existing assetWire
 	if err := json.Unmarshal(raw, &existing); err != nil {
-		return nil, fmt.Errorf("解析房产档案失败：%w", err)
+		return nil, fmt.Errorf("解析资产档案失败：%w", err)
 	}
 	// 服务层在更新时总会写回名称 / 地址 / 房号 / 备注并清空未提交的面积，
 	// 所以未提供的字段必须回填原值。
@@ -451,7 +451,7 @@ func (s *Server) toolDeleteParty(ctx context.Context, args json.RawMessage) (jso
 }
 
 func (s *Server) toolDeleteAsset(ctx context.Context, args json.RawMessage) (json.RawMessage, error) {
-	id, err := requiredDeleteConfirm(args, "房产档案")
+	id, err := requiredDeleteConfirm(args, "资产档案")
 	if err != nil {
 		return nil, err
 	}

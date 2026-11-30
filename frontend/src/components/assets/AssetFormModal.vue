@@ -98,7 +98,7 @@ async function submit(): Promise<void> {
       ? await updateAsset(props.asset.id, input)
       : await createAsset(input);
     emit("close");
-    toast("房产档案已保存");
+    toast("资产档案已保存");
     const warnings = result.warnings ?? [];
     if (warnings.length) {
       window.setTimeout(() => toast(warnings.join("；")), 350);

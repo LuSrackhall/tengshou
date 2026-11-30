@@ -1,10 +1,11 @@
 <script setup lang="ts">
-// 应用外壳（阶段 1 收口）：顶栏（品牌 / tab / 统计 / 同步徽标）、九个视图
-// 宿主、toast、Excel 导入宿主、agent 操作可见层与启动流程。
+// 应用外壳（阶段 1 收口）：顶栏（品牌 / 分组导航 / 统计 / 同步徽标 / 帮助）、
+// 十个视图宿主、toast、Excel 导入宿主、agent 操作可见层与启动流程。
 //
 // 迁移前这些由 index.html + app.js 提供；现在 index.html 只保留 Vue 入口，
 // tab 激活态、统计刷新与 boot 都在这里。各视图仍是原来的 Vue 域组件，DOM
-// 结构与类名（topbar / tabs / meta / view active）保持不变。
+// 结构与类名（topbar / tabs / meta / view active）保持不变；导航按
+// 业务 / 配置 / 系统 三组展示，新手引导改由顶栏「帮助」入口再次进入。
 import { computed, onBeforeUnmount, onMounted, ref } from "vue";
 import { getBootstrap } from "./api/endpoints";
 import type { Bootstrap } from "./api/types";
@@ -23,7 +24,7 @@ import SettingsView from "./components/settings/SettingsView.vue";
 import AgentActivityOverlay from "./components/shell/AgentActivityOverlay.vue";
 import TemplatesView from "./components/templates/TemplatesView.vue";
 import { startRealtime } from "./shell/realtime";
-import { TABS, currentTab, switchTab } from "./shell/tabs";
+import { NAV_GROUPS, currentTab, switchTab } from "./shell/tabs";
 import ToastHost from "./ui/ToastHost.vue";
 
 const bootstrap = ref<Bootstrap | null>(null);
@@ -99,14 +100,23 @@ onBeforeUnmount(() => {
       <span class="tagline">合同数据录一次，台账、模板与导出共用</span>
     </div>
     <nav class="tabs" id="tabs" aria-label="功能页">
-      <button
-        v-for="tab in TABS"
-        :key="tab.id"
-        type="button"
-        :data-tab="tab.id"
-        :class="{ active: currentTab === tab.id }"
-        @click="switchTab(tab.id)"
-      >{{ tab.label }}</button>
+      <div
+        v-for="group in NAV_GROUPS"
+        :key="group.id"
+        class="tab-group"
+        role="group"
+        :aria-label="group.label"
+      >
+        <span class="tab-group-label" aria-hidden="true">{{ group.label }}</span>
+        <button
+          v-for="tab in group.tabs"
+          :key="tab.id"
+          type="button"
+          :data-tab="tab.id"
+          :class="{ active: currentTab === tab.id }"
+          @click="switchTab(tab.id)"
+        >{{ tab.label }}</button>
+      </div>
     </nav>
     <div class="meta" id="meta">
       <template v-if="bootstrap">
@@ -126,6 +136,15 @@ onBeforeUnmount(() => {
       </template>
     </div>
     <LiveStatusBadge />
+    <button
+      type="button"
+      class="help-entry"
+      data-tab="onboarding"
+      :class="{ active: currentTab === 'onboarding' }"
+      :aria-pressed="currentTab === 'onboarding'"
+      title="重新打开新手引导"
+      @click="switchTab('onboarding')"
+    >帮助</button>
   </header>
 
   <main>
@@ -149,7 +168,7 @@ onBeforeUnmount(() => {
       <PartiesView />
     </section>
 
-    <section id="view-assets" class="view" :class="{ active: currentTab === 'assets' }" aria-label="房产档案">
+    <section id="view-assets" class="view" :class="{ active: currentTab === 'assets' }" aria-label="资产档案">
       <AssetsView />
     </section>
 

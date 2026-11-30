@@ -34,7 +34,7 @@ func printAssetMigrationReport(report service.AssetMigrationReport) {
 		fmt.Printf("  迁移前备份    %s\n", report.BackupPath)
 	}
 	fmt.Printf("  扫描合同      %d 份\n", report.ScannedContracts)
-	fmt.Printf("  新建房产档案  %d 个\n", len(report.CreatedAssets))
+	fmt.Printf("  新建资产档案  %d 个\n", len(report.CreatedAssets))
 	for _, asset := range report.CreatedAssets {
 		fmt.Printf("    + %s（来源字段「%s」）\n", asset.Address, asset.Source)
 	}

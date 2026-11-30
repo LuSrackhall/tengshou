@@ -2,12 +2,12 @@
 // 迁移只换渲染框架，不改文案、步骤顺序、完成判定与日期格式。
 
 import type { Onboarding } from "../../api/types";
-import { TABS } from "../../shell/tabs";
+import { ONBOARDING_TAB, TABS } from "../../shell/tabs";
 import { fmtDate } from "../../ui/format";
 
 /** 自检「前往」按钮的 tab 名称；文案唯一事实源是 shell/tabs.ts 的 TABS。 */
 export const TAB_LABELS: Record<string, string> = Object.fromEntries(
-  TABS.map((tab) => [tab.id, tab.label]),
+  [...TABS, ONBOARDING_TAB].map((tab) => [tab.id, tab.label]),
 );
 
 export function tabLabel(tab: string): string {

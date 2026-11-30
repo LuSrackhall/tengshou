@@ -3,6 +3,10 @@
 // 取代迁移前 app.js 的 switchTab：更新激活态、派发 tengshou:tab-change，
 // 已迁移域据此在重新显示时刷新（例如新手引导会重跑自检与模板体检）。
 // 引导步骤的深链经 bridge/app.ts 的 switchTab() 落到这里。
+//
+// 顶栏按 业务 / 配置 / 系统 三组分区（te-zw0vr）：data-tab id 保持不变，
+// 避免既有 E2E 选择器大面积改动；新手引导不再占常驻 tab，由顶栏「帮助」
+// 入口与首装自动进入打开。
 
 import { ref } from "vue";
 import { TAB_CHANGE_EVENT } from "./events";
@@ -14,19 +18,53 @@ export interface TabDefinition {
   label: string;
 }
 
-/** 与迁移前 index.html 的 #tabs 按钮顺序、文案一致。 */
-export const TABS: readonly TabDefinition[] = [
-  { id: "contracts", label: "合同台账" },
-  { id: "onboarding", label: "新手引导" },
-  { id: "templates", label: "模板" },
-  { id: "seals", label: "公章" },
-  { id: "parties", label: "档案" },
-  { id: "assets", label: "房产档案" },
-  { id: "fields", label: "字段" },
-  { id: "changelog", label: "变更记录" },
-  { id: "data", label: "数据安全" },
-  { id: "settings", label: "设置" },
+export interface NavGroup {
+  id: "business" | "config" | "system";
+  label: string;
+  tabs: readonly TabDefinition[];
+}
+
+/** 顶栏分组：层级只影响展示，tab id 与切换语义不变。 */
+export const NAV_GROUPS: readonly NavGroup[] = [
+  {
+    id: "business",
+    label: "业务",
+    tabs: [
+      { id: "contracts", label: "合同台账" },
+      { id: "parties", label: "档案" },
+      { id: "assets", label: "资产档案" },
+    ],
+  },
+  {
+    id: "config",
+    label: "配置",
+    tabs: [
+      { id: "templates", label: "模板" },
+      { id: "fields", label: "字段" },
+      { id: "seals", label: "公章" },
+    ],
+  },
+  {
+    id: "system",
+    label: "系统",
+    tabs: [
+      { id: "changelog", label: "变更记录" },
+      { id: "data", label: "数据安全" },
+      { id: "settings", label: "设置" },
+    ],
+  },
 ];
+
+/** 平铺的常驻 tab（按分组顺序），供文案映射与遍历使用。 */
+export const TABS: readonly TabDefinition[] = NAV_GROUPS.flatMap(
+  (group) => group.tabs,
+);
+
+/** 新手引导：不占常驻 tab，仅由首装自动进入、顶栏「帮助」与深链打开。 */
+export const ONBOARDING_TAB: TabDefinition = {
+  id: "onboarding",
+  label: "新手引导",
+};
 
 export function switchTab(tab: string): void {
   currentTab.value = tab;

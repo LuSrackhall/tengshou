@@ -128,7 +128,7 @@ test.describe("场景 C：真实业务场景验收（Word 合同 → 签字盖�
         title: "业务验收报告 · 房屋租赁合同",
         scenario:
           "真实业务场景：幸福村股份经济合作社把幸福村 3 组 12 号 101 出租给王建国，" +
-          "从 Word 租赁合同模板开始，在腾手里完成字段标定、双方与房产档案、合同录入" +
+          "从 Word 租赁合同模板开始，在腾手里完成字段标定、双方与资产档案、合同录入" +
           "（三方选择 + 租期租金）、手机手写签名、公章落位，最终生成并下载可打开的合同 PDF。",
         environment:
           `${platformLabel()} · ${browserLabel(testInfo.project.name)} · ` +
@@ -339,16 +339,16 @@ test.describe("场景 C：真实业务场景验收（Word 合同 → 签字盖�
         page,
         testInfo,
         {
-          action: "建立房产档案",
+          action: "建立资产档案",
           expected:
-            "出租房产的地址、房号与面积保存为房产档案，新建合同时可直接选择。",
+            "出租房产的地址、房号与面积保存为资产档案，新建合同时可直接选择。",
         },
         async (frames) => {
           assetId = await createAsset(page, frames);
           expect(assetId).not.toBe("");
           return (
-            `房产档案「${ASSET_NAME}」已保存（房号 101、建筑面积 80 平方米）；` +
-            "新建合同时可从房产档案选择这套房。"
+            `资产档案「${ASSET_NAME}」已保存（房号 101、建筑面积 80 平方米）；` +
+            "新建合同时可从资产档案选择这套房。"
           );
         },
       );

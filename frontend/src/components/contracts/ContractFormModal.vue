@@ -43,6 +43,7 @@ import ContractFieldControl from "./ContractFieldControl.vue";
 import ContractFormSection from "./ContractFormSection.vue";
 import ContractGenerationPanel from "./ContractGenerationPanel.vue";
 import ContractRenewalBanners from "./ContractRenewalBanners.vue";
+import PartyAPicker from "./PartyAPicker.vue";
 import PartyBPicker from "./PartyBPicker.vue";
 import TerminationFields from "./TerminationFields.vue";
 import {
@@ -56,7 +57,7 @@ import {
   rememberPartyA,
   todayISO,
 } from "./lease";
-import { isAgentActor, kindLabel } from "../../ui/format";
+import { isAgentActor } from "../../ui/format";
 import { partyName } from "./format";
 import {
   collectContractInput,
@@ -170,22 +171,6 @@ watch(partyAID, (id) => {
     rememberPartyA(id);
   }
 });
-
-/** 编辑时甲方档案不在列表（已删除 / 列表截断）也显示可读名称。 */
-const partyALabel = computed(() => {
-  if (!partyAID.value) {
-    return "";
-  }
-  const party = allParties.value.find((item) => item.id === partyAID.value);
-  if (party) {
-    return `${party.name}（${kindLabel(party.kind)}）`;
-  }
-  return props.detail?.party_a?.name ?? partyAID.value;
-});
-
-const partyAInList = computed(() =>
-  props.parties.some((item) => item.id === partyAID.value),
-);
 
 function initialPartyBID(): string {
   if (props.mode === "edit") {
@@ -527,17 +512,13 @@ onBeforeUnmount(() => {
             :data-group="group.name"
           >
             <template v-for="entry in group.entries" :key="contractFormEntryKey(entry)">
-              <div v-if="entry.kind === 'party_a'" class="field">
-                <label for="f_contract_party_a">甲方（本方）</label>
-                <select id="f_contract_party_a" v-model="partyAID">
-                  <option value="">（未设置）</option>
-                  <option v-if="partyAID && !partyAInList" :value="partyAID">{{ partyALabel }}</option>
-                  <option v-for="party in parties" :key="party.id" :value="party.id">
-                    {{ party.name }}（{{ kindLabel(party.kind) }}）
-                  </option>
-                </select>
-                <span class="help">本方档案默认带出，可切换；模板里的甲方名称、证件号与甲方公章按此档案取用。</span>
-              </div>
+              <PartyAPicker
+                v-if="entry.kind === 'party_a'"
+                v-model="partyAID"
+                :parties="allParties"
+                :fallback="detail?.party_a ?? null"
+                @created="onPartyCreated"
+              />
               <PartyBPicker
                 v-else-if="entry.kind === 'party_b'"
                 v-model="partyBID"

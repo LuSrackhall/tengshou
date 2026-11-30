@@ -125,7 +125,7 @@ async function submitQuick(): Promise<void> {
       kind: quickKind.value,
       name,
       id_number: idNumber,
-      phone: quickPhone.value.trim(),
+      data: quickPhone.value.trim() ? { phone: quickPhone.value.trim() } : {},
     });
     createdParties.value = [result.item, ...createdParties.value];
     emit("update:modelValue", result.item.id);

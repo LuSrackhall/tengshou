@@ -147,8 +147,6 @@ export const CONTRACT_VALUES = {
   signedOn: SIGNED_ON,
   leaseStart: LEASE_START,
   leaseEnd: LEASE_END,
-  validFrom: LEASE_START,
-  validTo: LEASE_END,
 };
 
 /**

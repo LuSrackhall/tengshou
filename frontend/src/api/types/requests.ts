@@ -42,9 +42,7 @@ export interface PartyInput {
   kind: PartyKind;
   name: string;
   id_number?: string;
-  phone?: string;
-  address?: string;
-  note?: string;
+  /** 普通字段（电话、地址、备注等）也通过 data 提交。 */
   data?: Record<string, unknown>;
 }
 
@@ -73,7 +71,6 @@ export interface ContractInput {
   contract_no?: string;
   year: number;
   title: string;
-  type?: string;
   party_a_id?: string;
   party_b_id?: string;
   /** 租赁资产档案 id；留空的历史合同保持原值。 */
@@ -82,8 +79,6 @@ export interface ContractInput {
   party_b?: string;
   status?: ContractStatus;
   signed_on?: string;
-  valid_from?: string;
-  valid_to?: string;
   lease_start?: string;
   lease_end?: string;
   /** 状态为 terminated 时必填；离开该状态时后端清空。 */

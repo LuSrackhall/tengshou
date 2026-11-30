@@ -225,6 +225,21 @@ func (s *Server) handleAppArchiveField(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"item": field})
 }
 
+// handleAppDeleteField removes one ordinary (non-kernel) field definition.
+// Values already stored in data_json are kept; the UI explains that before
+// confirming.
+func (s *Server) handleAppDeleteField(w http.ResponseWriter, r *http.Request) {
+	svc, ok := s.appService(w)
+	if !ok {
+		return
+	}
+	if err := svc.DeleteField(r.Context(), r.PathValue("id")); err != nil {
+		s.writeServiceError(w, "delete field", err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"deleted": true})
+}
+
 func (s *Server) handleAppListParties(w http.ResponseWriter, r *http.Request) {
 	svc, ok := s.appService(w)
 	if !ok {

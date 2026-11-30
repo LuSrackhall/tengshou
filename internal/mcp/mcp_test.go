@@ -52,7 +52,7 @@ func newTestEnv(t *testing.T, writeEnabled bool) *testEnv {
 
 	ctx := context.Background()
 	partyA := &model.Party{Kind: model.PartyOrganization, Name: "幸福村合作社"}
-	partyB := &model.Party{Kind: model.PartyPerson, Name: "张三", Phone: "13800000002"}
+	partyB := &model.Party{Kind: model.PartyPerson, Name: "张三", Data: map[string]any{"phone": "13800000002"}}
 	if err := st.PutParty(ctx, partyA); err != nil {
 		t.Fatal(err)
 	}
@@ -253,7 +253,8 @@ func TestProtocolInitializeListAndPing(t *testing.T) {
 		toolStatus, toolGetDataSchema, toolListFields, toolListParties, toolGetParty,
 		toolListContracts, toolGetContract, toolListSignatureAssets, toolListTemplates,
 		toolGetTemplate, toolListDocuments, toolPreflightGeneration,
-		toolCreateField, toolCreateParty, toolCreateContractDraft, toolGenerateContract,
+		toolCreateField, toolDeleteField, toolCreateParty, toolCreateContractDraft,
+		toolGenerateContract,
 		toolListAssets, toolGetAsset, toolImportTemplate, toolTerminateContract,
 		toolRenewContract, toolUpdateParty, toolDeleteParty, toolUpdateAsset, toolDeleteAsset,
 	}
@@ -294,6 +295,7 @@ func TestProtocolInitializeListAndPing(t *testing.T) {
 // They must be the only ones advertising destructiveHint=true.
 var destructiveTools = map[string]bool{
 	toolTerminateContract: true,
+	toolDeleteField:       true,
 	toolDeleteParty:       true,
 	toolDeleteAsset:       true,
 }
@@ -374,7 +376,8 @@ func TestReadTools(t *testing.T) {
 	}
 
 	party := callToolJSON(t, srv, toolGetParty, map[string]any{"id": env.partyBID})
-	if party["id"] != env.partyBID || party["phone"] != "13800000002" {
+	partyData, _ := party["data"].(map[string]any)
+	if party["id"] != env.partyBID || partyData["phone"] != "13800000002" {
 		t.Fatalf("party = %v", party)
 	}
 
@@ -451,7 +454,8 @@ func TestWriteToolsAndActorAudit(t *testing.T) {
 	assertMCPActor(t, env.reader, "field", fieldID)
 
 	party := callToolJSON(t, srv, toolCreateParty, map[string]any{
-		"name": "李四", "kind": "person", "phone": "13900000000", "id_number": "110101199001011234",
+		"name": "李四", "kind": "person", "id_number": "110101199001011234",
+		"data": map[string]any{"phone": "13900000000"},
 	})
 	partyItem := party["item"].(map[string]any)
 	partyID, _ := partyItem["id"].(string)

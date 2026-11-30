@@ -168,8 +168,6 @@ test.describe("合同表单分组", () => {
       await expectSectionKeys(dialog, "租期", [
         "lease_start",
         "lease_end",
-        "valid_from",
-        "valid_to",
         "rent_free_days",
         "renewal_mode",
         "early_exit_terms",

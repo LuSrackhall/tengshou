@@ -86,14 +86,6 @@
       <input id="enrollIDNumber" type="text" inputmode="numeric" autocomplete="off" maxlength="120" placeholder="身份证号 / 统一社会信用代码">
     </div>
     <div class="field">
-      <label for="enrollPhone">联系电话</label>
-      <input id="enrollPhone" type="tel" inputmode="tel" autocomplete="tel" maxlength="120" placeholder="选填">
-    </div>
-    <div class="field">
-      <label for="enrollAddress">地址</label>
-      <input id="enrollAddress" type="text" autocomplete="street-address" maxlength="300" placeholder="选填">
-    </div>
-    <div class="field">
       <div class="photo-row">
         <div class="photo-box">
           <div class="title">证件照正面<span class="req">*</span></div>
@@ -164,8 +156,6 @@
   var nameLabelEl = document.getElementById("enrollNameLabel");
   var nameEl = document.getElementById("enrollName");
   var idNumberEl = document.getElementById("enrollIDNumber");
-  var phoneEl = document.getElementById("enrollPhone");
-  var addressEl = document.getElementById("enrollAddress");
   var frontInput = document.getElementById("enrollIdFront");
   var backInput = document.getElementById("enrollIdBack");
   var frontPreview = document.getElementById("enrollIdFrontPreview");
@@ -377,8 +367,6 @@
           kind: kindEl.value,
           name: name,
           id_number: idNumber,
-          phone: phoneEl.value.trim(),
-          address: addressEl.value.trim(),
           id_front: frontData,
           id_back: backData,
           signature: dirty ? canvas.toDataURL("image/png") : "",

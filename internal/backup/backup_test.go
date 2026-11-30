@@ -49,7 +49,7 @@ func newSource(t *testing.T) (config.Paths, *store.Store, model.Party) {
 	}
 	t.Cleanup(func() { st.Close() })
 	ctx := context.Background()
-	party := model.Party{Kind: model.PartyPerson, Name: "张三", Phone: "13800000000"}
+	party := model.Party{Kind: model.PartyPerson, Name: "张三", Data: map[string]any{"phone": "13800000000"}}
 	if err := st.PutParty(ctx, &party); err != nil {
 		t.Fatal(err)
 	}

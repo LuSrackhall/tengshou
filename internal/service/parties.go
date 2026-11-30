@@ -9,16 +9,13 @@ import (
 	"github.com/LuSrackhall/tengshou/internal/model"
 )
 
-// PartyInput is the editable payload for a counterparty record. Core fields
+// PartyInput is the editable payload for a counterparty record. Kernel fields
 // are typed; Data carries the entity's dynamic field values by field key.
 type PartyInput struct {
 	ID       string         `json:"id"`
 	Kind     string         `json:"kind"`
 	Name     string         `json:"name"`
 	IDNumber string         `json:"id_number"`
-	Phone    string         `json:"phone"`
-	Address  string         `json:"address"`
-	Note     string         `json:"note"`
 	Data     map[string]any `json:"data"`
 	// RequireIDNumber enforces the v0.2 rule "new archives must have an ID
 	// number". The archive HTTP surface sets it when creating; bulk paths
@@ -97,9 +94,6 @@ func (s *Service) buildParty(ctx context.Context, in PartyInput, existing *model
 	if existing == nil && in.RequireIDNumber && party.IDNumber == "" {
 		validation.add(model.FieldPartyIDNo, "证件号", "新建档案必须填写证件号")
 	}
-	party.Phone = truncateRunes(strings.TrimSpace(in.Phone), 120)
-	party.Address = truncateRunes(strings.TrimSpace(in.Address), 300)
-	party.Note = strings.TrimSpace(in.Note)
 
 	applyDynamicFieldInput(fields, party.Data, in.Data, existing == nil, validation)
 	if err := validation.errOrNil(); err != nil {
@@ -200,12 +194,9 @@ func (s *Service) partyChanges(ctx context.Context, party *model.Party) []model.
 
 func (s *Service) partyValues(ctx context.Context, party *model.Party) map[string]string {
 	values := map[string]string{
-		model.FieldPartyName:  party.Name,
-		model.FieldPartyKind:  KindLabel(party.Kind),
-		model.FieldPartyIDNo:  party.IDNumber,
-		model.FieldPartyPhone: party.Phone,
-		model.FieldPartyAddr:  party.Address,
-		model.FieldPartyNote:  party.Note,
+		model.FieldPartyName: party.Name,
+		model.FieldPartyKind: KindLabel(party.Kind),
+		model.FieldPartyIDNo: party.IDNumber,
 	}
 	fields, err := s.rd.ListFieldDefinitions(ctx, model.FieldEntityParty, true)
 	if err != nil {

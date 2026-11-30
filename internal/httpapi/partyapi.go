@@ -309,8 +309,6 @@ type enrollSubmitInput struct {
 	Kind      string `json:"kind"`
 	Name      string `json:"name"`
 	IDNumber  string `json:"id_number"`
-	Phone     string `json:"phone"`
-	Address   string `json:"address"`
 	IDFront   string `json:"id_front"`
 	IDBack    string `json:"id_back"`
 	Signature string `json:"signature"`
@@ -437,8 +435,6 @@ func (s *Server) handleEnrollSubmit(w http.ResponseWriter, r *http.Request) {
 		Kind:            in.Kind,
 		Name:            in.Name,
 		IDNumber:        in.IDNumber,
-		Phone:           in.Phone,
-		Address:         in.Address,
 		IDFront:         front,
 		IDBack:          back,
 		SignaturePNG:    normalized.PNG,

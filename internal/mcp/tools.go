@@ -27,6 +27,7 @@ const (
 	toolListDocuments       = "tengshou_list_documents"
 	toolPreflightGeneration = "tengshou_preflight_generation"
 	toolCreateField         = "tengshou_create_field"
+	toolDeleteField         = "tengshou_delete_field"
 	toolCreateParty         = "tengshou_create_party"
 	toolCreateContractDraft = "tengshou_create_contract_draft"
 	toolGenerateContract    = "tengshou_generate_contract"
@@ -64,14 +65,14 @@ func toolDefinitions() []toolDefinition {
 				"entity": enumProp("contract", "party", "asset", "实体；省略时同时返回合同、档案与资产三组字段"),
 			}, nil)),
 		readTool(toolListParties, "查询档案",
-			"按姓名 / 证件号 / 电话搜索档案，返回分页列表与动态字段 data。",
+			"按姓名 / 证件号搜索档案，返回分页列表与动态字段 data。",
 			objectSchema(map[string]any{
-				"q":      stringProp("关键词（姓名 / 证件号 / 电话）"),
+				"q":      stringProp("关键词（姓名 / 证件号）"),
 				"limit":  intProp("每页条数，1～500，默认 50"),
 				"offset": intProp("偏移量，默认 0"),
 			}, nil)),
 		readTool(toolGetParty, "读取档案",
-			"读取单个档案，包含类型、证件号、电话、地址、备注与动态字段 data。",
+			"读取单个档案，包含类型、证件号与动态字段 data（电话、地址、备注等普通字段在 data 中）。",
 			objectSchema(map[string]any{
 				"id": stringProp("相对方 id"),
 			}, []string{"id"})),
@@ -143,23 +144,25 @@ func toolDefinitions() []toolDefinition {
 				"group":       stringProp("合同表单分组，例如 租期 / 租金与押金；留空归入「其他约定」"),
 				"note":        stringProp("说明"),
 			}, []string{"entity", "key", "label", "type"})),
+		destructiveTool(toolDeleteField, "删除动态字段",
+			"删除一个普通（非系统）动态字段定义。只删除字段定义，已录入的历史值仍保留在 data 中；以后用同键重建字段会再次看到旧值。系统字段（built_in）不可删除。必须由用户确认后以 confirm=true 调用，否则拒绝。写操作以 actor=tengshou-mcp 记入变更记录。",
+			objectSchema(map[string]any{
+				"id":      stringProp("字段定义 id"),
+				"confirm": boolProp("必须显式为 true，表示用户已确认删除该字段定义"),
+			}, []string{"id", "confirm"})),
 		writeTool(toolCreateParty, "新建档案",
 			"新建档案（个人或单位），可同时写入动态字段 data。新建档案必须提供证件号（身份证号 / 统一社会信用代码）；会套用字段默认值；同名或同证件号档案只提醒不阻断。写操作以 actor=tengshou-mcp 记入变更记录。",
 			objectSchema(map[string]any{
 				"name":      stringProp("姓名或单位名称"),
 				"kind":      enumProp("person", "organization", "个人或单位，默认 person"),
 				"id_number": stringProp("身份证号 / 统一社会信用代码（必填）"),
-				"phone":     stringProp("联系电话"),
-				"address":   stringProp("联系地址"),
-				"note":      stringProp("备注"),
-				"data":      map[string]any{"type": "object", "additionalProperties": true, "description": "动态字段值，键必须已在字段定义中"},
+				"data":      map[string]any{"type": "object", "additionalProperties": true, "description": "动态字段值，键必须已在字段定义中（电话、地址、备注等普通字段也在这里）"},
 			}, []string{"name", "id_number"})),
 		writeTool(toolCreateContractDraft, "新建合同草稿",
 			"新建合同草稿（状态固定为 draft，后续由用户在桌面应用内确认）。编号省略时自动分配 HT-YYYY-NNNN；相对方可用 party_b_id 指定档案，或用 party_b 按名称自动建档。写操作以 actor=tengshou-mcp 记入变更记录。",
 			objectSchema(map[string]any{
 				"title":       stringProp("合同名称"),
 				"year":        intProp("合同年度，例如 2026；省略时按签订日期或当前年度"),
-				"type":        stringProp("合同类型"),
 				"party_b_id":  stringProp("相对方（乙方）档案 id"),
 				"party_b":     stringProp("相对方（乙方）名称；档案不存在时自动建档"),
 				"asset_id":    stringProp("租赁资产档案 id（可为空；历史合同兼容）"),
@@ -168,10 +171,8 @@ func toolDefinitions() []toolDefinition {
 				"amount":      numberProp("金额（元），非负"),
 				"template_id": stringProp("模板 id"),
 				"signed_on":   dateProp("签订日期 YYYY-MM-DD"),
-				"valid_from":  dateProp("生效日期 YYYY-MM-DD"),
-				"valid_to":    dateProp("到期日期 YYYY-MM-DD"),
 				"contract_no": stringProp("自定义合同编号；省略时自动分配"),
-				"data":        map[string]any{"type": "object", "additionalProperties": true, "description": "动态字段值，键必须已在字段定义中"},
+				"data":        map[string]any{"type": "object", "additionalProperties": true, "description": "动态字段值，键必须已在字段定义中（合同类型等普通字段也在这里）"},
 			}, []string{"title"})),
 		writeTool(toolGenerateContract, "生成合同 PDF",
 			"为合同套用 PDF 模板生成合同文件。内部先执行预检：未通过时返回 isError 并逐条列出阻断项，不写记录、不产生文件；通过后用预检的预览摘要生成，返回 {item, warnings}。生成后合同模板版本可能更新为所选版本。不提供签名、激活、删除或修改工具；写开关关闭时返回 403 mcp_write_disabled。",
@@ -324,6 +325,8 @@ func (s *Server) executeTool(ctx context.Context, name string, args json.RawMess
 		raw, err = s.toolPreflightGeneration(ctx, args)
 	case toolCreateField:
 		raw, err = s.toolCreateField(ctx, args)
+	case toolDeleteField:
+		raw, err = s.toolDeleteField(ctx, args)
 	case toolCreateParty:
 		raw, err = s.toolCreateParty(ctx, args)
 	case toolCreateContractDraft:
@@ -525,13 +528,18 @@ func (s *Server) toolCreateField(ctx context.Context, args json.RawMessage) (jso
 	return s.api.Post(ctx, "/app/api/v1/fields", in)
 }
 
+func (s *Server) toolDeleteField(ctx context.Context, args json.RawMessage) (json.RawMessage, error) {
+	id, err := requiredDeleteConfirm(args, "字段定义")
+	if err != nil {
+		return nil, err
+	}
+	return s.api.Delete(ctx, "/app/api/v1/fields/"+url.PathEscape(id))
+}
+
 type createPartyArgs struct {
 	Kind     string         `json:"kind,omitempty"`
 	Name     string         `json:"name"`
 	IDNumber string         `json:"id_number,omitempty"`
-	Phone    string         `json:"phone,omitempty"`
-	Address  string         `json:"address,omitempty"`
-	Note     string         `json:"note,omitempty"`
 	Data     map[string]any `json:"data,omitempty"`
 }
 
@@ -546,7 +554,6 @@ func (s *Server) toolCreateParty(ctx context.Context, args json.RawMessage) (jso
 type createContractDraftArgs struct {
 	Title      string         `json:"title"`
 	Year       int            `json:"year,omitempty"`
-	Type       string         `json:"type,omitempty"`
 	PartyBID   string         `json:"party_b_id,omitempty"`
 	PartyB     string         `json:"party_b,omitempty"`
 	AssetID    string         `json:"asset_id,omitempty"`
@@ -555,8 +562,6 @@ type createContractDraftArgs struct {
 	Amount     float64        `json:"amount,omitempty"`
 	TemplateID string         `json:"template_id,omitempty"`
 	SignedOn   string         `json:"signed_on,omitempty"`
-	ValidFrom  string         `json:"valid_from,omitempty"`
-	ValidTo    string         `json:"valid_to,omitempty"`
 	ContractNo string         `json:"contract_no,omitempty"`
 	Data       map[string]any `json:"data,omitempty"`
 }
@@ -569,7 +574,6 @@ func (s *Server) toolCreateContractDraft(ctx context.Context, args json.RawMessa
 	payload := map[string]any{
 		"title":       in.Title,
 		"year":        in.Year,
-		"type":        in.Type,
 		"party_b_id":  in.PartyBID,
 		"party_b":     in.PartyB,
 		"asset_id":    in.AssetID,
@@ -578,8 +582,6 @@ func (s *Server) toolCreateContractDraft(ctx context.Context, args json.RawMessa
 		"amount":      in.Amount,
 		"template_id": in.TemplateID,
 		"signed_on":   in.SignedOn,
-		"valid_from":  in.ValidFrom,
-		"valid_to":    in.ValidTo,
 		"contract_no": in.ContractNo,
 		"data":        in.Data,
 		// Drafts only: activation stays a human decision in the desktop app.

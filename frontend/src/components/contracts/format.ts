@@ -36,7 +36,7 @@ export function shortDigest(sha: string | undefined): string {
   return String(sha ?? "").slice(0, 12);
 }
 
-/** 台账单元格：内置列走一级字段，其余读 data（app.js contractFieldValue）。 */
+/** 台账单元格：内核列走一级字段，其余（合同类型等普通字段）读 data。 */
 export interface ContractCellValue {
   text: string;
   mono?: boolean;
@@ -59,18 +59,12 @@ export function contractFieldValue(
       return { text: String(contract.year || "") };
     case "title":
       return { text: contract.title, wrap: true };
-    case "type":
-      return { text: contract.type || "—" };
     case "party_b":
       return { text: partyName(parties, contract.party_b_id) || "—", party: true };
     case "amount":
       return { text: money(contract.amount), money: true };
     case "signed_on":
       return { text: contract.signed_on || "—" };
-    case "valid_from":
-      return { text: contract.valid_from || "—" };
-    case "valid_to":
-      return { text: contract.valid_to || "—" };
     case "lease_start":
       return { text: contract.lease_start || "—" };
     case "lease_end":
@@ -84,7 +78,8 @@ export function contractFieldValue(
 
 /**
  * 合同表单里的模板占位提示（app.js templateHint 的 code 部分）。
- * 只有出现在模板里的合同字段才展示；其余返回空串。
+ * 只有出现在模板里的合同字段才展示；其余返回空串。普通字段（合同类型等）
+ * 一律走 .Data.<key> 占位。
  */
 export function templateHintCode(field: FieldDefinition): string {
   if (!field.in_template || field.entity !== "contract") {
@@ -94,11 +89,8 @@ export function templateHintCode(field: FieldDefinition): string {
     contract_no: ".Contract.ContractNo",
     year: ".Contract.Year",
     title: ".Contract.Title",
-    type: ".Contract.Type",
     amount: ".Contract.Amount",
     signed_on: ".Contract.SignedOn",
-    valid_from: ".Contract.ValidFrom",
-    valid_to: ".Contract.ValidTo",
     lease_start: ".Contract.LeaseStart",
     lease_end: ".Contract.LeaseEnd",
     status: ".Contract.Status",

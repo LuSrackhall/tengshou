@@ -8,12 +8,12 @@
 
 <p><strong>甲方（出租方）：</strong>{{.PartyA.Name}}</p>
 <p>统一社会信用代码/身份证号：{{default "—" .PartyA.IDNumber}}</p>
-<p>地址：{{.PartyA.Address}}</p>
+<p>地址：{{.PartyA.Data.address}}</p>
 
 <p><strong>乙方（承租方）：</strong>{{.PartyB.Name}}</p>
 <p>身份证号：{{.PartyB.IDNumber}}</p>
-<p>联系电话：{{.PartyB.Phone}}</p>
-<p>联系地址：{{.PartyB.Address}}</p>
+<p>联系电话：{{.PartyB.Data.phone}}</p>
+<p>联系地址：{{.PartyB.Data.address}}</p>
 
 <p style="text-indent:8mm">根据《中华人民共和国民法典》及有关法律法规的规定，甲乙双方在平等、自愿、协商一致的基础上，就房屋租赁事宜达成如下协议：</p>
 

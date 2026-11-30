@@ -21,7 +21,6 @@ type ContractInput struct {
 	ContractNo string `json:"contract_no"`
 	Year       int    `json:"year"`
 	Title      string `json:"title"`
-	Type       string `json:"type"`
 	PartyAID   string `json:"party_a_id"`
 	PartyBID   string `json:"party_b_id"`
 	PartyB     string `json:"party_b"`
@@ -31,8 +30,6 @@ type ContractInput struct {
 	AssetID    string `json:"asset_id"`
 	Status     string `json:"status"`
 	SignedOn   string `json:"signed_on"`
-	ValidFrom  string `json:"valid_from"`
-	ValidTo    string `json:"valid_to"`
 	LeaseStart string `json:"lease_start"`
 	LeaseEnd   string `json:"lease_end"`
 	// TerminatedOn / TerminationReason / TerminationNote are required (date
@@ -235,7 +232,6 @@ func (s *Service) buildContract(ctx context.Context, in ContractInput, existing 
 	if contract.Title == "" {
 		validation.add(model.FieldTitle, "合同名称", "不能为空")
 	}
-	contract.Type = truncateRunes(strings.TrimSpace(in.Type), 100)
 
 	if strings.TrimSpace(in.Status) == "" && existing != nil {
 		// Keep the existing status when a partial caller omits it.
@@ -255,8 +251,6 @@ func (s *Service) buildContract(ctx context.Context, in ContractInput, existing 
 		dst   *string
 	}{
 		{model.FieldSignedOn, "签订日期", in.SignedOn, &contract.SignedOn},
-		{model.FieldValidFrom, "生效日期", in.ValidFrom, &contract.ValidFrom},
-		{model.FieldValidTo, "到期日期", in.ValidTo, &contract.ValidTo},
 		{model.FieldLeaseStart, "租赁起租日", in.LeaseStart, &contract.LeaseStart},
 		{model.FieldLeaseEnd, "租赁到期日", in.LeaseEnd, &contract.LeaseEnd},
 	} {
@@ -682,13 +676,10 @@ func (s *Service) contractValues(ctx context.Context, contract *model.Contract, 
 		model.FieldContractNo: contract.ContractNo,
 		model.FieldYear:       strconv.Itoa(contract.Year),
 		model.FieldTitle:      contract.Title,
-		model.FieldType:       contract.Type,
 		model.FieldPartyB:     partyBName,
 		model.FieldAssetID:    s.assetName(ctx, contract.AssetID),
 		model.FieldAmount:     displayValue(contract.Amount),
 		model.FieldSignedOn:   contract.SignedOn,
-		model.FieldValidFrom:  contract.ValidFrom,
-		model.FieldValidTo:    contract.ValidTo,
 		model.FieldLeaseStart: contract.LeaseStart,
 		model.FieldLeaseEnd:   contract.LeaseEnd,
 		model.FieldStatus:     StatusLabel(contract.Status),

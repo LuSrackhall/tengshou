@@ -6,7 +6,7 @@ import { formatDynamic, kindLabel, money, statusLabel } from "../../ui/format";
 
 export { formatDynamic, kindLabel, money, statusLabel };
 
-/** 台账单元格值：内置列走一级字段，其余读 data（app.js partyFieldValue）。 */
+/** 台账单元格值：内核列走一级字段，其余（电话、地址、备注等）读 data。 */
 export function partyFieldValue(party: Party, field: FieldDefinition): string {
   switch (field.key) {
     case "name":
@@ -15,12 +15,6 @@ export function partyFieldValue(party: Party, field: FieldDefinition): string {
       return kindLabel(party.kind);
     case "id_number":
       return party.id_number || "—";
-    case "phone":
-      return party.phone || "—";
-    case "address":
-      return party.address || "—";
-    case "note":
-      return party.note || "—";
   }
   const value = party.data ? party.data[field.key] : null;
   return formatDynamic(field, value);

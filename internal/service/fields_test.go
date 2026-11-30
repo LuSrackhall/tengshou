@@ -2,6 +2,7 @@ package service_test
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"testing"
 
@@ -47,7 +48,7 @@ func TestBuiltInFieldProtection(t *testing.T) {
 	ctx := context.Background()
 
 	t.Run("type is immutable", func(t *testing.T) {
-		field := builtInField(t, rd, model.FieldEntityContract, model.FieldType)
+		field := builtInField(t, rd, model.FieldEntityContract, model.FieldAmount)
 		_, err := svc.UpdateField(ctx, field.ID, service.FieldInput{
 			Type: model.FieldTypeNumber,
 		})
@@ -77,29 +78,29 @@ func TestBuiltInFieldProtection(t *testing.T) {
 	})
 
 	t.Run("archive is rejected", func(t *testing.T) {
-		field := builtInField(t, rd, model.FieldEntityContract, model.FieldType)
+		field := builtInField(t, rd, model.FieldEntityContract, model.FieldAmount)
 		_, err := svc.ArchiveField(ctx, field.ID)
 		requireFieldError(t, err, "invalid", "内置字段不能归档")
 	})
 
 	t.Run("label and default stay editable", func(t *testing.T) {
-		field := builtInField(t, rd, model.FieldEntityContract, model.FieldType)
-		defaultValue := "租赁"
+		field := builtInField(t, rd, model.FieldEntityContract, model.FieldAmount)
+		defaultValue := "12000"
 		updated, err := svc.UpdateField(ctx, field.ID, service.FieldInput{
-			Label:        "合同类型（改）",
+			Label:        "金额（改）",
 			DefaultValue: &defaultValue,
 		})
 		if err != nil {
 			t.Fatalf("update built-in label/default: %v", err)
 		}
-		if updated.Label != "合同类型（改）" || updated.DefaultValue != "租赁" {
+		if updated.Label != "金额（改）" || updated.DefaultValue != "12000" {
 			t.Fatalf("updated field = %+v, want label/default applied", updated)
 		}
 		stored, err := rd.GetFieldDefinition(ctx, field.ID)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if stored.Label != "合同类型（改）" || stored.DefaultValue != "租赁" {
+		if stored.Label != "金额（改）" || stored.DefaultValue != "12000" {
 			t.Fatalf("stored field = %+v, want persisted label/default", stored)
 		}
 	})
@@ -301,4 +302,60 @@ func TestRuntimeFieldArchiveRestoreAndOrder(t *testing.T) {
 	if restored.Archived {
 		t.Fatalf("restored field still archived: %+v", restored)
 	}
+}
+
+// TestDeleteFieldKeepsHistoricalValues pins the delete semantics of the field
+// kernel: only the definition goes away, values already stored in data_json
+// stay (re-creating the same key later surfaces them again), built-in fields
+// refuse deletion, and the change log records the removal.
+func TestDeleteFieldKeepsHistoricalValues(t *testing.T) {
+	svc, rd, _ := openService(t)
+	ctx := context.Background()
+
+	field, err := svc.CreateField(ctx, service.FieldInput{
+		Entity: model.FieldEntityContract, Key: "rent_note", Label: "租金备注",
+		Type: model.FieldTypeText,
+	})
+	if err != nil {
+		t.Fatalf("create field: %v", err)
+	}
+	party := mustParty(t, svc, "张三")
+	contract := mustContract(t, svc, service.ContractInput{
+		Year: 2026, Title: "删除字段测试", PartyBID: party.ID,
+		Data: map[string]any{"rent_note": "旧值"},
+	})
+
+	if err := svc.DeleteField(ctx, field.ID); err != nil {
+		t.Fatalf("delete field: %v", err)
+	}
+	if _, err := rd.GetFieldByKey(ctx, model.FieldEntityContract, "rent_note"); !errors.Is(err, store.ErrNotFound) {
+		t.Fatalf("deleted field still readable: err=%v", err)
+	}
+	got, err := rd.GetContract(ctx, contract.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Data["rent_note"] != "旧值" {
+		t.Fatalf("historical value lost on delete: %#v", got.Data)
+	}
+
+	logs, err := rd.ListChangeLogsAfter(ctx, "", 100)
+	if err != nil {
+		t.Fatal(err)
+	}
+	deleted := false
+	for _, entry := range logs {
+		if entry.Entity == model.ChangeEntityField && entry.EntityID == field.ID &&
+			entry.Action == model.ChangeActionDelete {
+			deleted = true
+			break
+		}
+	}
+	if !deleted {
+		t.Fatalf("delete change log missing for field %s", field.ID)
+	}
+
+	builtIn := builtInField(t, rd, model.FieldEntityContract, model.FieldContractNo)
+	requireFieldError(t, svc.DeleteField(ctx, builtIn.ID), "invalid", "系统字段")
+	requireFieldError(t, svc.DeleteField(ctx, "fld_missing"), "not_found", "字段不存在")
 }

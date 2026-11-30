@@ -40,7 +40,7 @@ func openService(t *testing.T) (*service.Service, *store.Reader, *store.Store) {
 func mustParty(t *testing.T, svc *service.Service, name string) model.Party {
 	t.Helper()
 	party, _, err := svc.SaveParty(context.Background(), service.PartyInput{
-		Kind: model.PartyPerson, Name: name, Phone: "13800000000",
+		Kind: model.PartyPerson, Name: name, Data: map[string]any{"phone": "13800000000"},
 	})
 	if err != nil {
 		t.Fatalf("save party: %v", err)

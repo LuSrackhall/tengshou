@@ -31,7 +31,7 @@ const sourceClosed = computed(() => props.sourceMissing && !props.source);
 
   <div v-if="renewal" class="renewal-banner">
     续签自 <strong>{{ renewal.source.contract_no }}「{{ renewal.source.title }}」</strong>：
-    已带出 {{ reusedCount }} 项信息，均可修改。合同编号自动分配，签订 / 生效 / 到期日期与状态已重置；
+    已带出 {{ reusedCount }} 项信息，均可修改。合同编号自动分配，签订日期与状态已重置；
     签名与公章不会沿用，生成 PDF 前需按新内容重新采集。
   </div>
   <div v-else-if="partyB" class="renewal-banner">

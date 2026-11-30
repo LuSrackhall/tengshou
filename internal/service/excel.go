@@ -264,18 +264,12 @@ func excelValue(field model.FieldDefinition, contract *model.Contract, partyName
 		return contract.Year
 	case model.FieldTitle:
 		return contract.Title
-	case model.FieldType:
-		return contract.Type
 	case model.FieldPartyB:
 		return partyName
 	case model.FieldAmount:
 		return contract.Amount
 	case model.FieldSignedOn:
 		return contract.SignedOn
-	case model.FieldValidFrom:
-		return contract.ValidFrom
-	case model.FieldValidTo:
-		return contract.ValidTo
 	case model.FieldLeaseStart:
 		return contract.LeaseStart
 	case model.FieldLeaseEnd:
@@ -1028,9 +1022,6 @@ func applyRawField(in *ContractInput, field model.FieldDefinition, raw, existing
 	case model.FieldTitle:
 		in.Title = raw
 		return nil
-	case model.FieldType:
-		in.Type = raw
-		return nil
 	case model.FieldPartyB:
 		in.PartyB = raw
 		if existingName == "" || raw != existingName {
@@ -1049,12 +1040,6 @@ func applyRawField(in *ContractInput, field model.FieldDefinition, raw, existing
 		return nil
 	case model.FieldSignedOn:
 		in.SignedOn = raw
-		return nil
-	case model.FieldValidFrom:
-		in.ValidFrom = raw
-		return nil
-	case model.FieldValidTo:
-		in.ValidTo = raw
 		return nil
 	case model.FieldLeaseStart:
 		in.LeaseStart = raw
@@ -1079,15 +1064,12 @@ func contractInputFromExisting(c *model.Contract, partyName string) ContractInpu
 		ContractNo: c.ContractNo,
 		Year:       c.Year,
 		Title:      c.Title,
-		Type:       c.Type,
 		PartyAID:   c.PartyAID,
 		PartyBID:   c.PartyBID,
 		PartyB:     partyName,
 		AssetID:    c.AssetID,
 		Status:     StatusLabel(c.Status),
 		SignedOn:   c.SignedOn,
-		ValidFrom:  c.ValidFrom,
-		ValidTo:    c.ValidTo,
 		LeaseStart: c.LeaseStart,
 		LeaseEnd:   c.LeaseEnd,
 		Amount:     c.Amount,

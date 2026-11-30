@@ -247,6 +247,7 @@ func (s *Server) routes() {
 	m.HandleFunc("GET /app/api/v1/fields", s.handleAppListFields)
 	m.HandleFunc("POST /app/api/v1/fields", s.handleAppCreateField)
 	m.HandleFunc("PUT /app/api/v1/fields/{id}", s.handleAppUpdateField)
+	m.HandleFunc("DELETE /app/api/v1/fields/{id}", s.handleAppDeleteField)
 	m.HandleFunc("POST /app/api/v1/fields/{id}/archive", s.handleAppArchiveField)
 	m.HandleFunc("GET /app/api/v1/parties", s.handleAppListParties)
 	m.HandleFunc("POST /app/api/v1/parties", s.handleAppSaveParty)

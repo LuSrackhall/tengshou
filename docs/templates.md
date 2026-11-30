@@ -66,13 +66,14 @@
 | `{{.Contract.ContractNo}}` | 合同编号（稳定唯一） |
 | `{{.Contract.Year}}` | 年度 |
 | `{{.Contract.Title}}` | 合同名称 |
-| `{{.Contract.Type}}` | 合同类型 |
 | `{{.Contract.Amount}}` | 金额 |
-| `{{.Contract.SignedOn}}` / `.ValidFrom` / `.ValidTo` | 日期 |
+| `{{.Contract.SignedOn}}` / `.LeaseStart` / `.LeaseEnd` | 日期 |
 | `{{.Contract.Status}}` | 状态（draft/active/terminated/archived） |
 
-档案使用 `.PartyA` / `.PartyB`（`Name`、`IDNumber`、`Phone`、`Address`、
-`Data.<字段键>`）。用户新增字段后，直接用字段键写入模板，例如：
+合同类型等普通字段不在 `.Contract` 结构体上，统一用 `.Data.<字段键>` 占位
+（例如 `{{.Data.type}}`）。档案使用 `.PartyA` / `.PartyB`（`Name`、`IDNumber`、
+`Data.<字段键>`；电话、地址、备注等普通字段同样在 `Data` 中，例如
+`{{.PartyB.Data.phone}}`）。用户新增字段后，直接用字段键写入模板，例如：
 
 ```html
 <p>建筑面积：{{.Data.area_sqm}} 平方米</p>

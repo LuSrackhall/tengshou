@@ -48,11 +48,10 @@ func TestRenewalDraftPrefillRules(t *testing.T) {
 		t.Fatal(err)
 	}
 	source := mustContract(t, svc, service.ContractInput{
-		Year: 2025, Title: "2025 房屋租赁合同", Type: "租赁",
+		Year: 2025, Title: "2025 房屋租赁合同",
 		PartyAID: partyA.ID, PartyBID: partyB.ID, TemplateID: tpl.ID,
 		Amount: 1200, Status: model.ContractActive, SignedOn: "2025-01-05",
-		ValidFrom: "2025-01-10", ValidTo: "2025-12-31",
-		Data: map[string]any{"area_sqm": "88.5"},
+		Data: map[string]any{"type": "租赁", "area_sqm": "88.5"},
 	})
 
 	draft, err := svc.RenewalDraft(ctx, source.ID)
@@ -73,11 +72,11 @@ func TestRenewalDraftPrefillRules(t *testing.T) {
 	if in.Year != svc.Now().Year() {
 		t.Fatalf("draft year = %d, want current year %d", in.Year, svc.Now().Year())
 	}
-	if in.Title != source.Title || in.Type != source.Type || in.Amount != source.Amount ||
+	if in.Title != source.Title || in.Amount != source.Amount ||
 		in.PartyAID != partyA.ID || in.PartyBID != partyB.ID || in.TemplateID != tpl.ID {
 		t.Fatalf("copied fields = %+v", in)
 	}
-	if in.SignedOn != "" || in.ValidFrom != "" || in.ValidTo != "" {
+	if in.SignedOn != "" {
 		t.Fatalf("draft dates should be cleared: %+v", in)
 	}
 	if in.Status != model.ContractDraft {
@@ -86,7 +85,7 @@ func TestRenewalDraftPrefillRules(t *testing.T) {
 	if in.SourceContractID != source.ID {
 		t.Fatalf("draft source = %q, want %q", in.SourceContractID, source.ID)
 	}
-	if in.Data["area_sqm"] != 88.5 {
+	if in.Data["area_sqm"] != 88.5 || in.Data["type"] != "租赁" {
 		t.Fatalf("draft data = %#v", in.Data)
 	}
 	for _, key := range []string{"title", "type", "party_a_id", "party_b_id", "template_id", "amount", "area_sqm"} {
@@ -197,11 +196,10 @@ func TestRenewalDraftReportsSourceStatus(t *testing.T) {
 func TestRenewalSourceDoesNotAffectContentDigest(t *testing.T) {
 	base := model.Contract{
 		ID: "ctr_base", ContractNo: "HT-2025-0007", Year: 2025,
-		Title: "2025 房屋租赁合同", Type: "租赁",
+		Title:    "2025 房屋租赁合同",
 		PartyAID: "pty_a", PartyBID: "pty_b",
 		Status: model.ContractActive, SignedOn: "2025-01-05",
-		ValidFrom: "2025-01-10", ValidTo: "2025-12-31",
-		Amount: 1200, Data: map[string]any{"area_sqm": 88.5},
+		Amount: 1200, Data: map[string]any{"type": "租赁", "area_sqm": 88.5},
 	}
 
 	withoutSource, err := service.ContentSHA256(base)

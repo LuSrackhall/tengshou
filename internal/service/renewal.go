@@ -40,10 +40,10 @@ type RenewalDraft struct {
 // a new contract draft from a previous one).
 //
 // Prefill rules:
-//   - copied: title, type, party A/B, template, amount, and every dynamic
-//     data value;
-//   - cleared: contract number (auto-allocated on save), signing/validity
-//     dates, and the status (back to draft);
+//   - copied: title, party A/B, template, amount, and every dynamic
+//     data value (including the ordinary contract-type field);
+//   - cleared: contract number (auto-allocated on save), signing date
+//     and lease dates, and the status (back to draft);
 //   - recorded: source_contract_id, so the saved contract keeps provenance.
 //
 // Signatures, seals and output documents are never copied. The third D3 layer
@@ -64,7 +64,6 @@ func (s *Service) RenewalDraft(ctx context.Context, contractID string) (RenewalD
 	input := ContractInput{
 		Year:             s.now().Year(),
 		Title:            source.Title,
-		Type:             source.Type,
 		PartyAID:         source.PartyAID,
 		PartyBID:         source.PartyBID,
 		PartyB:           s.partyName(ctx, source.PartyBID),
@@ -82,7 +81,6 @@ func (s *Service) RenewalDraft(ctx context.Context, contractID string) (RenewalD
 		value string
 	}{
 		{model.FieldTitle, input.Title},
-		{model.FieldType, input.Type},
 		{"party_a_id", input.PartyAID},
 		{"party_b_id", input.PartyBID},
 		{model.FieldAssetID, input.AssetID},

@@ -1,8 +1,11 @@
 <script setup lang="ts">
-// 字段管理（阶段 1 迁移）：实体切换、归档过滤、字段台账表格与归档/恢复。
+// 字段管理（阶段 1 迁移）：实体切换、归档过滤、字段台账表格与归档/恢复/删除。
 // 结构与 app.js renderFields 的输出一致（toolbar / segmented / summary /
 // data-table / actions 类名不变），数据走 frontend/src/api 的 typed 端点；
 // 「键」列默认隐藏，由工具栏「显示字段键」开关即时控制（第 2 列，不持久化）。
+//
+// 删除只移除字段定义：已录入的历史值留在 data 中，之后用同键重建字段会
+// 再次看到旧值（确认文案里写明）。内置（系统）字段不能删除。
 //
 // 跨域联动：字段由本组件自取，合同表单与模板标定等域各自通过 typed 端点
 // 读取当前字段；本域写操作后调用 refreshAfterWrite()，经 bridge/app.ts 派发
@@ -12,6 +15,7 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import {
   archiveField as archiveFieldRequest,
+  deleteField as deleteFieldRequest,
   listFields,
   updateField,
 } from "../../api/endpoints";
@@ -23,7 +27,13 @@ import {
   toast,
 } from "../../bridge/app";
 import FieldFormModal from "./FieldFormModal.vue";
-import { FIELD_TYPE_LABELS, appliesToLabel, entityLabel, isSystemRequired } from "./labels";
+import {
+  FIELD_TYPE_LABELS,
+  appliesToLabel,
+  entityLabel,
+  isArchiveRequired,
+  isSystemRequired,
+} from "./labels";
 import { currentTab } from "../../shell/tabs";
 
 const fieldsByEntity = ref<FieldsByEntityResponse>({ contract: [], party: [], asset: [] });
@@ -154,6 +164,24 @@ async function archive(field: FieldDefinition): Promise<void> {
   }
 }
 
+async function remove(field: FieldDefinition): Promise<void> {
+  if (
+    !window.confirm(
+      `确定删除字段「${field.label}」吗？只删除字段定义，已录入的历史值保留；` +
+        "以后新建同键字段会再次看到旧值。系统字段不能删除。",
+    )
+  ) {
+    return;
+  }
+  try {
+    await deleteFieldRequest(field.id);
+    toast("字段已删除，历史值保留");
+    await refreshAfterWrite();
+  } catch (error) {
+    toast(errorMessage(error), true);
+  }
+}
+
 // 每次进入「字段」页都回到默认隐藏（不做持久化）；页内切换实体不重置。
 watch(currentTab, (tab) => {
   if (tab === "fields") {
@@ -239,7 +267,7 @@ onBeforeUnmount(() => {
           >
             <td>
               {{ field.label }}{{ field.built_in ? " " : ""
-              }}<span v-if="field.built_in" class="badge">内置</span>{{
+              }}<span v-if="field.built_in" class="badge">系统字段·锁定</span>{{
                 field.archived ? " " : ""
               }}<span v-if="field.archived" class="badge archived">已归档</span>
             </td>
@@ -250,7 +278,10 @@ onBeforeUnmount(() => {
               <template v-if="isSystemRequired(field)">
                 是 <span class="badge">系统必填·不可取消</span>
               </template>
-              <template v-else>{{ field.required ? "是" : "否" }}</template>
+              <template v-else>
+                {{ field.required ? "是" : "否" }}
+                <span v-if="isArchiveRequired(field)" class="badge">新建档案必填</span>
+              </template>
             </td>
             <td>{{ field.default_value || "—" }}</td>
             <td v-if="showsLedgerColumns">{{ field.in_ledger ? "是" : "否" }}</td>
@@ -271,6 +302,12 @@ onBeforeUnmount(() => {
                   type="button"
                   @click.stop="restore(field)"
                 >恢复</button>
+                <button
+                  v-if="!field.built_in"
+                  type="button"
+                  class="danger"
+                  @click.stop="remove(field)"
+                >删除</button>
               </div>
             </td>
           </tr>

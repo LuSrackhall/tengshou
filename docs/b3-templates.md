@@ -75,15 +75,16 @@ pdfcpu 使用 `api.PDFMultiWatermarkForReadSeeker` + `api.AddWatermarks`：套�
   左上角，`w,h` 是宽高；页面号从 1 开始。页面尺寸使用「已应用 `/Rotate` 后的
   可视尺寸」，与编辑器和浏览器中看到的页面一致。
 - 字段绑定键：
-  - `contract.<内置键>`：`contract_no`、`year`、`title`、`type`、`party_b`、
-    `amount`、`signed_on`、`valid_from`、`valid_to`、`status`；
+  - `contract.<内核键>`：`contract_no`、`year`、`title`、`party_b`、`amount`、
+    `signed_on`、`lease_start`、`lease_end`、`status`；合同类型等普通字段走
+    `contract.data.<字段键>`（例如 `contract.data.type`）；
   - `contract.amount.words` / `contract.data.<金额字段键>.words`：金额中文大写
     （如「人民币壹仟伍佰元整」）。表单里每个金额字段都可保存一个手填覆盖
     （`contract.data.__amount_words__` / `__words__<金额字段键>`），覆盖优先
     于自动换算；这些保留键不进 Excel 台账，也不新增字段定义；
   - `contract.data.<动态字段键>`：B2 动态字段；
-  - `party_a.<内置键>` / `party_b.<内置键>`：`name`、`kind`、`id_number`、
-    `phone`、`address`、`note`；
+  - `party_a.<内核键>` / `party_b.<内核键>`：`name`、`kind`、`id_number`；
+    电话、地址、备注等普通字段走 `party_a.data.<字段键>` / `party_b.data.<字段键>`；
   - `party_a.data.<动态字段键>` / `party_b.data.<动态字段键>`。
 - 图片类型字段不能作为文字绑定（会提示改用签名/公章位置）。
 - 签名位置绑定 `party_a` / `party_b`，取该方最新的一份签名；没有签名时不跨方

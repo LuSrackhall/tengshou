@@ -96,10 +96,10 @@ async function createPartyAndContract(
       headers: appHeaders,
       data: {
         title: "占位符提示测试合同",
-        type: "测试",
         party_b_id: partyId,
         template_id: templateId,
         status: "草稿",
+        data: { type: "测试" },
       },
     },
   );

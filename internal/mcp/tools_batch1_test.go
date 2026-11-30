@@ -209,14 +209,15 @@ func TestUpdateAndDeletePartyTools(t *testing.T) {
 	})
 
 	callToolJSON(t, srv, toolUpdateParty, map[string]any{
-		"id": env.partyBID, "address": "幸福村 3 组 12 号",
+		"id": env.partyBID, "data": map[string]any{"address": "幸福村 3 组 12 号"},
 	})
 	updated := callToolJSON(t, srv, toolUpdateParty, map[string]any{
-		"id": env.partyBID, "phone": "13911112222",
+		"id": env.partyBID, "data": map[string]any{"phone": "13911112222"},
 	})
 	item := updated["item"].(map[string]any)
-	if item["phone"] != "13911112222" || item["name"] != "张三" ||
-		item["address"] != "幸福村 3 组 12 号" {
+	itemData, _ := item["data"].(map[string]any)
+	if itemData["phone"] != "13911112222" || item["name"] != "张三" ||
+		itemData["address"] != "幸福村 3 组 12 号" {
 		t.Fatalf("partial party update = %v", item)
 	}
 
@@ -241,7 +242,7 @@ func TestUpdateAndDeletePartyTools(t *testing.T) {
 	if !isError || !strings.Contains(text, "字段未定义") {
 		t.Fatalf("undefined data key: isError=%v text=%s", isError, text)
 	}
-	text, isError = callTool(t, srv, toolUpdateParty, map[string]any{"id": "pty_missing", "phone": "x"})
+	text, isError = callTool(t, srv, toolUpdateParty, map[string]any{"id": "pty_missing", "data": map[string]any{"phone": "x"}})
 	if !isError || !strings.Contains(text, "相对方不存在") {
 		t.Fatalf("update missing party: isError=%v text=%s", isError, text)
 	}
@@ -382,7 +383,7 @@ func TestWriteSwitchGatesBatchOneTools(t *testing.T) {
 			"contract_id": env.contractID, "terminated_on": "2026-06-30",
 			"reason": "作废", "confirm": true,
 		}},
-		{toolUpdateParty, map[string]any{"id": env.partyBID, "phone": "x"}},
+		{toolUpdateParty, map[string]any{"id": env.partyBID, "data": map[string]any{"phone": "x"}}},
 		{toolDeleteAsset, map[string]any{"id": "ast_x", "confirm": true}},
 	} {
 		text, isError := callTool(t, srv, call.name, call.args)
@@ -497,5 +498,56 @@ func TestAssetToolsDynamicFields(t *testing.T) {
 	}
 	if orientation == nil || orientation["applies_to"] != "house" {
 		t.Fatalf("orientation field applies_to = %#v, want house", orientation)
+	}
+}
+
+// TestDeleteFieldTool pins the MCP delete-field path: the confirm gate, a real
+// delete of an ordinary field, kernel-field rejection and not-found mapping.
+func TestDeleteFieldTool(t *testing.T) {
+	env := newTestEnv(t, true)
+	srv := serverFor(t, env)
+
+	created := callToolJSON(t, srv, toolCreateField, map[string]any{
+		"entity": "contract", "key": "removable_note", "label": "可删备注", "type": "text",
+	})
+	item, _ := created["item"].(map[string]any)
+	id, _ := item["id"].(string)
+	if id == "" {
+		t.Fatalf("create field item = %v", created)
+	}
+
+	for _, args := range []map[string]any{{"id": id}, {"id": id, "confirm": false}} {
+		text, isError := callTool(t, srv, toolDeleteField, args)
+		if !isError || !strings.Contains(text, "确认") {
+			t.Fatalf("delete field without confirm: isError=%v text=%s", isError, text)
+		}
+	}
+
+	deleted := callToolJSON(t, srv, toolDeleteField, map[string]any{"id": id, "confirm": true})
+	if deleted["deleted"] != true {
+		t.Fatalf("delete field = %v", deleted)
+	}
+
+	// 内核字段（built_in）拒绝删除。
+	fields := callToolJSON(t, srv, toolListFields, map[string]any{"entity": "contract"})
+	var builtInID string
+	for _, raw := range fields["items"].([]any) {
+		field, _ := raw.(map[string]any)
+		if field["key"] == "amount" && field["built_in"] == true {
+			builtInID, _ = field["id"].(string)
+			break
+		}
+	}
+	if builtInID == "" {
+		t.Fatalf("built-in amount field not found: %v", fields)
+	}
+	text, isError := callTool(t, srv, toolDeleteField, map[string]any{"id": builtInID, "confirm": true})
+	if !isError || !strings.Contains(text, "系统字段") {
+		t.Fatalf("delete system field: isError=%v text=%s", isError, text)
+	}
+
+	text, isError = callTool(t, srv, toolDeleteField, map[string]any{"id": "fld_missing", "confirm": true})
+	if !isError || !strings.Contains(text, "字段不存在") {
+		t.Fatalf("delete missing field: isError=%v text=%s", isError, text)
 	}
 }

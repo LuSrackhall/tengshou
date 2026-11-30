@@ -62,16 +62,16 @@ func parseJSONStrings(raw string) []string {
 
 func scanParty(sc scanner) (model.Party, error) {
 	var p model.Party
-	var kind, name, idNumber, phone, address, note, dataJSON, createdAt, updatedAt string
+	var kind, name, idNumber, dataJSON, createdAt, updatedAt string
 	var idFrontPath, idFrontSHA, idBackPath, idBackSHA, signatureID string
 	var sealAssetID, sealSource, signatureSealID, signatureSealSource string
-	if err := sc.Scan(&p.ID, &kind, &name, &idNumber, &phone, &address, &note,
+	if err := sc.Scan(&p.ID, &kind, &name, &idNumber,
 		&dataJSON, &idFrontPath, &idFrontSHA, &idBackPath, &idBackSHA,
 		&signatureID, &sealAssetID, &sealSource, &signatureSealID, &signatureSealSource,
 		&createdAt, &updatedAt); err != nil {
 		return p, err
 	}
-	p.Kind, p.Name, p.IDNumber, p.Phone, p.Address, p.Note = kind, name, idNumber, phone, address, note
+	p.Kind, p.Name, p.IDNumber = kind, name, idNumber
 	p.Data = parseJSONMap(dataJSON)
 	p.IDFrontPath, p.IDFrontSHA256 = idFrontPath, idFrontSHA
 	p.IDBackPath, p.IDBackSHA256 = idBackPath, idBackSHA
@@ -85,19 +85,19 @@ func scanParty(sc scanner) (model.Party, error) {
 func scanContract(sc scanner) (model.Contract, error) {
 	var c model.Contract
 	var templateID, partyAID, partyBID, assetID sql.NullString
-	var contractNo, title, ctype, status, signedOn, validFrom, validTo string
+	var contractNo, title, status, signedOn string
 	var leaseStart, leaseEnd, terminatedOn, terminationReason, terminationNote, dataJSON string
 	var sourceContractID, createdAt, updatedAt string
-	if err := sc.Scan(&c.ID, &contractNo, &c.Year, &title, &ctype, &templateID,
-		&partyAID, &partyBID, &assetID, &status, &signedOn, &validFrom, &validTo,
+	if err := sc.Scan(&c.ID, &contractNo, &c.Year, &title, &templateID,
+		&partyAID, &partyBID, &assetID, &status, &signedOn,
 		&leaseStart, &leaseEnd, &terminatedOn, &terminationReason, &terminationNote,
 		&c.Amount, &dataJSON, &sourceContractID, &createdAt, &updatedAt); err != nil {
 		return c, err
 	}
-	c.ContractNo, c.Title, c.Type, c.Status = contractNo, title, ctype, status
+	c.ContractNo, c.Title, c.Status = contractNo, title, status
 	c.TemplateID, c.PartyAID, c.PartyBID = templateID.String, partyAID.String, partyBID.String
 	c.AssetID = assetID.String
-	c.SignedOn, c.ValidFrom, c.ValidTo = signedOn, validFrom, validTo
+	c.SignedOn = signedOn
 	c.LeaseStart, c.LeaseEnd = leaseStart, leaseEnd
 	c.TerminatedOn, c.TerminationReason, c.TerminationNote = terminatedOn, terminationReason, terminationNote
 	c.ExpiryState = deriveExpiryState(status, leaseEnd, time.Now().UTC())
@@ -107,8 +107,8 @@ func scanContract(sc scanner) (model.Contract, error) {
 	return c, nil
 }
 
-const contractColumns = `id, contract_no, year, title, type, template_id, party_a_id,
-	party_b_id, asset_id, status, signed_on, valid_from, valid_to,
+const contractColumns = `id, contract_no, year, title, template_id, party_a_id,
+	party_b_id, asset_id, status, signed_on,
 	lease_start, lease_end, terminated_on, termination_reason, termination_note,
 	amount, data_json, source_contract_id, created_at, updated_at`
 
@@ -223,9 +223,9 @@ func (r *Reader) ListParties(ctx context.Context, f model.ListFilter) (model.Lis
 	where := []string{"1=1"}
 	args := []any{}
 	if q := strings.TrimSpace(f.Query); q != "" {
-		where = append(where, "(name LIKE ? OR id_number LIKE ? OR phone LIKE ?)")
+		where = append(where, "(name LIKE ? OR id_number LIKE ?)")
 		like := "%" + q + "%"
-		args = append(args, like, like, like)
+		args = append(args, like, like)
 	}
 	clause := strings.Join(where, " AND ")
 	var total int
@@ -249,7 +249,7 @@ func (r *Reader) ListParties(ctx context.Context, f model.ListFilter) (model.Lis
 	return model.List[model.Party]{Items: items, Total: total, Limit: f.Limit, Offset: f.Offset}, rows.Err()
 }
 
-const partyColumns = `id, kind, name, id_number, phone, address, note,
+const partyColumns = `id, kind, name, id_number,
 	data_json, id_front_path, id_front_sha256, id_back_path, id_back_sha256,
 	signature_asset_id, seal_asset_id, seal_source, signature_seal_asset_id,
 	signature_seal_source, created_at, updated_at`

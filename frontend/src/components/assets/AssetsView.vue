@@ -3,11 +3,20 @@
 // 行内停用/启用。在租/空置由后端按「存在生效中且未终止的合同」派生
 // （te-thrth 接入合同引用），本页只读展示。
 //
+// 字段架构（te-1b28c）：表单按资产字段定义（entity=asset）动态渲染，自定义
+// 字段存 data；台账仍只展示内置列，搜索/筛选与派生状态零回归。
+//
 // 实时刷新：shell/realtime.ts 收到变更后派发 tengshou:data-changed，本组件
-// 据此重取，外部（后续 MCP/agent）写入数秒内可见。
+// 据此重取资产与字段定义，外部（后续 MCP/agent）写入数秒内可见。
 import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
-import { listAssets, updateAsset } from "../../api/endpoints";
-import type { Asset, AssetInput, AssetStatusFilter, AssetsQuery } from "../../api/types";
+import { listAssets, listFieldsForEntity, updateAsset } from "../../api/endpoints";
+import type {
+  Asset,
+  AssetInput,
+  AssetStatusFilter,
+  AssetsQuery,
+  FieldDefinition,
+} from "../../api/types";
 import {
   errorMessage,
   refreshAfterWrite,
@@ -25,6 +34,8 @@ import {
 } from "./format";
 
 const assets = ref<Asset[]>([]);
+// 资产字段定义（entity=asset）：表单动态渲染用；列表仍只展示内置列。
+const fields = ref<FieldDefinition[]>([]);
 const total = ref(0);
 const activeQuery = ref("");
 const search = ref("");
@@ -69,12 +80,16 @@ async function fetchData(): Promise<void> {
     query.status = status.value;
   }
   try {
-    const data = await listAssets(query);
+    const [data, fieldData] = await Promise.all([
+      listAssets(query),
+      listFieldsForEntity("asset"),
+    ]);
     if (seq !== loadSeq) {
       return;
     }
     assets.value = data.items ?? [];
     total.value = data.total ?? assets.value.length;
+    fields.value = fieldData.items ?? [];
     activeQuery.value = keyword;
     loaded.value = true;
   } catch (error) {
@@ -135,7 +150,11 @@ onMounted(() => {
   void fetchData();
   unsubscribe = subscribeDataChanged((detail) => {
     const entities = detail.entities;
-    if (entities.length === 0 || entities.includes("asset")) {
+    if (
+      entities.length === 0 ||
+      entities.includes("asset") ||
+      entities.includes("field")
+    ) {
       scheduleFetch(150);
     }
   });
@@ -218,5 +237,10 @@ onBeforeUnmount(() => {
       </template>
     </table>
   </div>
-  <AssetFormModal v-if="formOpen" :asset="editingAsset" @close="closeForm" />
+  <AssetFormModal
+    v-if="formOpen"
+    :asset="editingAsset"
+    :fields="fields"
+    @close="closeForm"
+  />
 </template>

@@ -171,3 +171,157 @@ func TestAssetValidation(t *testing.T) {
 		t.Fatalf("update missing err = %v, want not_found", err)
 	}
 }
+
+// TestAssetDynamicFields covers the asset field architecture: built-in fields
+// keep their columns while user-defined fields live in Data; applicability,
+// required enforcement (locked name + user-configurable built-ins), unknown
+// keys and clearing behave like party fields.
+func TestAssetDynamicFields(t *testing.T) {
+	svc, rd, _ := openService(t)
+	ctx := context.Background()
+
+	badScope := "parking"
+	_, err := svc.CreateField(ctx, service.FieldInput{
+		Entity: model.FieldEntityAsset, Key: "bad_scope", Label: "坏范围",
+		Type: model.FieldTypeText, AppliesTo: &badScope,
+	})
+	requireFieldError(t, err, "invalid", "适用资产类型只能是")
+
+	required := true
+	orientation, err := svc.CreateField(ctx, service.FieldInput{
+		Entity: model.FieldEntityAsset, Key: "orientation", Label: "朝向",
+		Type: model.FieldTypeText, Required: &required,
+	})
+	if err != nil {
+		t.Fatalf("create orientation field: %v", err)
+	}
+	if orientation.AppliesTo != "" {
+		t.Fatalf("default scope = %q, want empty (all types)", orientation.AppliesTo)
+	}
+	houseScope := model.AssetTypeHouse
+	decor, err := svc.CreateField(ctx, service.FieldInput{
+		Entity: model.FieldEntityAsset, Key: "decor", Label: "装修",
+		Type: model.FieldTypeSelect, Options: []string{"精装", "简装"}, AppliesTo: &houseScope,
+	})
+	if err != nil {
+		t.Fatalf("create decor field: %v", err)
+	}
+	if decor.AppliesTo != model.AssetTypeHouse {
+		t.Fatalf("decor scope = %q, want house", decor.AppliesTo)
+	}
+	// 适用类型可改回全部类型；非法值仍被拒绝。
+	allTypes := ""
+	if _, err := svc.UpdateField(ctx, decor.ID, service.FieldInput{AppliesTo: &allTypes}); err != nil {
+		t.Fatalf("clear asset scope: %v", err)
+	}
+	reloaded, err := rd.GetFieldDefinition(ctx, decor.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if reloaded.AppliesTo != "" {
+		t.Fatalf("cleared scope = %q, want empty", reloaded.AppliesTo)
+	}
+	if _, err := svc.UpdateField(ctx, decor.ID, service.FieldInput{AppliesTo: &badScope}); err == nil ||
+		!strings.Contains(err.Error(), "适用资产类型只能是") {
+		t.Fatalf("invalid scope update err = %v", err)
+	}
+	defaultFacing := "南"
+	if _, err := svc.CreateField(ctx, service.FieldInput{
+		Entity: model.FieldEntityAsset, Key: "facing_default", Label: "默认朝向",
+		Type: model.FieldTypeText, DefaultValue: &defaultFacing,
+	}); err != nil {
+		t.Fatalf("create default field: %v", err)
+	}
+
+	// 未知键与内置键都不允许出现在 data 中。
+	for _, data := range []map[string]any{
+		{"unknown": "x"},
+		{model.FieldAssetName: "名称"},
+	} {
+		_, _, err := svc.SaveAsset(ctx, service.AssetInput{Name: "字段校验房产", Data: data})
+		if err == nil || !strings.Contains(err.Error(), "字段未定义") {
+			t.Fatalf("data %v should be rejected, got %v", data, err)
+		}
+	}
+	// 必填的自定义字段在创建时拦截。
+	_, _, err = svc.SaveAsset(ctx, service.AssetInput{Name: "缺朝向房产"})
+	if err == nil || !strings.Contains(err.Error(), "朝向：必填") {
+		t.Fatalf("required custom field err = %v", err)
+	}
+
+	asset, _, err := svc.SaveAsset(ctx, service.AssetInput{
+		Name: "幸福里 1-101", Address: "幸福路 1 号",
+		Data: map[string]any{"orientation": "朝南", "decor": "精装"},
+	})
+	if err != nil {
+		t.Fatalf("save asset with data: %v", err)
+	}
+	if asset.Data["orientation"] != "朝南" || asset.Data["decor"] != "精装" {
+		t.Fatalf("asset data = %#v", asset.Data)
+	}
+	if asset.Data["facing_default"] != "南" {
+		t.Fatalf("default value not applied: %#v", asset.Data)
+	}
+	stored, err := rd.GetAsset(ctx, asset.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if stored.Data["orientation"] != "朝南" {
+		t.Fatalf("stored data = %#v", stored.Data)
+	}
+
+	// 省略 data 的更新保留自定义值；显式空值清除该键。
+	updated, _, err := svc.SaveAsset(ctx, service.AssetInput{
+		ID: asset.ID, Name: asset.Name, Address: "幸福路 1 号（北门）",
+	})
+	if err != nil {
+		t.Fatalf("update without data: %v", err)
+	}
+	if updated.Data["orientation"] != "朝南" || updated.Data["decor"] != "精装" {
+		t.Fatalf("data lost by partial update: %#v", updated.Data)
+	}
+	updated, _, err = svc.SaveAsset(ctx, service.AssetInput{
+		ID: asset.ID, Name: asset.Name, Address: "幸福路 1 号（北门）",
+		Data: map[string]any{"decor": ""},
+	})
+	if err != nil {
+		t.Fatalf("clear decor: %v", err)
+	}
+	if _, ok := updated.Data["decor"]; ok {
+		t.Fatalf("decor should be cleared: %#v", updated.Data)
+	}
+	if updated.Data["orientation"] != "朝南" {
+		t.Fatalf("orientation lost while clearing decor: %#v", updated.Data)
+	}
+
+	// 内置字段的必填由用户配置：地址设为必填后缺省被拦截。
+	addressField := builtInField(t, rd, model.FieldEntityAsset, model.FieldAssetAddress)
+	if _, err := svc.UpdateField(ctx, addressField.ID, service.FieldInput{Required: &required}); err != nil {
+		t.Fatalf("require built-in address: %v", err)
+	}
+	_, _, err = svc.SaveAsset(ctx, service.AssetInput{ID: asset.ID, Name: asset.Name})
+	var validation *service.ValidationErrors
+	if !errors.As(err, &validation) || len(validation.Items) != 1 ||
+		validation.Items[0].Field != model.FieldAssetAddress {
+		t.Fatalf("required built-in address err = %v", err)
+	}
+
+	// 名称是系统必填，不可取消。
+	nameField := builtInField(t, rd, model.FieldEntityAsset, model.FieldAssetName)
+	_, err = svc.UpdateField(ctx, nameField.ID, service.FieldInput{Required: boolPtr(false)})
+	requireFieldError(t, err, "invalid", "内置字段「名称」必须保持必填")
+
+	// 归档必填的自定义字段后不再拦截，已录数据保留。
+	if _, err := svc.ArchiveField(ctx, orientation.ID); err != nil {
+		t.Fatalf("archive orientation: %v", err)
+	}
+	archived, _, err := svc.SaveAsset(ctx, service.AssetInput{
+		ID: asset.ID, Name: asset.Name, Address: "幸福路 1 号（北门）",
+	})
+	if err != nil {
+		t.Fatalf("save after archiving required field: %v", err)
+	}
+	if archived.Data["orientation"] != "朝南" {
+		t.Fatalf("archived field value lost: %#v", archived.Data)
+	}
+}

@@ -166,9 +166,15 @@ func (s *Server) handleAppListFields(w http.ResponseWriter, r *http.Request) {
 		s.writeServiceError(w, "list party fields", err)
 		return
 	}
+	assetFields, err := svc.ListFields(r.Context(), model.FieldEntityAsset, includeArchived)
+	if err != nil {
+		s.writeServiceError(w, "list asset fields", err)
+		return
+	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"contract": contractFields,
 		"party":    partyFields,
+		"asset":    assetFields,
 	})
 }
 

@@ -14,7 +14,7 @@ import { errorMessage, refreshAfterWrite, toast } from "../../bridge/app";
 import FormErrors from "../../ui/FormErrors.vue";
 import { CONTRACT_GROUP_PRESETS } from "../contracts/fieldGroups";
 import { FIELD_KEY_PATTERN, generateFieldKey } from "./fieldKey";
-import { FIELD_TYPE_LABELS, USER_FIELD_TYPES } from "./labels";
+import { FIELD_TYPE_LABELS, USER_FIELD_TYPES, isSystemRequired } from "./labels";
 
 const props = defineProps<{
   /** 编辑目标；null 表示新建。 */
@@ -38,6 +38,21 @@ const showGroup = computed(
   () => (props.field?.entity ?? props.entity) === "contract",
 );
 const group = ref((props.field?.group ?? "").trim());
+
+// 适用资产类型只用于资产字段；空串 = 全部类型。资产没有台账列与模板
+// 占位，这两个开关不展示。
+const showAppliesTo = computed(
+  () => (props.field?.entity ?? props.entity) === "asset",
+);
+const appliesTo = ref((props.field?.applies_to ?? "").trim());
+const showLedgerOptions = computed(
+  () => (props.field?.entity ?? props.entity) !== "asset",
+);
+// 系统必填的内置字段（合同编号/年度/合同名称/相对方、档案与资产名称）
+// 不可取消，复选框禁用并显式标注。
+const systemRequired = computed(() =>
+  props.field ? isSystemRequired(props.field) : false,
+);
 
 const label = ref(props.field?.label ?? "");
 const type = ref<FieldType>(props.field?.type ?? "text");
@@ -155,6 +170,9 @@ function buildInput(): FieldInput {
   if (showGroup.value && !isBuiltIn) {
     input.group = group.value.trim();
   }
+  if (showAppliesTo.value) {
+    input.applies_to = appliesTo.value;
+  }
   return input;
 }
 
@@ -236,6 +254,14 @@ onBeforeUnmount(() => {
                 </option>
               </select>
             </div>
+            <div v-if="showAppliesTo" class="field">
+              <label for="fieldAppliesTo">适用资产类型</label>
+              <select id="fieldAppliesTo" v-model="appliesTo">
+                <option value="">全部类型</option>
+                <option value="house">房产</option>
+              </select>
+              <span class="help">留空表示所有资产类型；房产专属字段只在房产表单出现。</span>
+            </div>
             <div class="field">
               <label for="fieldSort">排序</label>
               <input id="fieldSort" v-model="sort" type="number" placeholder="留空自动排到最后">
@@ -273,12 +299,18 @@ onBeforeUnmount(() => {
             </div>
             <div class="field full">
               <div class="check-row">
-                <input id="fieldRequired" v-model="required" type="checkbox"> 必填
+                <input
+                  id="fieldRequired"
+                  v-model="required"
+                  type="checkbox"
+                  :disabled="systemRequired"
+                > 必填
+                <span v-if="systemRequired" class="help">系统必填·不可取消</span>
               </div>
-              <div class="check-row">
+              <div v-if="showLedgerOptions" class="check-row">
                 <input id="fieldLedger" v-model="inLedger" type="checkbox"> 出现在应用内台账表格
               </div>
-              <div class="check-row">
+              <div v-if="showLedgerOptions" class="check-row">
                 <input id="fieldTemplate" v-model="inTemplate" type="checkbox"> 用于模板占位符
               </div>
             </div>

@@ -14,23 +14,25 @@ import (
 // releases an asset (te-l0hh0 D4); only an explicit termination/archival of the
 // contract does, which is why status is checked rather than the dates.
 const assetColumns = `id, asset_type, name, address, room_no, area_sqm, note,
-	enabled, created_at, updated_at,
+	data_json, enabled, created_at, updated_at,
 	(SELECT COUNT(*) FROM contracts c WHERE c.asset_id = assets.id AND c.status = 'active')`
 
 func scanAsset(sc scanner) (model.Asset, error) {
 	var a model.Asset
 	var area sql.NullFloat64
+	var dataJSON string
 	var enabled int
 	var activeContracts int
 	var created, updated string
 	if err := sc.Scan(&a.ID, &a.AssetType, &a.Name, &a.Address, &a.RoomNo, &area,
-		&a.Note, &enabled, &created, &updated, &activeContracts); err != nil {
+		&a.Note, &dataJSON, &enabled, &created, &updated, &activeContracts); err != nil {
 		return a, err
 	}
 	if area.Valid {
 		value := area.Float64
 		a.AreaSqm = &value
 	}
+	a.Data = parseJSONMap(dataJSON)
 	a.Enabled = enabled != 0
 	a.LeaseStatus = model.LeaseStatusVacant
 	if activeContracts > 0 {

@@ -23,10 +23,10 @@ import {
   toast,
 } from "../../bridge/app";
 import FieldFormModal from "./FieldFormModal.vue";
-import { FIELD_TYPE_LABELS, entityLabel } from "./labels";
+import { FIELD_TYPE_LABELS, appliesToLabel, entityLabel, isSystemRequired } from "./labels";
 import { currentTab } from "../../shell/tabs";
 
-const fieldsByEntity = ref<FieldsByEntityResponse>({ contract: [], party: [] });
+const fieldsByEntity = ref<FieldsByEntityResponse>({ contract: [], party: [], asset: [] });
 const entity = ref<FieldEntity>("contract");
 const showArchived = ref(false);
 // 「键」列默认隐藏：字段键是给模板/agent 用的机器标识，普通用户不需要看。
@@ -51,6 +51,24 @@ const existingKeys = computed(() =>
   fieldsByEntity.value[entity.value].map((field) => field.key),
 );
 
+// 资产字段没有台账列与模板占位，资产实体不展示这两列；多一列「适用类型」
+// 说明字段适用于哪些资产类型。
+const showsLedgerColumns = computed(() => entity.value !== "asset");
+const showsAppliesTo = computed(() => entity.value === "asset");
+const columnCount = computed(() => {
+  let count = 9; // 名称 类型 必填 默认值 台账 模板 排序 说明 操作
+  if (showKeys.value) {
+    count += 1;
+  }
+  if (!showsLedgerColumns.value) {
+    count -= 2;
+  }
+  if (showsAppliesTo.value) {
+    count += 1;
+  }
+  return count;
+});
+
 // 与 app.js renderFields 的 fieldSummary 文案一致（已归档计数只按过滤后的
 // 列表统计：未勾选「显示已归档」时不追加已归档后缀）。
 const summary = computed(() => {
@@ -73,6 +91,7 @@ async function fetchData(): Promise<void> {
     fieldsByEntity.value = {
       contract: data.contract ?? [],
       party: data.party ?? [],
+      asset: data.asset ?? [],
     };
     loaded.value = true;
   } catch (error) {
@@ -175,6 +194,11 @@ onBeforeUnmount(() => {
         :class="{ active: entity === 'party' }"
         @click="entity = 'party'"
       >相对方字段</button>
+      <button
+        type="button"
+        :class="{ active: entity === 'asset' }"
+        @click="entity = 'asset'"
+      >资产字段</button>
     </div>
     <label class="inline">
       <input v-model="showArchived" type="checkbox"> 显示已归档
@@ -195,10 +219,11 @@ onBeforeUnmount(() => {
             <th>名称</th>
             <th v-if="showKeys">键</th>
             <th>类型</th>
+            <th v-if="showsAppliesTo">适用类型</th>
             <th>必填</th>
             <th>默认值</th>
-            <th>台账</th>
-            <th>模板</th>
+            <th v-if="showsLedgerColumns">台账</th>
+            <th v-if="showsLedgerColumns">模板</th>
             <th>排序</th>
             <th>说明</th>
             <th>操作</th>
@@ -220,10 +245,16 @@ onBeforeUnmount(() => {
             </td>
             <td v-if="showKeys" class="mono">{{ field.key }}</td>
             <td>{{ FIELD_TYPE_LABELS[field.type] ?? field.type }}</td>
-            <td>{{ field.required ? "是" : "否" }}</td>
+            <td v-if="showsAppliesTo">{{ appliesToLabel(field.applies_to) }}</td>
+            <td>
+              <template v-if="isSystemRequired(field)">
+                是 <span class="badge">系统必填·不可取消</span>
+              </template>
+              <template v-else>{{ field.required ? "是" : "否" }}</template>
+            </td>
             <td>{{ field.default_value || "—" }}</td>
-            <td>{{ field.in_ledger ? "是" : "否" }}</td>
-            <td>{{ field.in_template ? "是" : "否" }}</td>
+            <td v-if="showsLedgerColumns">{{ field.in_ledger ? "是" : "否" }}</td>
+            <td v-if="showsLedgerColumns">{{ field.in_template ? "是" : "否" }}</td>
             <td class="row-num">{{ field.sort_order }}</td>
             <td class="wrap">{{ field.note || "" }}</td>
             <td>
@@ -244,7 +275,7 @@ onBeforeUnmount(() => {
             </td>
           </tr>
           <tr v-if="!visibleFields.length">
-            <td class="empty" :colspan="showKeys ? 10 : 9">还没有字段。</td>
+            <td class="empty" :colspan="columnCount">还没有字段。</td>
           </tr>
         </tbody>
       </template>

@@ -1,7 +1,7 @@
 // 字段管理域的展示常量：与存量 app.js 的 TYPE_LABELS 逐字一致。
 // 迁移只换渲染框架，不改类型标签、可选类型集合与实体名称。
 
-import type { FieldEntity, FieldType } from "../../api/types";
+import type { FieldDefinition, FieldEntity, FieldType } from "../../api/types";
 
 /** 字段类型的中文标签（app.js TYPE_LABELS）。 */
 export const FIELD_TYPE_LABELS: Record<FieldType, string> = {
@@ -33,5 +33,34 @@ export const USER_FIELD_TYPES: FieldType[] = [
 ];
 
 export function entityLabel(entity: FieldEntity): string {
-  return entity === "contract" ? "合同" : "相对方";
+  switch (entity) {
+    case "contract":
+      return "合同";
+    case "party":
+      return "相对方";
+    case "asset":
+      return "资产";
+  }
+}
+
+/**
+ * 系统强制必填（锁定）的内置字段：字段页显式标注「系统必填·不可取消」，
+ * 与用户可配必填区分显示。与后端 internal/service/fields.go 的
+ * builtInRequired 保持一致。
+ */
+const SYSTEM_REQUIRED: Record<FieldEntity, readonly string[]> = {
+  contract: ["contract_no", "year", "title", "party_b"],
+  party: ["name"],
+  asset: ["name"],
+};
+
+export function isSystemRequired(
+  field: Pick<FieldDefinition, "entity" | "key" | "built_in">,
+): boolean {
+  return field.built_in && SYSTEM_REQUIRED[field.entity].includes(field.key);
+}
+
+/** 资产字段适用类型的中文标签；空串表示全部类型。 */
+export function appliesToLabel(value: string | undefined): string {
+  return value === "house" ? "房产" : "全部类型";
 }

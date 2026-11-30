@@ -65,6 +65,10 @@ const (
 const (
 	FieldEntityContract = "contract"
 	FieldEntityParty    = "party"
+	// FieldEntityAsset drives the archive form of every asset type. Built-in
+	// definitions bind to the fixed asset columns; user fields live in
+	// assets.data_json.
+	FieldEntityAsset = "asset"
 )
 
 // Field types. They describe how values are validated, edited and exported.
@@ -110,6 +114,13 @@ const (
 	FieldPartyPhone = "phone"
 	FieldPartyAddr  = "address"
 	FieldPartyNote  = "note"
+	// Built-in asset field keys (entity=asset). They bind to the fixed columns
+	// of the assets table; user-defined asset fields live in data_json.
+	FieldAssetName    = "name"
+	FieldAssetAddress = "address"
+	FieldAssetRoomNo  = "room_no"
+	FieldAssetAreaSqm = "area_sqm"
+	FieldAssetNote    = "note"
 )
 
 // Change-log entities/actions.
@@ -184,12 +195,14 @@ type Party struct {
 	UpdatedAt           time.Time `json:"updated_at"`
 }
 
-// Asset is one rentable property record (v0.2: houses only). The minimal
-// fields follow te-l0hh0 D1: name, address, room number, area and note.
-// Contracts and payments will reference only the asset id and lease period,
-// never house-specific fields. LeaseStatus is derived at read time from the
-// contracts that reference the asset; it is not persisted, so a stopped or
-// expired contract can never leave a stale "rented" flag behind.
+// Asset is one rentable property record (v0.2: houses only). The five
+// built-in fields (name, address, room_no, area_sqm, note) map to first-class
+// columns and are described by built-in field definitions; user-defined asset
+// fields are stored in Data. Contracts and payments only reference the asset
+// id and lease period, never house-specific fields. LeaseStatus is derived at
+// read time from the contracts that reference the asset; it is not persisted,
+// so a stopped or expired contract can never leave a stale "rented" flag
+// behind.
 type Asset struct {
 	ID        string   `json:"id"`
 	AssetType string   `json:"asset_type"`
@@ -198,7 +211,10 @@ type Asset struct {
 	RoomNo    string   `json:"room_no,omitempty"`
 	AreaSqm   *float64 `json:"area_sqm,omitempty"`
 	Note      string   `json:"note,omitempty"`
-	Enabled   bool     `json:"enabled"`
+	// Data holds user-defined asset field values keyed by field_definition.key.
+	// The five built-in asset fields stay bound to the columns above.
+	Data    map[string]any `json:"data"`
+	Enabled bool           `json:"enabled"`
 	// LeaseStatus is rented or vacant. It is derived from contracts; the
 	// contract→asset link lands in a follow-up bead, so until then every asset
 	// is vacant (no contract can reference it yet).
@@ -265,7 +281,10 @@ type FieldDefinition struct {
 	Options      []string `json:"options,omitempty"`
 	// Group 是合同表单的可选分组名（te-bzqhx）；空串表示未分组，按
 	// 「其他约定」渲染。内置字段由界面固定归组，不读取该值。
-	Group      string    `json:"group,omitempty"`
+	Group string `json:"group,omitempty"`
+	// AppliesTo 是资产字段的适用资产类型（entity=asset 专用）；空串表示
+	// 全部资产类型，'house' 表示仅房产表单使用。其他实体恒为空。
+	AppliesTo  string    `json:"applies_to,omitempty"`
 	InLedger   bool      `json:"in_ledger"`
 	InTemplate bool      `json:"in_template"`
 	BuiltIn    bool      `json:"built_in"`

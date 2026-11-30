@@ -256,7 +256,7 @@ destructiveHint=false`。
 | --- | --- | --- |
 | `tengshou_status` | 无 | 服务是否可用、版本 / schema、统计、年度计数、MCP 写开关 |
 | `tengshou_get_data_schema` | 无 | `tengshou.data.v1` 字段说明（机器可读） |
-| `tengshou_list_fields` | `entity`（contract / party） | 动态字段定义：类型、必填、选项、默认值、台账 / 模板开关 |
+| `tengshou_list_fields` | `entity`（contract / party / asset） | 动态字段定义：类型、必填、选项、默认值、台账 / 模板开关、适用资产类型 |
 | `tengshou_list_parties` | `q`、`limit`、`offset` | 搜索档案 |
 | `tengshou_get_party` | `id` | 单个档案（含 `data`） |
 | `tengshou_list_contracts` | `year`、`status`、`q`、`limit`、`offset` | 合同列表；`status` 支持 draft/active/terminated/archived；`year` 省略即跨年查询 |
@@ -266,18 +266,18 @@ destructiveHint=false`。
 | `tengshou_get_template` | `id` | 模板详情（含 kind、变量；HTML 模板含正文，PDF 模板含 pdf_path / page_count / placements） |
 | `tengshou_list_documents` | `contract_id`、`status`、`limit`、`offset` | 已生成 PDF 记录：合同编号、模板名称与版本、生成类型（initial / regenerate）、状态、时间与下载路径 |
 | `tengshou_preflight_generation` | `template_id`、`contract_id` | 生成前只读预检：`ready`、`issues`、`warnings`、`preview_sha256`、`signatures`、`previous_documents` |
-| `tengshou_list_assets` | `q`、`limit`、`offset` | 房产档案列表：名称 / 地址 / 房号搜索，含面积、启用与租赁状态 |
-| `tengshou_get_asset` | `id` | 单个房产档案 |
+| `tengshou_list_assets` | `q`、`limit`、`offset` | 房产档案列表：名称 / 地址 / 房号搜索，含面积、启用、租赁状态与自定义字段 `data` |
+| `tengshou_get_asset` | `id` | 单个房产档案（含 `data`） |
 
 ### 写工具
 
 | 工具 | 主要参数 | 用途 |
 | --- | --- | --- |
-| `tengshou_create_field` | `entity`、`key`、`label`、`type`、`required`、`default_value`、`options`、`group`、`in_ledger`、`in_template`、`note` | 新建动态字段，立即用于表单 / Excel / 模板；`group` 指定合同表单分组（留空归「其他约定」） |
+| `tengshou_create_field` | `entity`、`key`、`label`、`type`、`required`、`default_value`、`options`、`applies_to`、`group`、`in_ledger`、`in_template`、`note` | 新建动态字段，立即用于表单 / Excel / 模板；`group` 指定合同表单分组（留空归「其他约定」）；`applies_to` 限定资产字段的适用类型（空 = 全部类型，house = 房产专属） |
 | `tengshou_create_party` | `name`、`kind`、`id_number`、`phone`、`address`、`note`、`data` | 新建档案 |
 | `tengshou_update_party` | `id` + 可选 `kind`、`name`、`id_number`、`phone`、`address`、`note`、`data` | 修改档案；只覆盖提供的字段，`data` 浅合并、值为 `null` 删除该键 |
 | `tengshou_delete_party`（破坏性） | `id`、`confirm=true` | 删除未被合同引用的档案；被引用返回 `in_use` |
-| `tengshou_update_asset` | `id` + 可选 `asset_type`、`name`、`address`、`room_no`、`area_sqm`、`note`、`enabled` | 修改房产档案；只覆盖提供的字段，`area_sqm=null` 清除面积 |
+| `tengshou_update_asset` | `id` + 可选 `asset_type`、`name`、`address`、`room_no`、`area_sqm`、`note`、`data`、`enabled` | 修改房产档案；只覆盖提供的字段，`area_sqm=null` 清除面积，`data` 浅合并、值为 `null` 删除该键 |
 | `tengshou_delete_asset`（破坏性） | `id`、`confirm=true` | 删除未被合同引用的房产；被引用返回 `in_use` |
 | `tengshou_import_template` | `file_path`（本机绝对路径，.docx / .pdf）、`name` | 导入模板；docx 由服务端转换，文件上限 40MB，同名自动升版本 |
 | `tengshou_create_contract_draft` | `title`、`year`、`type`、`party_b_id` / `party_b`、`amount`、`template_id`、日期、`contract_no`、`data` | 新建合同草稿（状态固定 `draft`） |
@@ -340,7 +340,8 @@ destructiveHint=false`。
 
 1. `tengshou_get_party` / `tengshou_get_asset`：先读取现有值。
 2. `tengshou_update_party` / `tengshou_update_asset`：只传需要修改的字段；
-   未提供的字段保持原值。房产 `area_sqm` 传 `null` 可清除面积。
+   未提供的字段保持原值。房产 `area_sqm` 传 `null` 可清除面积；自定义字段走
+   `data`（键由 `tengshou_list_fields` 的 asset 实体给出，值为 `null` 删除该键）。
 3. `tengshou_delete_party` / `tengshou_delete_asset`：仅在用户明确要求并确认后
    传 `confirm=true`；被合同引用时服务端返回 `in_use`，应改用停用 / 改名。
 

@@ -19,7 +19,7 @@ import { errorMessage } from "../../bridge/app";
 import type { CheckView } from "./types";
 
 export function useEditorData(currentTemplateId: () => string) {
-  const fields = ref<FieldsByEntityResponse>({ contract: [], party: [] });
+  const fields = ref<FieldsByEntityResponse>({ contract: [], party: [], asset: [] });
   const seals = ref<Seal[]>([]);
   const contracts = ref<Contract[]>([]);
   const contractsLoaded = ref(false);
@@ -57,6 +57,7 @@ export function useEditorData(currentTemplateId: () => string) {
       fields.value = {
         contract: fieldData.contract ?? [],
         party: fieldData.party ?? [],
+        asset: fieldData.asset ?? [],
       };
     }
     if (sealData) {

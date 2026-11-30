@@ -57,11 +57,11 @@ func (s *Server) handleSchema(w http.ResponseWriter, r *http.Request) {
 		Resources: []resourceDoc{
 			{
 				Name:        "field_definition",
-				Path:        "/api/v1/fields?entity=contract|party",
-				Description: "可配置字段定义。用户新增字段后，data 中对应键立即可用。",
+				Path:        "/api/v1/fields?entity=contract|party|asset",
+				Description: "可配置字段定义。用户新增字段后，data 中对应键立即可用；内置资产字段绑定固定列。",
 				Fields: []fieldDoc{
 					{"id", "string", "稳定标识"},
-					{"entity", "string", "contract 或 party"},
+					{"entity", "string", "contract、party 或 asset"},
 					{"key", "string", "data 中的键；创建后不可变"},
 					{"label", "string", "显示名称"},
 					{"type", "string", "text/longtext/number/money/date/select/bool/image；内置字段另有 party/status"},
@@ -69,6 +69,7 @@ func (s *Server) handleSchema(w http.ResponseWriter, r *http.Request) {
 					{"default_value", "string", "默认值"},
 					{"options", "array", "单选字段的选项"},
 					{"group", "string", "合同表单分组（如 租期 / 租金与押金）；空表示未分组，按「其他约定」展示；内置字段分组固定"},
+					{"applies_to", "string", "资产字段的适用类型（entity=asset）：空表示全部类型，house 表示房产专属"},
 					{"in_ledger", "boolean", "是否出现在应用内台账表格（Excel 列始终由当前字段定义生成）"},
 					{"in_template", "boolean", "是否用于模板占位符"},
 					{"built_in", "boolean", "是否内置字段"},

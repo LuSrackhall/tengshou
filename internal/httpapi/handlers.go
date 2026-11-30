@@ -118,9 +118,15 @@ func (s *Server) handleListFields(w http.ResponseWriter, r *http.Request) {
 		s.internalError(w, "list party fields", err)
 		return
 	}
+	assetFields, err := s.opts.Reader.ListFieldDefinitions(r.Context(), model.FieldEntityAsset, false)
+	if err != nil {
+		s.internalError(w, "list asset fields", err)
+		return
+	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"contract": contractFields,
 		"party":    partyFields,
+		"asset":    assetFields,
 	})
 }
 

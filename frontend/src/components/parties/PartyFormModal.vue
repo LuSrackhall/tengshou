@@ -15,7 +15,7 @@ import {
 } from "../../bridge/app";
 import PartyAuditHistory from "./PartyAuditHistory.vue";
 import PartyAssetsPanel from "./PartyAssetsPanel.vue";
-import PartyFieldControl from "./PartyFieldControl.vue";
+import DynamicFieldControl from "../../ui/DynamicFieldControl.vue";
 import PartyHistoryList from "./PartyHistoryList.vue";
 import { isAgentActor } from "../../ui/format";
 import { collectPartyInput, syncControlValues } from "./form";
@@ -177,10 +177,11 @@ onBeforeUnmount(() => {
             <div v-else-if="errorText" class="form-errors">{{ errorText }}</div>
           </div>
           <div class="form-grid">
-            <PartyFieldControl
+            <DynamicFieldControl
               v-for="field in displayFields"
               :key="field.key"
               :field="field"
+              id-prefix="party"
               :model-value="values[field.key] ?? ''"
               @update:model-value="setValue(field.key, $event)"
             />

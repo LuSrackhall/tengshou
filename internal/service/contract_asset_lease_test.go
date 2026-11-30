@@ -16,7 +16,7 @@ import (
 func mustAsset(t *testing.T, svc *service.Service, name string) model.Asset {
 	t.Helper()
 	asset, _, err := svc.SaveAsset(context.Background(), service.AssetInput{
-		Name: name, Address: "幸福路 1 号", RoomNo: "501",
+		Name: name, Data: map[string]any{"address": "幸福路 1 号", "room_no": "501"},
 	})
 	if err != nil {
 		t.Fatalf("save asset: %v", err)

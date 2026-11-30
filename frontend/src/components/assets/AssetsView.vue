@@ -3,8 +3,9 @@
 // 行内停用/启用。在租/空置由后端按「存在生效中且未终止的合同」派生
 // （te-thrth 接入合同引用），本页只读展示。
 //
-// 字段架构（te-1b28c）：表单按资产字段定义（entity=asset）动态渲染，自定义
-// 字段存 data；台账仍只展示内置列，搜索/筛选与派生状态零回归。
+// 字段架构（te-pqv67）：只有名称是内核列；表单与台账都按资产字段定义
+// （entity=asset）渲染，地址、房号、面积、备注与自定义字段一样读 data。
+// 台账列由字段页的「出现在台账」开关决定，派生状态列固定追加在末尾。
 //
 // 实时刷新：shell/realtime.ts 收到变更后派发 tengshou:data-changed，本组件
 // 据此重取资产与字段定义，外部（后续 MCP/agent）写入数秒内可见。
@@ -26,15 +27,14 @@ import {
 import AssetFormModal from "./AssetFormModal.vue";
 import { toggleAssetInput } from "./form";
 import {
-  areaLabel,
+  assetFieldValue,
   enabledLabel,
   hasActiveFilter,
   leaseStatusLabel,
-  optionalText,
 } from "./format";
 
 const assets = ref<Asset[]>([]);
-// 资产字段定义（entity=asset）：表单动态渲染用；列表仍只展示内置列。
+// 资产字段定义（entity=asset）：表单与台账列都由它驱动。
 const fields = ref<FieldDefinition[]>([]);
 const total = ref(0);
 const activeQuery = ref("");
@@ -47,6 +47,8 @@ const editingAsset = ref<Asset | null>(null);
 let loadSeq = 0;
 let reloadTimer: ReturnType<typeof setTimeout> | undefined;
 let unsubscribe: (() => void) | null = null;
+
+const tableFields = computed(() => fields.value.filter((field) => field.in_ledger));
 
 const summary = computed(() => {
   const rented = assets.value.filter((asset) => asset.lease_status === "rented").length;
@@ -192,48 +194,53 @@ onBeforeUnmount(() => {
   <div class="table-wrap">
     <table id="assetTable" class="data-table">
       <template v-if="loaded">
-        <thead>
-          <tr>
-            <th>名称</th>
-            <th>地址</th>
-            <th>房号</th>
-            <th>面积</th>
-            <th>租赁状态</th>
-            <th>状态</th>
-            <th>操作</th>
-          </tr>
-        </thead>
-        <tbody>
-          <tr v-for="asset in assets" :key="asset.id" :data-id="asset.id" @click="openEdit(asset)">
-            <td>{{ asset.name }}</td>
-            <td class="wrap">{{ optionalText(asset.address) }}</td>
-            <td>{{ optionalText(asset.room_no) }}</td>
-            <td>{{ areaLabel(asset.area_sqm) }}</td>
-            <td>
-              <span class="badge" :class="asset.lease_status === 'rented' ? 'active' : 'archived'">
-                {{ leaseStatusLabel(asset.lease_status) }}
-              </span>
-            </td>
-            <td>
-              <span class="badge" :class="asset.enabled ? 'active' : 'draft'">
-                {{ enabledLabel(asset.enabled) }}
-              </span>
-            </td>
-            <td>
-              <div class="actions">
-                <button type="button" @click.stop="openEdit(asset)">编辑</button>
-                <button
-                  type="button"
-                  :class="asset.enabled ? 'danger' : ''"
-                  @click.stop="toggleEnabled(asset)"
-                >{{ asset.enabled ? "停用" : "启用" }}</button>
-              </div>
-            </td>
-          </tr>
-          <tr v-if="!assets.length">
-            <td class="empty" colspan="7">{{ emptyText }}</td>
-          </tr>
-        </tbody>
+        <template v-if="!tableFields.length">
+          <tbody>
+            <tr><td class="empty">没有可显示的档案字段，请先在「字段」页新增。</td></tr>
+          </tbody>
+        </template>
+        <template v-else>
+          <thead>
+            <tr>
+              <th v-for="field in tableFields" :key="field.key">{{ field.label }}</th>
+              <th>租赁状态</th>
+              <th>状态</th>
+              <th>操作</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr v-for="asset in assets" :key="asset.id" :data-id="asset.id" @click="openEdit(asset)">
+              <td
+                v-for="field in tableFields"
+                :key="field.key"
+                :class="{ wrap: field.type === 'longtext' || field.key === 'address' }"
+              >{{ assetFieldValue(asset, field) }}</td>
+              <td>
+                <span class="badge" :class="asset.lease_status === 'rented' ? 'active' : 'archived'">
+                  {{ leaseStatusLabel(asset.lease_status) }}
+                </span>
+              </td>
+              <td>
+                <span class="badge" :class="asset.enabled ? 'active' : 'draft'">
+                  {{ enabledLabel(asset.enabled) }}
+                </span>
+              </td>
+              <td>
+                <div class="actions">
+                  <button type="button" @click.stop="openEdit(asset)">编辑</button>
+                  <button
+                    type="button"
+                    :class="asset.enabled ? 'danger' : ''"
+                    @click.stop="toggleEnabled(asset)"
+                  >{{ asset.enabled ? "停用" : "启用" }}</button>
+                </div>
+              </td>
+            </tr>
+            <tr v-if="!assets.length">
+              <td class="empty" :colspan="tableFields.length + 3">{{ emptyText }}</td>
+            </tr>
+          </tbody>
+        </template>
       </template>
     </table>
   </div>

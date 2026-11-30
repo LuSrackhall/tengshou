@@ -279,7 +279,7 @@ func (s *Service) MigrateAssets(ctx context.Context, dryRun bool) (AssetMigratio
 	// with the same address is planned as a merge, not a second archive.
 	byAddress := map[string]model.Asset{}
 	for _, asset := range assets {
-		key := migrationAddressKey(asset.Address)
+		key := migrationAddressKey(rawString(asset.Data["address"]))
 		if key == "" {
 			continue
 		}
@@ -325,7 +325,7 @@ func (s *Service) MigrateAssets(ctx context.Context, dryRun bool) (AssetMigratio
 		key := migrationAddressKey(candidate.value)
 		asset, found := byAddress[key]
 		if !found {
-			asset = model.Asset{Address: address}
+			asset = model.Asset{Data: map[string]any{"address": address}}
 			byAddress[key] = asset
 			plannedOrder = append(plannedOrder, key)
 			report.CreatedAssets = append(report.CreatedAssets, AssetMigrationAsset{
@@ -366,9 +366,11 @@ func (s *Service) MigrateAssets(ctx context.Context, dryRun bool) (AssetMigratio
 		asset, _, err := s.SaveAsset(ctx, AssetInput{
 			AssetType: model.AssetTypeHouse,
 			Name:      truncateRunes(planned.Address, 120),
-			Address:   planned.Address,
-			Note:      fmt.Sprintf("存量迁移自动创建（来源字段「%s」）", planned.Source),
-			Enabled:   &enabled,
+			Data: map[string]any{
+				"address": planned.Address,
+				"note":    fmt.Sprintf("存量迁移自动创建（来源字段「%s」）", planned.Source),
+			},
+			Enabled: &enabled,
 		})
 		if err != nil {
 			return report, fmt.Errorf("创建资产档案「%s」: %w", planned.Address, err)

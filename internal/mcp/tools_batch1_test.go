@@ -35,8 +35,6 @@ func testTemplatePDF(t *testing.T) []byte {
 	return buf.Bytes()
 }
 
-func float64Ptr(v float64) *float64 { return &v }
-
 func TestImportTemplateTool(t *testing.T) {
 	env := newTestEnv(t, true)
 	srv := serverFor(t, env)
@@ -275,8 +273,12 @@ func TestAssetTools(t *testing.T) {
 	ctx := context.Background()
 
 	asset := &model.Asset{
-		Name: "幸福村 3 组 12 号", Address: "幸福村 3 组", RoomNo: "12",
-		AreaSqm: float64Ptr(88.5), Note: "原备注", Enabled: true,
+		Name: "幸福村 3 组 12 号",
+		Data: map[string]any{
+			"address": "幸福村 3 组", "room_no": "12",
+			"area_sqm": 88.5, "note": "原备注",
+		},
+		Enabled: true,
 	}
 	if err := env.store.PutAsset(ctx, asset); err != nil {
 		t.Fatal(err)
@@ -290,24 +292,28 @@ func TestAssetTools(t *testing.T) {
 		t.Fatalf("asset list item = %v", list["items"])
 	}
 	got := callToolJSON(t, srv, toolGetAsset, map[string]any{"id": asset.ID})
-	if got["name"] != asset.Name || got["area_sqm"] != 88.5 {
+	gotData, _ := got["data"].(map[string]any)
+	if got["name"] != asset.Name || gotData["area_sqm"] != 88.5 {
 		t.Fatalf("get asset = %v", got)
 	}
 
 	updated := callToolJSON(t, srv, toolUpdateAsset, map[string]any{
-		"id": asset.ID, "note": "新备注",
+		"id": asset.ID, "data": map[string]any{"note": "新备注"},
 	})
 	item := updated["item"].(map[string]any)
-	if item["note"] != "新备注" || item["name"] != asset.Name || item["address"] != asset.Address ||
-		item["room_no"] != "12" || item["area_sqm"] != 88.5 || item["enabled"] != true {
+	itemData, _ := item["data"].(map[string]any)
+	if itemData["note"] != "新备注" || item["name"] != asset.Name ||
+		itemData["address"] != "幸福村 3 组" || itemData["room_no"] != "12" ||
+		itemData["area_sqm"] != 88.5 || item["enabled"] != true {
 		t.Fatalf("partial asset update = %v", item)
 	}
 
 	cleared := callToolJSON(t, srv, toolUpdateAsset, map[string]any{
-		"id": asset.ID, "area_sqm": nil,
+		"id": asset.ID, "data": map[string]any{"area_sqm": nil},
 	})
-	if area := cleared["item"].(map[string]any)["area_sqm"]; area != nil {
-		t.Fatalf("area_sqm not cleared: %v", area)
+	clearedData, _ := cleared["item"].(map[string]any)["data"].(map[string]any)
+	if _, ok := clearedData["area_sqm"]; ok {
+		t.Fatalf("area_sqm not cleared: %v", clearedData)
 	}
 
 	disabled := callToolJSON(t, srv, toolUpdateAsset, map[string]any{
@@ -316,15 +322,18 @@ func TestAssetTools(t *testing.T) {
 	if disabled["item"].(map[string]any)["enabled"] != false {
 		t.Fatalf("asset enabled = %v", disabled["item"])
 	}
-	if disabled["item"].(map[string]any)["area_sqm"] != nil {
+	disabledData, _ := disabled["item"].(map[string]any)["data"].(map[string]any)
+	if _, ok := disabledData["area_sqm"]; ok {
 		t.Fatalf("cleared area came back: %v", disabled["item"])
 	}
 
-	text, isError := callTool(t, srv, toolUpdateAsset, map[string]any{"id": asset.ID, "area_sqm": -1})
-	if !isError || !strings.Contains(text, "不能为负数") {
-		t.Fatalf("negative area: isError=%v text=%s", isError, text)
+	text, isError := callTool(t, srv, toolUpdateAsset, map[string]any{
+		"id": asset.ID, "data": map[string]any{"nope": "x"},
+	})
+	if !isError || !strings.Contains(text, "字段未定义") {
+		t.Fatalf("unknown asset field: isError=%v text=%s", isError, text)
 	}
-	text, isError = callTool(t, srv, toolUpdateAsset, map[string]any{"id": "ast_missing", "note": "x"})
+	text, isError = callTool(t, srv, toolUpdateAsset, map[string]any{"id": "ast_missing", "name": "x"})
 	if !isError || !strings.Contains(text, "资产档案不存在") {
 		t.Fatalf("update missing asset: isError=%v text=%s", isError, text)
 	}
@@ -447,7 +456,10 @@ func TestAssetToolsDynamicFields(t *testing.T) {
 		"entity": "asset", "key": "decor", "label": "装修", "type": "text",
 	})
 
-	asset := &model.Asset{Name: "幸福村 3 组 12 号", Address: "幸福村 3 组", Enabled: true}
+	asset := &model.Asset{
+		Name: "幸福村 3 组 12 号",
+		Data: map[string]any{"address": "幸福村 3 组"}, Enabled: true,
+	}
 	if err := env.store.PutAsset(ctx, asset); err != nil {
 		t.Fatal(err)
 	}

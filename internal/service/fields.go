@@ -347,8 +347,8 @@ func (s *Service) defaultSortOrder(ctx context.Context, entity string, requested
 // applyDynamicFieldInput validates and merges dynamic field values for one
 // entity: keys that are not user-defined fields (including built-in core
 // keys) are rejected, provided values are coerced by field type, defaults are
-// applied on creation, and required fields are enforced. Contracts and
-// parties share these rules.
+// applied on creation, and required fields are enforced. Contracts, parties
+// and assets share these rules.
 func applyDynamicFieldInput(fields []model.FieldDefinition, data, input map[string]any, isNew bool, v *ValidationErrors) {
 	dynamic := make(map[string]model.FieldDefinition, len(fields))
 	for _, field := range fields {

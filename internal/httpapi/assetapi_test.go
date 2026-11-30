@@ -11,8 +11,11 @@ func TestAppAssetCRUD(t *testing.T) {
 	f := newFixture(t)
 
 	resp, body := f.appRequest(t, http.MethodPost, "/app/api/v1/assets", map[string]any{
-		"name": "幸福里 3 号院 2 单元 501", "address": "幸福路 3 号",
-		"room_no": "2-501", "area_sqm": 89.5, "note": "临近地铁",
+		"name": "幸福里 3 号院 2 单元 501",
+		"data": map[string]any{
+			"address": "幸福路 3 号", "room_no": "2-501",
+			"area_sqm": 89.5, "note": "临近地铁",
+		},
 	}, nil)
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("create status = %d body=%s", resp.StatusCode, body)
@@ -57,17 +60,20 @@ func TestAppAssetCRUD(t *testing.T) {
 	}
 
 	resp, body = f.appRequest(t, http.MethodPut, "/app/api/v1/assets/"+id, map[string]any{
-		"name": "幸福里 3 号院 2 单元 501", "address": "幸福路 3 号（北门）", "enabled": false,
+		"name": "幸福里 3 号院 2 单元 501",
+		"data": map[string]any{"address": "幸福路 3 号（北门）"}, "enabled": false,
 	}, nil)
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("update status = %d body=%s", resp.StatusCode, body)
 	}
 	updated := decodeAppItem(t, body)
-	if updated["enabled"] != false || updated["address"] != "幸福路 3 号（北门）" {
+	updatedData, _ := updated["data"].(map[string]any)
+	if updated["enabled"] != false || updatedData["address"] != "幸福路 3 号（北门）" {
 		t.Fatalf("updated asset = %#v", updated)
 	}
-	if _, ok := updated["area_sqm"]; ok {
-		t.Fatalf("area_sqm should be cleared: %#v", updated)
+	// 未提交的普通字段保持原值。
+	if updatedData["area_sqm"] != 89.5 || updatedData["room_no"] != "2-501" {
+		t.Fatalf("partial update lost fields: %#v", updated)
 	}
 
 	resp, body = f.appRequest(t, http.MethodGet, "/app/api/v1/assets?status=disabled", nil, nil)
@@ -138,7 +144,24 @@ func TestAppAssetDynamicFields(t *testing.T) {
 		t.Fatalf("decode fields: %v body=%s", err, body)
 	}
 	if len(grouped.Asset) != 5 {
-		t.Fatalf("asset built-in fields = %d, want 5", len(grouped.Asset))
+		t.Fatalf("asset default fields = %d, want 5", len(grouped.Asset))
+	}
+	// v0.5 字段内核重划后只有名称是内核字段；地址 / 房号 / 面积 / 备注是
+	// 普通字段（前三者房产专属，备注适用全部类型）。
+	builtIn := []string{}
+	for _, field := range grouped.Asset {
+		if field["built_in"] == true {
+			builtIn = append(builtIn, field["key"].(string))
+		}
+		if field["key"] == "address" && field["applies_to"] != "house" {
+			t.Fatalf("address applies_to = %v, want house", field["applies_to"])
+		}
+		if field["key"] == "note" && field["applies_to"] != nil && field["applies_to"] != "" {
+			t.Fatalf("note applies_to = %v, want all types", field["applies_to"])
+		}
+	}
+	if len(builtIn) != 1 || builtIn[0] != "name" {
+		t.Fatalf("built-in asset fields = %v, want only name", builtIn)
 	}
 
 	resp, body = f.appRequest(t, http.MethodPost, "/app/api/v1/fields", map[string]any{

@@ -663,9 +663,11 @@ func TestLatestSuccessfulDocumentUsesInsertionOrder(t *testing.T) {
 
 // TestMigrationAddsAssetFields simulates a database created before the asset
 // dynamic-field migration (schema version 15): field_definitions still has the
-// old entity CHECK and no applies_to column, assets has no data_json. The
-// upgrade must rebuild the field table without losing rows, add the column,
-// seed the five built-in asset definitions and leave legacy asset data intact.
+// old entity CHECK and no applies_to column, assets still has the fixed
+// address / room_no / area_sqm / note columns and no data_json. The upgrade
+// must rebuild the field table without losing rows, seed the five default asset
+// definitions, rebuild assets without the four columns and downshift those
+// fields to ordinary ones (v18).
 func TestMigrationAddsAssetFields(t *testing.T) {
 	st, path := openStore(t)
 	ctx := context.Background()
@@ -675,10 +677,6 @@ func TestMigrationAddsAssetFields(t *testing.T) {
 	if err := st.PutFieldDefinition(ctx, &legacyField); err != nil {
 		t.Fatal(err)
 	}
-	legacyAsset := model.Asset{Name: "旧房产", Address: "旧地址", Enabled: true}
-	if err := st.PutAsset(ctx, &legacyAsset); err != nil {
-		t.Fatal(err)
-	}
 	st.Close()
 
 	db, err := sql.Open("sqlite", "file:"+path)
@@ -686,7 +684,8 @@ func TestMigrationAddsAssetFields(t *testing.T) {
 		t.Fatal(err)
 	}
 	// Rebuild field_definitions into its v15 shape (old entity CHECK, no
-	// applies_to), drop assets.data_json and forget the v16 migration.
+	// applies_to), restore the v15 assets table with one legacy row, rewind
+	// contracts/parties to their pre-v17 shape and forget migrations 16-18.
 	if _, err := db.Exec(`
 		CREATE TABLE field_definitions_v15 (
 			id            TEXT PRIMARY KEY,
@@ -721,8 +720,38 @@ func TestMigrationAddsAssetFields(t *testing.T) {
 		DROP TABLE field_definitions;
 		ALTER TABLE field_definitions_v15 RENAME TO field_definitions;
 		CREATE INDEX IF NOT EXISTS idx_fields_entity ON field_definitions (entity, archived, sort_order);
-		ALTER TABLE assets DROP COLUMN data_json;
-		DELETE FROM schema_migrations WHERE version = 16;
+
+		CREATE TABLE assets_v15 (
+			id          TEXT PRIMARY KEY,
+			asset_type  TEXT NOT NULL DEFAULT 'house' CHECK (asset_type <> ''),
+			name        TEXT NOT NULL,
+			address     TEXT NOT NULL DEFAULT '',
+			room_no     TEXT NOT NULL DEFAULT '',
+			area_sqm    REAL,
+			note        TEXT NOT NULL DEFAULT '',
+			enabled     INTEGER NOT NULL DEFAULT 1,
+			created_at  TEXT NOT NULL,
+			updated_at  TEXT NOT NULL
+		);
+		INSERT INTO assets_v15 (
+			id, asset_type, name, address, room_no, area_sqm, note, enabled,
+			created_at, updated_at
+		) VALUES (
+			'ast_legacy', 'house', '旧房产', '旧地址', '1-101', 66.5, '旧备注', 1,
+			'2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z'
+		);
+		DROP TABLE assets;
+		ALTER TABLE assets_v15 RENAME TO assets;
+		CREATE INDEX IF NOT EXISTS idx_assets_name ON assets (name);
+		CREATE INDEX IF NOT EXISTS idx_assets_type ON assets (asset_type, name);
+
+		ALTER TABLE contracts ADD COLUMN type TEXT NOT NULL DEFAULT '';
+		ALTER TABLE contracts ADD COLUMN valid_from TEXT NOT NULL DEFAULT '';
+		ALTER TABLE contracts ADD COLUMN valid_to TEXT NOT NULL DEFAULT '';
+		ALTER TABLE parties ADD COLUMN phone TEXT NOT NULL DEFAULT '';
+		ALTER TABLE parties ADD COLUMN address TEXT NOT NULL DEFAULT '';
+		ALTER TABLE parties ADD COLUMN note TEXT NOT NULL DEFAULT '';
+		DELETE FROM schema_migrations WHERE version >= 16;
 	`); err != nil {
 		t.Fatalf("simulate v15 database: %v", err)
 	}
@@ -746,25 +775,38 @@ func TestMigrationAddsAssetFields(t *testing.T) {
 		t.Fatalf("legacy field changed: %+v", kept)
 	}
 
-	builtInKeys := []string{
-		model.FieldAssetName, model.FieldAssetAddress, model.FieldAssetRoomNo,
-		model.FieldAssetAreaSqm, model.FieldAssetNote,
+	// v16 seeds the five asset definitions; v18 downshifts everything except
+	// the name. Address / room number / area are house-scoped, note is common.
+	assetFields := []struct {
+		key       string
+		builtIn   bool
+		appliesTo string
+	}{
+		{model.FieldAssetName, true, ""},
+		{"room_no", false, model.AssetTypeHouse},
+		{"address", false, model.AssetTypeHouse},
+		{"area_sqm", false, model.AssetTypeHouse},
+		{"note", false, ""},
 	}
-	for _, key := range builtInKeys {
-		field, err := reader.GetFieldByKey(ctx, model.FieldEntityAsset, key)
+	for _, want := range assetFields {
+		field, err := reader.GetFieldByKey(ctx, model.FieldEntityAsset, want.key)
 		if err != nil {
-			t.Fatalf("seeded asset field %s: %v", key, err)
+			t.Fatalf("seeded asset field %s: %v", want.key, err)
 		}
-		if !field.BuiltIn || field.Archived {
-			t.Fatalf("asset field %s = %+v, want active built-in", key, field)
+		if field.BuiltIn != want.builtIn || field.Archived || field.AppliesTo != want.appliesTo {
+			t.Fatalf("asset field %s = %+v, want built_in=%v applies_to=%q",
+				want.key, field, want.builtIn, want.appliesTo)
 		}
-		wantRequired := key == model.FieldAssetName
+		wantRequired := want.key == model.FieldAssetName
 		if field.Required != wantRequired {
-			t.Fatalf("asset field %s required = %v, want %v", key, field.Required, wantRequired)
+			t.Fatalf("asset field %s required = %v, want %v", want.key, field.Required, wantRequired)
 		}
 	}
 
-	legacy, err := reader.GetAsset(ctx, legacyAsset.ID)
+	// The four fixed columns are gone; the legacy row survives without a
+	// backfill (the user confirmed no data needs keeping).
+	assertColumns(t, path, "assets", []string{"address", "room_no", "area_sqm", "note"}, false)
+	legacy, err := reader.GetAsset(ctx, "ast_legacy")
 	if err != nil {
 		t.Fatalf("legacy asset lost by migration: %v", err)
 	}
@@ -775,7 +817,7 @@ func TestMigrationAddsAssetFields(t *testing.T) {
 	if err := upgraded.PutAsset(ctx, &legacy); err != nil {
 		t.Fatal(err)
 	}
-	again, err := reader.GetAsset(ctx, legacyAsset.ID)
+	again, err := reader.GetAsset(ctx, "ast_legacy")
 	if err != nil {
 		t.Fatal(err)
 	}

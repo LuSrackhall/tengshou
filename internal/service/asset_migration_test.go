@@ -83,7 +83,7 @@ func TestMigrateAssetsCreatesLinksMergesAndSkips(t *testing.T) {
 	mustFieldOfType(t, svc, "clause_1", "第一条", model.FieldTypeLongText)
 
 	existing, _, err := svc.SaveAsset(ctx, service.AssetInput{
-		Name: "上海房产", Address: "上海市浦东新区世纪大道100号A栋101室",
+		Name: "上海房产", Data: map[string]any{"address": "上海市浦东新区世纪大道100号A栋101室"},
 	})
 	if err != nil {
 		t.Fatalf("save existing asset: %v", err)
@@ -206,7 +206,7 @@ func TestMigrateAssetsCreatesLinksMergesAndSkips(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if created.Address != "北京市朝阳区幸福路 1 号院 3 号楼 502 室" || !created.Enabled {
+	if created.Data["address"] != "北京市朝阳区幸福路 1 号院 3 号楼 502 室" || !created.Enabled {
 		t.Fatalf("created asset = %+v", created)
 	}
 

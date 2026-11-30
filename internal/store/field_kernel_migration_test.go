@@ -135,8 +135,8 @@ func TestMigrationV17FieldKernel(t *testing.T) {
 	if err := checkDB.QueryRow(`SELECT MAX(version) FROM schema_migrations`).Scan(&version); err != nil {
 		t.Fatal(err)
 	}
-	if version != 17 {
-		t.Fatalf("schema version = %d, want 17", version)
+	if version != store.LatestSchemaVersion() {
+		t.Fatalf("schema version = %d, want %d", version, store.LatestSchemaVersion())
 	}
 	rows, err := checkDB.Query(`PRAGMA foreign_key_check`)
 	if err != nil {

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 // 租赁房产选择器：从资产档案搜索/选择，显示空置/在租与启用状态；
 // 没有档案时可快速新建（名称必填）。在租/空置由后端按生效合同派生。
+// 地址、房号是普通资产字段，值从 data 读取。
 import { computed, ref } from "vue";
 import { createAsset } from "../../api/endpoints";
 import type { Asset } from "../../api/types";
@@ -23,9 +24,13 @@ const open = ref(false);
 const creating = ref(false);
 const saving = ref(false);
 const quickName = ref("");
-const quickAddress = ref("");
-const quickRoomNo = ref("");
 const createdAssets = ref<Asset[]>([]);
+
+/** 读取普通资产字段的展示值（地址 / 房号等）。 */
+function dataText(asset: Asset, key: string): string {
+  const value = asset.data ? asset.data[key] : undefined;
+  return value === null || value === undefined ? "" : String(value);
+}
 
 const allAssets = computed(() => {
   const seen = new Set<string>();
@@ -50,7 +55,7 @@ const filtered = computed(() => {
   }
   return allAssets.value
     .filter((asset) =>
-      [asset.name, asset.address ?? "", asset.room_no ?? ""]
+      [asset.name, dataText(asset, "address"), dataText(asset, "room_no")]
         .some((value) => value.toLowerCase().includes(keyword)),
     )
     .slice(0, 20);
@@ -58,11 +63,13 @@ const filtered = computed(() => {
 
 function describe(asset: Asset): string {
   const parts = [leaseStatusLabel(asset.lease_status)];
-  if (asset.address) {
-    parts.push(asset.address);
+  const address = dataText(asset, "address");
+  if (address) {
+    parts.push(address);
   }
-  if (asset.room_no) {
-    parts.push(asset.room_no);
+  const roomNo = dataText(asset, "room_no");
+  if (roomNo) {
+    parts.push(roomNo);
   }
   if (!asset.enabled) {
     parts.push("已停用");
@@ -95,8 +102,6 @@ async function submitQuick(): Promise<void> {
     const result = await createAsset({
       asset_type: "house",
       name,
-      address: quickAddress.value.trim(),
-      room_no: quickRoomNo.value.trim(),
     });
     createdAssets.value = [result.item, ...createdAssets.value];
     choose(result.item);
@@ -107,8 +112,6 @@ async function submitQuick(): Promise<void> {
     }
     creating.value = false;
     quickName.value = "";
-    quickAddress.value = "";
-    quickRoomNo.value = "";
     emit("created", result.item);
     await refreshAfterWrite();
   } catch (error) {
@@ -166,8 +169,6 @@ async function submitQuick(): Promise<void> {
       </div>
       <div v-if="creating" class="picker-create">
         <input id="quickAssetName" v-model="quickName" type="text" placeholder="房产名称（必填）" autocomplete="off">
-        <input id="quickAssetAddress" v-model="quickAddress" type="text" placeholder="地址（选填）" autocomplete="off">
-        <input id="quickAssetRoomNo" v-model="quickRoomNo" type="text" placeholder="房号（选填）" autocomplete="off">
         <button type="button" class="primary" :disabled="saving" @click="submitQuick">建档并选中</button>
       </div>
     </template>

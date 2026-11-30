@@ -6,14 +6,20 @@ import (
 	"github.com/LuSrackhall/tengshou/internal/model"
 )
 
-// 白盒：合同正文占位符对租期与房产字段的取值（te-thrth）。
+// 白盒：合同正文占位符对租期与房产字段的取值（te-thrth）。v0.5 起房产
+// 地址 / 房号 / 面积是普通字段，占位符从资产 data 读取，定义删除后回退到
+// 原始值。
 func TestTemplateAssetAndLeasePlaceholderValues(t *testing.T) {
-	area := 88.5
 	rc := &templateRenderContext{
 		contract: model.Contract{LeaseStart: "2026-02-01", LeaseEnd: "2027-01-31"},
 		asset: &model.Asset{
 			AssetType: model.AssetTypeHouse, Name: "幸福里 501",
-			Address: "幸福路 1 号", RoomNo: "2 单元 501", AreaSqm: &area,
+			Data: map[string]any{
+				"address": "幸福路 1 号", "room_no": "2 单元 501", "area_sqm": 88.5,
+			},
+		},
+		assetFields: map[string]model.FieldDefinition{
+			"area_sqm": {Entity: model.FieldEntityAsset, Key: "area_sqm", Type: model.FieldTypeNumber},
 		},
 	}
 	cases := map[string]string{
@@ -28,6 +34,11 @@ func TestTemplateAssetAndLeasePlaceholderValues(t *testing.T) {
 		if got := rc.textValue(key); got != want {
 			t.Fatalf("%s = %q, want %q", key, got, want)
 		}
+	}
+	// 字段定义被删除后占位符仍可读原始值。
+	rc.assetFields = map[string]model.FieldDefinition{}
+	if got := rc.textValue("contract.asset_area"); got != "88.5" {
+		t.Fatalf("asset_area without definition = %q", got)
 	}
 	// 未选房产时占位符返回空串，不 panic。
 	rc.asset = nil

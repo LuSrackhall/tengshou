@@ -96,7 +96,6 @@ test.describe("场景 E：快速新建入口与最近使用", () => {
       await expect(toast).toHaveClass(/show/, { timeout: 10_000 });
       await expect(toast).toContainText("请填写房产名称");
       await assetField.locator("#quickAssetName").fill(assetName);
-      await assetField.locator("#quickAssetAddress").fill("E2E 快速路 8 号");
       await assetField.getByRole("button", { name: "建档并选中" }).click();
       const selected = assetField.locator(".picker-selected");
       await expect(selected).toContainText(assetName);

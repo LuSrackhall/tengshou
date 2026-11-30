@@ -1,7 +1,9 @@
-// 资产档案域的展示格式化：租赁状态与启用状态的文案、面积与选填字段展示。
-// 与后端派生语义一致：在租/空置只展示，不在前端推断。
+// 资产档案域的展示格式化：租赁状态与启用状态的文案、台账单元格取值。
+// 与后端派生语义一致：在租/空置只展示，不在前端推断。v0.5 字段内核重划后
+// 只有名称是内核列，其余字段（含地址、房号、面积、备注）都按字段定义取值。
 
-import type { Asset, LeaseStatus } from "../../api/types";
+import type { Asset, FieldDefinition, LeaseStatus } from "../../api/types";
+import { formatDynamic } from "../../ui/format";
 
 export function leaseStatusLabel(status: LeaseStatus): string {
   return status === "rented" ? "在租" : "空置";
@@ -11,18 +13,13 @@ export function enabledLabel(enabled: boolean): string {
   return enabled ? "启用" : "停用";
 }
 
-/** 面积展示：未填时显示占位符；保留用户输入的小数位。 */
-export function areaLabel(area: number | undefined): string {
-  if (area === undefined || area === null || Number.isNaN(area)) {
-    return "—";
+/** 台账单元格值：名称走内核列，其余字段（地址、房号、面积、备注等）读 data。 */
+export function assetFieldValue(asset: Asset, field: FieldDefinition): string {
+  if (field.key === "name" && field.built_in) {
+    return asset.name;
   }
-  return `${area.toLocaleString("zh-CN", { maximumFractionDigits: 2 })} ㎡`;
-}
-
-/** 选填文本列：空值统一显示 —，与相对方台账一致。 */
-export function optionalText(value: string | undefined): string {
-  const text = (value ?? "").trim();
-  return text === "" ? "—" : text;
+  const value = asset.data ? asset.data[field.key] : null;
+  return formatDynamic(field, value);
 }
 
 /** 是否命中的当前搜索/筛选（供空态文案区分「还没有」与「没有匹配」）。 */

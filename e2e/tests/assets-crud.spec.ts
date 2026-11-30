@@ -1,8 +1,9 @@
 // 资产档案 CRUD（te-to7tr）：新建 → 列表/搜索 → 编辑 → 停用/启用。
 //
-// 业务含义：v0.2 资产档案只做房产，字段固定（名称/地址/房号/面积/备注）；
-// 在租/空置由「生效中且未终止的合同」派生，本珠还没有合同能引用资产，
-// 因此列表统一显示空置。停用保留档案数据，可随时重新启用。
+// 业务含义：v0.2 资产档案只做房产；v0.5 字段内核重划后只有名称是内核字段，
+// 地址、房号、面积、备注是普通字段（台账列按字段定义顺序展示）。在租/空置
+// 由「生效中且未终止的合同」派生，本用例的房产没有合同引用，因此统一显示
+// 空置。停用保留档案数据，可随时重新启用。
 import { expect, test } from "./support/app-fixture";
 import { trackConsoleErrors } from "./support/ui";
 
@@ -31,18 +32,20 @@ test.describe("资产档案", () => {
       await dialog.locator("#f_asset_name").fill(name);
       await dialog.locator("#f_asset_address").fill("幸福路 3 号");
       await dialog.locator("#f_asset_room_no").fill("2-501");
-      await dialog.locator("#f_asset_area").fill("89.5");
+      await dialog.locator("#f_asset_area_sqm").fill("89.5");
       await dialog.locator("#f_asset_note").fill("临近地铁");
       await dialog.getByRole("button", { name: "保存", exact: true }).click();
       await expect(dialog).toBeHidden();
 
       await expect(row).toBeVisible();
-      await expect(row.locator("td").nth(1)).toHaveText("幸福路 3 号");
-      await expect(row.locator("td").nth(2)).toHaveText("2-501");
-      await expect(row.locator("td").nth(3)).toHaveText("89.5 ㎡");
+      // 台账列按字段定义排序：名称 / 房号 / 地址 / 面积（㎡）/ 备注 / 租赁状态 / 状态。
+      await expect(row.locator("td").nth(1)).toHaveText("2-501");
+      await expect(row.locator("td").nth(2)).toHaveText("幸福路 3 号");
+      await expect(row.locator("td").nth(3)).toHaveText("89.5");
+      await expect(row.locator("td").nth(4)).toHaveText("临近地铁");
       // 没有合同引用资产（合同侧联动在后续珠），派生状态必须是空置。
-      await expect(row.locator("td").nth(4)).toHaveText("空置");
-      await expect(row.locator("td").nth(5)).toHaveText("启用");
+      await expect(row.locator("td").nth(5)).toHaveText("空置");
+      await expect(row.locator("td").nth(6)).toHaveText("启用");
     });
 
     await test.step("名称必填：空名称保存被后端校验拦截", async () => {
@@ -76,18 +79,18 @@ test.describe("资产档案", () => {
       await expect(dialog).toBeVisible();
       await expect(dialog.locator("#f_asset_name")).toHaveValue(name);
       await dialog.locator("#f_asset_address").fill("幸福路 3 号（北门）");
-      await dialog.locator("#f_asset_area").fill("92");
+      await dialog.locator("#f_asset_area_sqm").fill("92");
       await dialog.getByRole("button", { name: "保存", exact: true }).click();
       await expect(dialog).toBeHidden();
 
-      await expect(row.locator("td").nth(1)).toHaveText("幸福路 3 号（北门）");
-      await expect(row.locator("td").nth(3)).toHaveText("92 ㎡");
-      await expect(row.locator("td").nth(4)).toHaveText("空置");
+      await expect(row.locator("td").nth(2)).toHaveText("幸福路 3 号（北门）");
+      await expect(row.locator("td").nth(3)).toHaveText("92");
+      await expect(row.locator("td").nth(5)).toHaveText("空置");
     });
 
     await test.step("停用保留档案并可筛选，重新启用后恢复", async () => {
       await row.getByRole("button", { name: "停用", exact: true }).click();
-      await expect(row.locator("td").nth(5)).toHaveText("停用");
+      await expect(row.locator("td").nth(6)).toHaveText("停用");
 
       const statusFilter = page.locator("#assetStatusFilter");
       await statusFilter.selectOption("disabled");
@@ -97,7 +100,7 @@ test.describe("资产档案", () => {
       await statusFilter.selectOption("");
 
       await row.getByRole("button", { name: "启用", exact: true }).click();
-      await expect(row.locator("td").nth(5)).toHaveText("启用");
+      await expect(row.locator("td").nth(6)).toHaveText("启用");
     });
 
     await test.step("变更记录按「房产」对象展示审计摘要", async () => {

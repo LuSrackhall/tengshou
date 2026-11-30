@@ -13,24 +13,22 @@ import (
 // it has at least one active (生效中且未终止) contract. Expiry alone never
 // releases an asset (te-l0hh0 D4); only an explicit termination/archival of the
 // contract does, which is why status is checked rather than the dates.
-const assetColumns = `id, asset_type, name, address, room_no, area_sqm, note,
-	data_json, enabled, created_at, updated_at,
+//
+// Only the name is a kernel column. Address / room number / area / note are
+// ordinary asset fields stored in data_json, so the search clause reads those
+// two searchable keys back out of the JSON object.
+const assetColumns = `id, asset_type, name, data_json, enabled, created_at, updated_at,
 	(SELECT COUNT(*) FROM contracts c WHERE c.asset_id = assets.id AND c.status = 'active')`
 
 func scanAsset(sc scanner) (model.Asset, error) {
 	var a model.Asset
-	var area sql.NullFloat64
 	var dataJSON string
 	var enabled int
 	var activeContracts int
 	var created, updated string
-	if err := sc.Scan(&a.ID, &a.AssetType, &a.Name, &a.Address, &a.RoomNo, &area,
-		&a.Note, &dataJSON, &enabled, &created, &updated, &activeContracts); err != nil {
+	if err := sc.Scan(&a.ID, &a.AssetType, &a.Name, &dataJSON, &enabled,
+		&created, &updated, &activeContracts); err != nil {
 		return a, err
-	}
-	if area.Valid {
-		value := area.Float64
-		a.AreaSqm = &value
 	}
 	a.Data = parseJSONMap(dataJSON)
 	a.Enabled = enabled != 0
@@ -42,14 +40,16 @@ func scanAsset(sc scanner) (model.Asset, error) {
 	return a, nil
 }
 
-// ListAssets returns assets matching f. Query matches name/address/room_no;
-// Status limits to enabled or disabled records.
+// ListAssets returns assets matching f. Query matches the name and the default
+// address / room number field values; Status limits to enabled or disabled
+// records.
 func (r *Reader) ListAssets(ctx context.Context, f model.ListFilter) (model.List[model.Asset], error) {
 	f.Normalize()
 	where := []string{"1=1"}
 	args := []any{}
 	if q := strings.TrimSpace(f.Query); q != "" {
-		where = append(where, "(name LIKE ? OR address LIKE ? OR room_no LIKE ?)")
+		where = append(where, `(name LIKE ? OR json_extract(data_json, '$.address') LIKE ?`+
+			` OR json_extract(data_json, '$.room_no') LIKE ?)`)
 		like := "%" + q + "%"
 		args = append(args, like, like, like)
 	}

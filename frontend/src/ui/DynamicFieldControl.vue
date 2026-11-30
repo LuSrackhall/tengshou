@@ -4,8 +4,7 @@
 // 内置字段与自定义字段共用；required 星号与 help（note · 键：key）保持一致。
 //
 // idPrefix 决定控件 id（party → f_party_<key>，asset → f_asset_<key>），
-// 既有 E2E 选择器依赖该约定。fullKeys 让调用方把指定键强制整行展示
-// （房产的地址/备注保持原布局）。
+// 既有 E2E 选择器依赖该约定。
 import { computed } from "vue";
 import type { FieldDefinition } from "../api/types";
 
@@ -15,20 +14,11 @@ const props = withDefaults(
     modelValue: string;
     /** 控件 id 前缀，如 party / asset。 */
     idPrefix?: string;
-    /** 需要整行展示的字段键。 */
-    fullKeys?: string[];
-    /** 最小值固定为 0 的字段键（如房产面积）。 */
-    minZeroKeys?: string[];
-    /** 控件 id 后缀覆盖：键 → 后缀（房产面积沿用既有 f_asset_area）。 */
-    idOverrides?: Record<string, string>;
     /** 文本输入的占位提示：键 → 文案。 */
     placeholders?: Record<string, string>;
   }>(),
   {
     idPrefix: "party",
-    fullKeys: () => [],
-    minZeroKeys: () => [],
-    idOverrides: () => ({}),
     placeholders: () => ({}),
   },
 );
@@ -37,15 +27,8 @@ const emit = defineEmits<{
   "update:modelValue": [value: string];
 }>();
 
-const id = computed(() => {
-  const suffix = props.idOverrides[props.field.key] ?? props.field.key;
-  return `f_${props.idPrefix}_${suffix}`;
-});
-const isFull = computed(
-  () =>
-    props.field.type === "longtext" ||
-    (props.field.built_in && props.fullKeys.includes(props.field.key)),
-);
+const id = computed(() => `f_${props.idPrefix}_${props.field.key}`);
+const isFull = computed(() => props.field.type === "longtext");
 const options = computed(() => props.field.options ?? []);
 
 const help = computed(() => {
@@ -83,13 +66,6 @@ const stepAttr = computed(() => {
 
 const minAttr = computed(() => {
   if (props.field.type === "money") {
-    return "0";
-  }
-  if (
-    props.field.type === "number" &&
-    props.field.built_in &&
-    props.minZeroKeys.includes(props.field.key)
-  ) {
     return "0";
   }
   return undefined;

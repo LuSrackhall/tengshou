@@ -90,8 +90,9 @@ const (
 // Built-in (kernel) field keys. They map to first-class columns; user-defined
 // fields live in the data JSON object under their key. The kernel keeps only
 // fields with system logic (identity, numbering, lease period, status);
-// everything else — including the former contract type and party contact
-// fields — is an ordinary dynamic field.
+// everything else — including the former contract type, party contact fields
+// and the asset address / room number / area / note — is an ordinary dynamic
+// field.
 const (
 	FieldContractNo = "contract_no"
 	FieldYear       = "year"
@@ -110,13 +111,10 @@ const (
 	FieldPartyName = "name"
 	FieldPartyKind = "kind"
 	FieldPartyIDNo = "id_number"
-	// Built-in asset field keys (entity=asset). They bind to the fixed columns
-	// of the assets table; user-defined asset fields live in data_json.
-	FieldAssetName    = "name"
-	FieldAssetAddress = "address"
-	FieldAssetRoomNo  = "room_no"
-	FieldAssetAreaSqm = "area_sqm"
-	FieldAssetNote    = "note"
+	// FieldAssetName is the only kernel asset field (identity). Address, room
+	// number, area and note are ordinary fields stored in Data, keyed by their
+	// default field definitions.
+	FieldAssetName = "name"
 )
 
 // Change-log entities/actions.
@@ -188,24 +186,21 @@ type Party struct {
 	UpdatedAt           time.Time `json:"updated_at"`
 }
 
-// Asset is one rentable property record (v0.2: houses only). The five
-// built-in fields (name, address, room_no, area_sqm, note) map to first-class
-// columns and are described by built-in field definitions; user-defined asset
-// fields are stored in Data. Contracts and payments only reference the asset
+// Asset is one rentable property record (v0.2: houses only). The kernel keeps
+// only identity (name); address, room number, area and note are ordinary
+// dynamic fields stored in Data under their field keys, exactly like
+// user-defined asset fields. Contracts and payments only reference the asset
 // id and lease period, never house-specific fields. LeaseStatus is derived at
 // read time from the contracts that reference the asset; it is not persisted,
 // so a stopped or expired contract can never leave a stale "rented" flag
 // behind.
 type Asset struct {
-	ID        string   `json:"id"`
-	AssetType string   `json:"asset_type"`
-	Name      string   `json:"name"`
-	Address   string   `json:"address,omitempty"`
-	RoomNo    string   `json:"room_no,omitempty"`
-	AreaSqm   *float64 `json:"area_sqm,omitempty"`
-	Note      string   `json:"note,omitempty"`
-	// Data holds user-defined asset field values keyed by field_definition.key.
-	// The five built-in asset fields stay bound to the columns above.
+	ID        string `json:"id"`
+	AssetType string `json:"asset_type"`
+	Name      string `json:"name"`
+	// Data holds asset field values keyed by field_definition.key. The default
+	// address / room_no / area_sqm / note fields live here too; only name is a
+	// kernel column.
 	Data    map[string]any `json:"data"`
 	Enabled bool           `json:"enabled"`
 	// LeaseStatus is rented or vacant. It is derived from contracts; the

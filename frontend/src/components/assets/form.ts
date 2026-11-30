@@ -1,8 +1,7 @@
 // 房产表单的取值与提交：
 //   - 控件值统一按字符串处理（input / textarea / select 的 value 语义）；
-//   - 内置字段（名称/房号/地址/面积/备注）映射固定列；自定义字段进 data，
-//     空值同样提交，服务端据此清除该键；
-//   - 面积留空提交 undefined（清空选填面积），负数由后端校验拦截；
+//   - 只有名称是内核字段，映射固定列；地址、房号、面积、备注等普通字段与
+//     用户自定义字段一样进 data，空值同样提交，服务端据此清除该键；
 //   - asset_type 固定 house（v0.2 只有房产），启用状态不在表单里改。
 
 import type {
@@ -22,17 +21,8 @@ export function assetControlValue(
   if (!asset) {
     return field.default_value ?? "";
   }
-  switch (field.key) {
-    case "name":
-      return asset.name;
-    case "address":
-      return asset.address ?? "";
-    case "room_no":
-      return asset.room_no ?? "";
-    case "area_sqm":
-      return asset.area_sqm === undefined ? "" : String(asset.area_sqm);
-    case "note":
-      return asset.note ?? "";
+  if (field.key === "name") {
+    return asset.name;
   }
   return rawToControlValue(field, asset.data?.[field.key]);
 }
@@ -78,30 +68,11 @@ export function collectAssetInput(
   const data: Record<string, unknown> = {};
   for (const field of fields) {
     const value = String(values[field.key] ?? "").trim();
-    if (!field.built_in) {
-      data[field.key] = value;
+    if (field.key === "name" && field.built_in) {
+      input.name = value;
       continue;
     }
-    switch (field.key) {
-      case "name":
-        input.name = value;
-        break;
-      case "address":
-        input.address = value;
-        break;
-      case "room_no":
-        input.room_no = value;
-        break;
-      case "area_sqm":
-        if (value !== "") {
-          const area = Number(value);
-          input.area_sqm = Number.isFinite(area) ? area : undefined;
-        }
-        break;
-      case "note":
-        input.note = value;
-        break;
-    }
+    data[field.key] = value;
   }
   input.data = data;
   return input;
@@ -134,17 +105,13 @@ export function missingRequiredFields(
 
 /**
  * 停用/启用只切换 enabled，其余字段按当前档案回填，避免清空已有信息。
- * 自定义字段 data 不回传：服务端更新会保留未提交的 data，回传反而会把
+ * 普通字段 data 不回传：服务端更新会保留未提交的 data，回传反而会把
  * 已归档字段的旧键当成未知键。
  */
 export function toggleAssetInput(asset: Asset, enabled: boolean): AssetInput {
   return {
     asset_type: asset.asset_type,
     name: asset.name,
-    address: asset.address ?? "",
-    room_no: asset.room_no ?? "",
-    area_sqm: asset.area_sqm,
-    note: asset.note ?? "",
     enabled,
   };
 }

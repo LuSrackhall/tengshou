@@ -1,10 +1,10 @@
-// 资产档案字段架构（te-1b28c）：类型 + 动态字段，必填用户可配。
+// 资产档案字段架构（te-1b28c / te-pqv67）：类型 + 动态字段，必填用户可配。
 //
-// 业务含义：资产目前只有房产，但字段不再写死——用户在「字段」页为资产新增
-// 字段（可选适用类型）后，新建/编辑房产时表单自动出现对应输入项；内置字段
-// （名称/地址/房号/面积/备注）继续映射固定列，自定义字段存 data。名称是
-// 系统必填（字段页显式标注、不可取消），其余字段的必填由用户配置，前端先
-// 拦截、服务端 422 复核。
+// 业务含义：资产目前只有房产，字段全部由字段定义驱动——只有名称是内核字段
+// （系统必填锁定），地址、房号、面积、备注是普通字段（房产专属/通用），
+// 与用户新增的字段一样存 data。用户在「字段」页为资产新增字段（可选适用
+// 类型）后，新建/编辑房产时表单自动出现对应输入项；其余字段的必填由用户
+// 配置，前端先拦截、服务端 422 复核。
 //
 // 本用例会创建全局必填的资产字段，会影响同库后续的资产建档；worker 级 app
 // 夹具会被同一 worker 的其他 spec 文件复用（数据目录共享），因此用
@@ -32,14 +32,22 @@ async function runScenario(baseURL: string, page: Page): Promise<void> {
     .locator("#view-fields")
     .getByRole("button", { name: "资产字段", exact: true });
 
-  await test.step("资产字段页：内置字段与系统必填标注", async () => {
+  await test.step("资产字段页：内核字段与系统必填标注", async () => {
     await assetTab.click();
-    // 资产内置字段（名称/房号/地址/面积/备注）由迁移种入，其中名称锁定必填。
+    // 资产默认字段（名称/房号/地址/面积/备注）由迁移种入；v0.5 起只有名称
+    // 是内核字段并锁定必填，其余四个已下沉为普通字段。
     const nameRow = page.locator(
       '#view-fields tbody tr[data-id]:has(td:first-child:text-matches("^名称"))',
     );
     await expect(nameRow).toBeVisible();
     await expect(nameRow.locator("td").nth(3)).toContainText("系统必填·不可取消");
+    await expect(nameRow.locator("td").nth(0)).toContainText("系统字段·锁定");
+    const roomRow = page.locator(
+      '#view-fields tbody tr[data-id]:has(td:first-child:text-matches("^房号"))',
+    );
+    await expect(roomRow).toBeVisible();
+    await expect(roomRow.locator("td").nth(2)).toHaveText("房产");
+    await expect(roomRow).not.toContainText("系统字段·锁定");
     // 资产字段多一列「适用类型」，不展示台账/模板列。
     const headers = page.locator("#view-fields thead th");
     await expect(headers.filter({ hasText: /^适用类型$/ })).toHaveCount(1);
@@ -123,7 +131,7 @@ async function runScenario(baseURL: string, page: Page): Promise<void> {
 
     await dialog.locator("#f_asset_name").fill(assetName);
     await dialog.locator("#f_asset_address").fill("幸福路 9 号");
-    await dialog.locator("#f_asset_area").fill("66.5");
+    await dialog.locator("#f_asset_area_sqm").fill("66.5");
     await dialog.getByRole("button", { name: "保存", exact: true }).click();
     await expect(dialog.locator("#assetErrors")).toContainText(
       `${directionLabel}：必填`,

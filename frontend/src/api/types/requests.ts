@@ -48,16 +48,12 @@ export interface PartyInput {
 
 // ---------- 房产 ----------
 
-/** AssetInput：保存资产档案（新建/更新共用）；area_sqm 不传表示清空面积。 */
+/** AssetInput：保存资产档案（新建/更新共用）；只有名称是内核字段。 */
 export interface AssetInput {
   id?: string;
   asset_type?: AssetType;
   name: string;
-  address?: string;
-  room_no?: string;
-  area_sqm?: number;
-  note?: string;
-  /** 自定义资产字段值；键必须已在字段定义中，空值清除该键。 */
+  /** 资产字段值（地址、房号、面积、备注等普通字段也在其中）；空值清除该键。 */
   data?: Record<string, unknown>;
   /** 不传时保持原启用状态（停用/启用是显式动作）。 */
   enabled?: boolean;

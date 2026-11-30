@@ -51,6 +51,45 @@ async function runScenario(baseURL: string, page: Page): Promise<void> {
     await entityTab("合同字段").click();
   });
 
+  await test.step("资产下沉字段：普通字段语义，可归档与恢复", async () => {
+    await entityTab("资产字段").click();
+    const roomNo = rowFor("房号");
+    await expect(roomNo).toBeVisible();
+    await expect(roomNo.locator("td").first()).not.toContainText("系统字段·锁定");
+    await expect(roomNo.locator("td").nth(2)).toHaveText("房产");
+    await expect(
+      roomNo.getByRole("button", { name: "归档", exact: true }),
+    ).toBeVisible();
+    await expect(
+      roomNo.getByRole("button", { name: "删除", exact: true }),
+    ).toBeVisible();
+
+    page.once("dialog", (confirm) => void confirm.accept());
+    await roomNo.getByRole("button", { name: "归档", exact: true }).click();
+    await expect(toast).toContainText("字段已归档");
+    await page
+      .locator("#view-fields")
+      .getByLabel("显示已归档", { exact: true })
+      .check();
+    const archivedRoom = rowFor("房号");
+    await expect(archivedRoom).toContainText("已归档");
+    await archivedRoom.getByRole("button", { name: "恢复", exact: true }).click();
+    await expect(toast).toContainText("字段已恢复");
+    await page
+      .locator("#view-fields")
+      .getByLabel("显示已归档", { exact: true })
+      .uncheck();
+
+    // 删除同样是普通字段语义：只删定义，历史值保留。
+    const noteRow = rowFor("备注");
+    await expect(noteRow).toBeVisible();
+    page.once("dialog", (confirm) => void confirm.accept());
+    await noteRow.getByRole("button", { name: "删除", exact: true }).click();
+    await expect(toast).toContainText("字段已删除，历史值保留");
+    await expect(rowFor("备注")).toHaveCount(0);
+    await entityTab("合同字段").click();
+  });
+
   await test.step("普通字段：新建 → 归档 → 恢复 → 删除", async () => {
     await page
       .locator("#view-fields")

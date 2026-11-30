@@ -8,9 +8,9 @@ import (
 	"github.com/LuSrackhall/tengshou/internal/model"
 )
 
-// PutAsset inserts or updates a property archive row. AreaSqm nil stores SQL
-// NULL so an unset area stays distinguishable from zero; Data is stored as a
-// JSON object (empty object when nil) for user-defined asset fields.
+// PutAsset inserts or updates a property archive row. Data is stored as a JSON
+// object (empty object when nil) and carries every asset field value, the
+// default address / room number / area / note included.
 func (s *Store) PutAsset(ctx context.Context, a *model.Asset) error {
 	if a == nil {
 		return fmt.Errorf("asset is nil")
@@ -30,25 +30,18 @@ func (s *Store) PutAsset(ctx context.Context, a *model.Asset) error {
 		a.CreatedAt = now
 	}
 	a.UpdatedAt = now
-	var area any
-	if a.AreaSqm != nil {
-		area = *a.AreaSqm
-	}
 	data, err := json.Marshal(nonNil(a.Data))
 	if err != nil {
 		return err
 	}
 	_, err = s.db.ExecContext(ctx, `
-		INSERT INTO assets (id, asset_type, name, address, room_no, area_sqm, note,
-			data_json, enabled, created_at, updated_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+		INSERT INTO assets (id, asset_type, name, data_json, enabled, created_at, updated_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT(id) DO UPDATE SET
 			asset_type = excluded.asset_type, name = excluded.name,
-			address = excluded.address, room_no = excluded.room_no,
-			area_sqm = excluded.area_sqm, note = excluded.note,
 			data_json = excluded.data_json,
 			enabled = excluded.enabled, updated_at = excluded.updated_at`,
-		a.ID, a.AssetType, a.Name, a.Address, a.RoomNo, area, a.Note, string(data),
+		a.ID, a.AssetType, a.Name, string(data),
 		boolInt(a.Enabled), formatTime(a.CreatedAt), formatTime(a.UpdatedAt))
 	if err != nil {
 		return fmt.Errorf("put asset: %w", err)

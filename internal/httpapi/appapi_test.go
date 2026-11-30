@@ -424,7 +424,8 @@ func TestAppExcelLedgerLeaseRoundTrip(t *testing.T) {
 	f := newFixture(t)
 
 	resp, body := f.appRequest(t, http.MethodPost, "/app/api/v1/assets", map[string]any{
-		"name": "台账租赁房产", "address": "幸福路 9 号", "room_no": "902",
+		"name": "台账租赁房产",
+		"data": map[string]any{"address": "幸福路 9 号", "room_no": "902"},
 	}, nil)
 	if resp.StatusCode != 200 {
 		t.Fatalf("create asset: %d %s", resp.StatusCode, body)
@@ -536,7 +537,8 @@ func TestAppExcelLedgerLeaseRoundTrip(t *testing.T) {
 func TestAppContractAssetAndLease(t *testing.T) {
 	f := newFixture(t)
 	resp, body := f.appRequest(t, http.MethodPost, "/app/api/v1/assets", map[string]any{
-		"name": "幸福里 501", "address": "幸福路 1 号", "room_no": "501",
+		"name": "幸福里 501",
+		"data": map[string]any{"address": "幸福路 1 号", "room_no": "501"},
 	}, nil)
 	if resp.StatusCode != 200 {
 		t.Fatalf("create asset: %d %s", resp.StatusCode, body)

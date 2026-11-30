@@ -11,15 +11,16 @@ import (
 	"github.com/LuSrackhall/tengshou/internal/store"
 )
 
-func floatPtr(v float64) *float64 { return &v }
-
 func TestAssetLifecycle(t *testing.T) {
 	svc, rd, _ := openService(t)
 	ctx := context.Background()
 
 	asset, warnings, err := svc.SaveAsset(ctx, service.AssetInput{
-		Name: "幸福里 3 号院 2 单元 501", Address: "幸福路 3 号", RoomNo: "2-501",
-		AreaSqm: floatPtr(89.5), Note: "临近地铁",
+		Name: "幸福里 3 号院 2 单元 501",
+		Data: map[string]any{
+			"address": "幸福路 3 号", "room_no": "2-501",
+			"area_sqm": 89.5, "note": "临近地铁",
+		},
 	})
 	if err != nil {
 		t.Fatalf("save asset: %v", err)
@@ -33,8 +34,8 @@ func TestAssetLifecycle(t *testing.T) {
 	if asset.LeaseStatus != model.LeaseStatusVacant {
 		t.Fatalf("lease_status = %q, want vacant", asset.LeaseStatus)
 	}
-	if asset.AreaSqm == nil || *asset.AreaSqm != 89.5 {
-		t.Fatalf("area_sqm = %v, want 89.5", asset.AreaSqm)
+	if asset.Data["area_sqm"] != 89.5 {
+		t.Fatalf("area_sqm = %#v, want 89.5", asset.Data["area_sqm"])
 	}
 	if len(warnings) != 0 {
 		t.Fatalf("unexpected warnings: %v", warnings)
@@ -44,8 +45,19 @@ func TestAssetLifecycle(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if stored.Name != asset.Name || stored.RoomNo != "2-501" {
+	if stored.Name != asset.Name || stored.Data["room_no"] != "2-501" {
 		t.Fatalf("stored asset mismatch: %#v", stored)
+	}
+
+	// 关键词搜索仍覆盖名称 / 地址 / 房号（地址与房号已改为普通字段）。
+	for _, query := range []string{"幸福里 3 号院", "幸福路 3 号", "2-501"} {
+		found, err := svc.ListAssets(ctx, model.ListFilter{Query: query})
+		if err != nil {
+			t.Fatalf("list by %q: %v", query, err)
+		}
+		if found.Total != 1 || found.Items[0].ID != asset.ID {
+			t.Fatalf("search %q = %+v, want the asset", query, found)
+		}
 	}
 
 	// 同名档案只给出非阻断提示。
@@ -57,21 +69,25 @@ func TestAssetLifecycle(t *testing.T) {
 		t.Fatalf("warnings = %v, want duplicate-name hint", warnings)
 	}
 
-	// 更新：留空面积即清除；未提交 enabled 时保持启用。
+	// 更新：显式空值清除该字段；未提交 enabled 时保持启用。
 	updated, _, err := svc.SaveAsset(ctx, service.AssetInput{
-		ID: asset.ID, Name: asset.Name, Address: "幸福路 3 号（北门）", RoomNo: "2-501",
+		ID: asset.ID, Name: asset.Name,
+		Data: map[string]any{"address": "幸福路 3 号（北门）", "area_sqm": ""},
 	})
 	if err != nil {
 		t.Fatalf("update asset: %v", err)
 	}
-	if updated.AreaSqm != nil {
-		t.Fatalf("area should be cleared, got %v", *updated.AreaSqm)
+	if _, ok := updated.Data["area_sqm"]; ok {
+		t.Fatalf("area should be cleared: %#v", updated.Data)
 	}
 	if !updated.Enabled {
 		t.Fatal("enabled should be preserved when not submitted")
 	}
-	if updated.Address != "幸福路 3 号（北门）" {
-		t.Fatalf("address = %q", updated.Address)
+	if updated.Data["address"] != "幸福路 3 号（北门）" {
+		t.Fatalf("address = %#v", updated.Data["address"])
+	}
+	if updated.Data["room_no"] != "2-501" {
+		t.Fatalf("room_no lost by partial update: %#v", updated.Data)
 	}
 
 	// 停用与启用都走 update，并在变更记录里给出可读摘要。
@@ -155,9 +171,13 @@ func TestAssetValidation(t *testing.T) {
 		t.Fatalf("validation = %#v", validation.Items)
 	}
 
-	_, _, err = svc.SaveAsset(ctx, service.AssetInput{Name: "负面积", AreaSqm: floatPtr(-1)})
-	if !errors.As(err, &validation) || validation.Items[0].Field != "area_sqm" {
-		t.Fatalf("negative area err = %v", err)
+	// 面积是普通数字字段：非数字被字段类型校验拦截。
+	_, _, err = svc.SaveAsset(ctx, service.AssetInput{
+		Name: "坏面积", Data: map[string]any{"area_sqm": "很大"},
+	})
+	if !errors.As(err, &validation) || validation.Items[0].Field != "area_sqm" ||
+		!strings.Contains(validation.Items[0].Message, "必须是数字") {
+		t.Fatalf("non-number area err = %v", err)
 	}
 
 	_, _, err = svc.SaveAsset(ctx, service.AssetInput{Name: "车位", AssetType: "parking"})
@@ -172,10 +192,10 @@ func TestAssetValidation(t *testing.T) {
 	}
 }
 
-// TestAssetDynamicFields covers the asset field architecture: built-in fields
-// keep their columns while user-defined fields live in Data; applicability,
-// required enforcement (locked name + user-configurable built-ins), unknown
-// keys and clearing behave like party fields.
+// TestAssetDynamicFields covers the asset field architecture: only the name is
+// a kernel field, every other field (the default address / room number / area /
+// note included) is an ordinary field in Data; applicability, required
+// enforcement, unknown keys and clearing behave like party fields.
 func TestAssetDynamicFields(t *testing.T) {
 	svc, rd, _ := openService(t)
 	ctx := context.Background()
@@ -233,7 +253,7 @@ func TestAssetDynamicFields(t *testing.T) {
 		t.Fatalf("create default field: %v", err)
 	}
 
-	// 未知键与内置键都不允许出现在 data 中。
+	// 未知键与内核键都不允许出现在 data 中。
 	for _, data := range []map[string]any{
 		{"unknown": "x"},
 		{model.FieldAssetName: "名称"},
@@ -250,8 +270,10 @@ func TestAssetDynamicFields(t *testing.T) {
 	}
 
 	asset, _, err := svc.SaveAsset(ctx, service.AssetInput{
-		Name: "幸福里 1-101", Address: "幸福路 1 号",
-		Data: map[string]any{"orientation": "朝南", "decor": "精装"},
+		Name: "幸福里 1-101",
+		Data: map[string]any{
+			"address": "幸福路 1 号", "orientation": "朝南", "decor": "精装",
+		},
 	})
 	if err != nil {
 		t.Fatalf("save asset with data: %v", err)
@@ -270,9 +292,10 @@ func TestAssetDynamicFields(t *testing.T) {
 		t.Fatalf("stored data = %#v", stored.Data)
 	}
 
-	// 省略 data 的更新保留自定义值；显式空值清除该键。
+	// 省略 data 的更新保留其余字段值；显式空值清除该键。
 	updated, _, err := svc.SaveAsset(ctx, service.AssetInput{
-		ID: asset.ID, Name: asset.Name, Address: "幸福路 1 号（北门）",
+		ID: asset.ID, Name: asset.Name,
+		Data: map[string]any{"address": "幸福路 1 号（北门）"},
 	})
 	if err != nil {
 		t.Fatalf("update without data: %v", err)
@@ -281,7 +304,7 @@ func TestAssetDynamicFields(t *testing.T) {
 		t.Fatalf("data lost by partial update: %#v", updated.Data)
 	}
 	updated, _, err = svc.SaveAsset(ctx, service.AssetInput{
-		ID: asset.ID, Name: asset.Name, Address: "幸福路 1 号（北门）",
+		ID: asset.ID, Name: asset.Name,
 		Data: map[string]any{"decor": ""},
 	})
 	if err != nil {
@@ -294,16 +317,24 @@ func TestAssetDynamicFields(t *testing.T) {
 		t.Fatalf("orientation lost while clearing decor: %#v", updated.Data)
 	}
 
-	// 内置字段的必填由用户配置：地址设为必填后缺省被拦截。
-	addressField := builtInField(t, rd, model.FieldEntityAsset, model.FieldAssetAddress)
-	if _, err := svc.UpdateField(ctx, addressField.ID, service.FieldInput{Required: &required}); err != nil {
-		t.Fatalf("require built-in address: %v", err)
+	// 默认地址字段是普通字段：必填由用户配置，缺省被拦截。
+	addressField, err := rd.GetFieldByKey(ctx, model.FieldEntityAsset, "address")
+	if err != nil {
+		t.Fatal(err)
 	}
-	_, _, err = svc.SaveAsset(ctx, service.AssetInput{ID: asset.ID, Name: asset.Name})
+	if addressField.BuiltIn || addressField.AppliesTo != model.AssetTypeHouse {
+		t.Fatalf("address field = %+v, want ordinary house-scoped field", addressField)
+	}
+	if _, err := svc.UpdateField(ctx, addressField.ID, service.FieldInput{Required: &required}); err != nil {
+		t.Fatalf("require address field: %v", err)
+	}
+	_, _, err = svc.SaveAsset(ctx, service.AssetInput{
+		ID: asset.ID, Name: asset.Name, Data: map[string]any{"address": ""},
+	})
 	var validation *service.ValidationErrors
 	if !errors.As(err, &validation) || len(validation.Items) != 1 ||
-		validation.Items[0].Field != model.FieldAssetAddress {
-		t.Fatalf("required built-in address err = %v", err)
+		validation.Items[0].Field != "address" {
+		t.Fatalf("required address err = %v", err)
 	}
 
 	// 名称是系统必填，不可取消。
@@ -311,17 +342,17 @@ func TestAssetDynamicFields(t *testing.T) {
 	_, err = svc.UpdateField(ctx, nameField.ID, service.FieldInput{Required: boolPtr(false)})
 	requireFieldError(t, err, "invalid", "内置字段「名称」必须保持必填")
 
-	// 归档必填的自定义字段后不再拦截，已录数据保留。
-	if _, err := svc.ArchiveField(ctx, orientation.ID); err != nil {
-		t.Fatalf("archive orientation: %v", err)
+	// 归档必填的普通字段后不再拦截，已录数据保留。
+	if _, err := svc.ArchiveField(ctx, addressField.ID); err != nil {
+		t.Fatalf("archive address field: %v", err)
 	}
 	archived, _, err := svc.SaveAsset(ctx, service.AssetInput{
-		ID: asset.ID, Name: asset.Name, Address: "幸福路 1 号（北门）",
+		ID: asset.ID, Name: asset.Name,
 	})
 	if err != nil {
 		t.Fatalf("save after archiving required field: %v", err)
 	}
-	if archived.Data["orientation"] != "朝南" {
+	if archived.Data["address"] != "幸福路 1 号（北门）" {
 		t.Fatalf("archived field value lost: %#v", archived.Data)
 	}
 }

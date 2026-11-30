@@ -790,6 +790,7 @@ type templateRenderContext struct {
 	attachedSeals  []model.Seal
 	contractFields map[string]model.FieldDefinition
 	partyFields    map[string]model.FieldDefinition
+	assetFields    map[string]model.FieldDefinition
 	sample         bool
 }
 
@@ -802,8 +803,13 @@ func (s *Service) loadTemplateContext(ctx context.Context, tpl model.Template, c
 	if err != nil {
 		return nil, err
 	}
+	assetFields, err := s.fieldMap(ctx, model.FieldEntityAsset)
+	if err != nil {
+		return nil, err
+	}
 	rc := &templateRenderContext{
-		svc: s, ctx: ctx, template: tpl, contractFields: contractFields, partyFields: partyFields, sample: sample,
+		svc: s, ctx: ctx, template: tpl, contractFields: contractFields,
+		partyFields: partyFields, assetFields: assetFields, sample: sample,
 	}
 	if sample {
 		contract, err := s.sampleContract(ctx)
@@ -925,20 +931,11 @@ func (rc *templateRenderContext) contractValue(rest string) string {
 		}
 		return ""
 	case "asset_address":
-		if rc.asset != nil {
-			return rc.asset.Address
-		}
-		return ""
+		return rc.assetFieldValue("address")
 	case "asset_room_no":
-		if rc.asset != nil {
-			return rc.asset.RoomNo
-		}
-		return ""
+		return rc.assetFieldValue("room_no")
 	case "asset_area":
-		if rc.asset != nil && rc.asset.AreaSqm != nil {
-			return strconv.FormatFloat(*rc.asset.AreaSqm, 'f', -1, 64)
-		}
-		return ""
+		return rc.assetFieldValue("area_sqm")
 	case "status":
 		return StatusLabel(rc.contract.Status)
 	}
@@ -963,6 +960,25 @@ func (rc *templateRenderContext) contractValue(rest string) string {
 		return formatDynamicValue(field, rc.contract.Data[dataKey])
 	}
 	return ""
+}
+
+// assetFieldValue reads one asset field from the linked archive. Address, room
+// number and area are ordinary fields since v0.5, so the virtual bindings
+// (contract.asset_address / asset_room_no / asset_area) read the same field
+// keys the default asset definitions use and stay bindable after the
+// downshift; a deleted definition still renders the stored raw value.
+func (rc *templateRenderContext) assetFieldValue(key string) string {
+	if rc.asset == nil {
+		return ""
+	}
+	value, ok := rc.asset.Data[key]
+	if !ok {
+		return ""
+	}
+	if field, exists := rc.assetFields[key]; exists {
+		return formatDynamicValue(field, value)
+	}
+	return displayValue(value)
 }
 
 func (rc *templateRenderContext) partyValue(party *model.Party, rest string) string {
@@ -1299,13 +1315,15 @@ func (s *Service) sampleContract(ctx context.Context) (model.Contract, error) {
 	}, nil
 }
 
-// sampleAsset supplies placeholder values for asset bindings in previews.
+// sampleAsset supplies placeholder values for asset bindings in previews. The
+// address / room number / area live in Data under the default field keys.
 func sampleAsset() *model.Asset {
-	area := 88.5
 	return &model.Asset{
-		ID: "sample-asset", AssetType: model.AssetTypeHouse,
-		Name: "示例房产", Address: "示例路 3 号", RoomNo: "2 单元 501",
-		AreaSqm: &area, Enabled: true, LeaseStatus: model.LeaseStatusVacant,
+		ID: "sample-asset", AssetType: model.AssetTypeHouse, Name: "示例房产",
+		Data: map[string]any{
+			"address": "示例路 3 号", "room_no": "2 单元 501", "area_sqm": 88.5,
+		},
+		Enabled: true, LeaseStatus: model.LeaseStatusVacant,
 	}
 }
 

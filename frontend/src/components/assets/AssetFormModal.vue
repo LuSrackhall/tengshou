@@ -1,9 +1,9 @@
 <script setup lang="ts">
 // 房产新建/编辑弹窗：由资产字段定义（entity=asset）动态渲染。
-// 内置字段（名称/房号/地址/面积/备注）仍绑定固定列，自定义字段存 data；
-// 名称系统必填、其余字段的必填由用户在「字段」页配置，前端先校验、服务端
-// 422 复核。在租/空置由合同派生，不在表单里维护；停用/启用是列表行上的
-// 独立动作。
+// 只有名称是内核字段（系统必填）；地址、房号、面积、备注与用户自定义字段
+// 一样是普通字段，值存 data，必填由用户在「字段」页配置，前端先校验、
+// 服务端 422 复核。在租/空置由合同派生，不在表单里维护；停用/启用是列表
+// 行上的独立动作。
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from "vue";
 import { ApiError } from "../../api/client";
 import { createAsset, updateAsset } from "../../api/endpoints";
@@ -144,9 +144,6 @@ onBeforeUnmount(() => {
               :key="field.key"
               :field="field"
               id-prefix="asset"
-              :full-keys="['address', 'note']"
-              :min-zero-keys="['area_sqm']"
-              :id-overrides="{ area_sqm: 'area' }"
               :placeholders="{
                 name: '如：幸福里 3 号院 2 单元 501',
                 address: '如：幸福路 3 号',

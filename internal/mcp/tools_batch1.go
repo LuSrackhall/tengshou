@@ -5,7 +5,6 @@ package mcp
 // 本机文件读取，不绕过写开关与变更记录。
 
 import (
-	"bytes"
 	"context"
 	"encoding/base64"
 	"encoding/json"
@@ -46,14 +45,14 @@ const (
 func batch1ToolDefinitions() []toolDefinition {
 	return []toolDefinition{
 		readTool(toolListAssets, "查询资产档案",
-			"查询资产档案（三方法律关系的第三方），可按名称 / 地址 / 房号搜索并分页；返回资产类型、房号、面积、启用状态、租赁状态与自定义字段 data。",
+			"查询资产档案（三方法律关系的第三方），可按名称 / 地址 / 房号搜索并分页；返回资产类型、启用状态、租赁状态与字段值 data（地址、房号、面积、备注等普通字段都在 data 中）。",
 			objectSchema(map[string]any{
 				"q":      stringProp("关键词（名称 / 地址 / 房号）"),
 				"limit":  intProp("每页条数，1～500，默认 50"),
 				"offset": intProp("偏移量，默认 0"),
 			}, nil)),
 		readTool(toolGetAsset, "读取资产档案",
-			"读取单个资产档案：类型、名称、地址、房号、面积、备注、启用状态、租赁状态与自定义字段 data。",
+			"读取单个资产档案：类型、名称、启用状态、租赁状态与字段值 data（地址、房号、面积、备注等普通字段都在 data 中）。",
 			objectSchema(map[string]any{
 				"id": stringProp("资产档案 id"),
 			}, []string{"id"})),
@@ -100,16 +99,12 @@ func batch1ToolDefinitions() []toolDefinition {
 				"confirm": boolProp("必须显式为 true，表示用户已确认删除这份档案"),
 			}, []string{"id", "confirm"})),
 		writeTool(toolUpdateAsset, "修改资产档案",
-			"修改既有资产档案：只覆盖调用方提供的字段，未提供的字段保持原值。area_sqm 显式传 null 表示清除面积；enabled 控制启用 / 停用；data 为自定义资产字段（键必须已在字段定义中，值为 null 删除该键）。写操作以 actor=tengshou-mcp 记入变更记录。",
+			"修改既有资产档案：只覆盖调用方提供的字段，未提供的字段保持原值。地址、房号、面积、备注等普通字段随 data 修改（浅合并，值为 null 删除该键）；enabled 控制启用 / 停用。写操作以 actor=tengshou-mcp 记入变更记录。",
 			objectSchema(map[string]any{
 				"id":         stringProp("资产档案 id"),
 				"asset_type": enumProp("house", "资产类型；目前只支持房产"),
 				"name":       stringProp("名称"),
-				"address":    stringProp("地址"),
-				"room_no":    stringProp("房号"),
-				"area_sqm":   map[string]any{"type": []string{"number", "null"}, "description": "建筑面积（㎡）；显式传 null 表示清除，省略保持原值"},
-				"note":       stringProp("备注"),
-				"data":       map[string]any{"type": "object", "additionalProperties": true, "description": "自定义资产字段值，键必须已在字段定义中；值为 null 删除该键"},
+				"data":       map[string]any{"type": "object", "additionalProperties": true, "description": "资产字段值（地址、房号、面积、备注等普通字段也在这里），浅合并；值为 null 删除该键"},
 				"enabled":    boolProp("是否启用（停用的房产不参与新建合同选择）"),
 			}, []string{"id"})),
 		destructiveTool(toolDeleteAsset, "删除资产档案",
@@ -327,28 +322,20 @@ func (s *Server) toolUpdateParty(ctx context.Context, args json.RawMessage) (jso
 	return s.api.Put(ctx, "/app/api/v1/parties/"+url.PathEscape(id), payload)
 }
 
-// assetWire decodes the app GET response; area_sqm is optional.
+// assetWire decodes the app GET response.
 type assetWire struct {
 	AssetType string         `json:"asset_type"`
 	Name      string         `json:"name"`
-	Address   string         `json:"address"`
-	RoomNo    string         `json:"room_no"`
-	AreaSqm   *float64       `json:"area_sqm"`
-	Note      string         `json:"note"`
 	Data      map[string]any `json:"data"`
 	Enabled   bool           `json:"enabled"`
 }
 
 type updateAssetArgs struct {
-	ID        string          `json:"id"`
-	AssetType *string         `json:"asset_type"`
-	Name      *string         `json:"name"`
-	Address   *string         `json:"address"`
-	RoomNo    *string         `json:"room_no"`
-	AreaSqm   json.RawMessage `json:"area_sqm"`
-	Note      *string         `json:"note"`
-	Data      map[string]any  `json:"data"`
-	Enabled   *bool           `json:"enabled"`
+	ID        string         `json:"id"`
+	AssetType *string        `json:"asset_type"`
+	Name      *string        `json:"name"`
+	Data      map[string]any `json:"data"`
+	Enabled   *bool          `json:"enabled"`
 }
 
 func (s *Server) toolUpdateAsset(ctx context.Context, args json.RawMessage) (json.RawMessage, error) {
@@ -368,15 +355,11 @@ func (s *Server) toolUpdateAsset(ctx context.Context, args json.RawMessage) (jso
 	if err := json.Unmarshal(raw, &existing); err != nil {
 		return nil, fmt.Errorf("解析资产档案失败：%w", err)
 	}
-	// 服务层在更新时总会写回名称 / 地址 / 房号 / 备注并清空未提交的面积，
-	// 所以未提供的字段必须回填原值。
+	// 服务层更新时总会写回名称并保持未提交的启用状态；data 未提供时保持
+	// 原值（不回传已归档字段的旧键，避免被当成未知键拒绝）。
 	payload := map[string]any{
 		"asset_type": existing.AssetType,
 		"name":       existing.Name,
-		"address":    existing.Address,
-		"room_no":    existing.RoomNo,
-		"area_sqm":   existing.AreaSqm,
-		"note":       existing.Note,
 		"enabled":    existing.Enabled,
 	}
 	if in.AssetType != nil {
@@ -385,33 +368,12 @@ func (s *Server) toolUpdateAsset(ctx context.Context, args json.RawMessage) (jso
 	if in.Name != nil {
 		payload["name"] = strings.TrimSpace(*in.Name)
 	}
-	if in.Address != nil {
-		payload["address"] = strings.TrimSpace(*in.Address)
-	}
-	if in.RoomNo != nil {
-		payload["room_no"] = strings.TrimSpace(*in.RoomNo)
-	}
-	if in.Note != nil {
-		payload["note"] = strings.TrimSpace(*in.Note)
-	}
 	if in.Enabled != nil {
 		payload["enabled"] = *in.Enabled
 	}
 	if in.Data != nil {
-		// 服务层在既有 data 上浅合并；值为 null 的键会被删除。未提供的
-		// data 不回传，避免把已归档字段的旧键重新提交成未知键。
+		// 服务层在既有 data 上浅合并；值为 null 的键会被删除。
 		payload["data"] = in.Data
-	}
-	if area := bytes.TrimSpace(in.AreaSqm); len(area) > 0 {
-		if bytes.Equal(area, []byte("null")) {
-			payload["area_sqm"] = nil
-		} else {
-			var value float64
-			if err := json.Unmarshal(area, &value); err != nil {
-				return nil, fmt.Errorf("area_sqm 必须是数字或 null：%w", err)
-			}
-			payload["area_sqm"] = value
-		}
 	}
 	return s.api.Put(ctx, "/app/api/v1/assets/"+url.PathEscape(id), payload)
 }

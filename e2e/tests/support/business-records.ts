@@ -180,7 +180,7 @@ export async function createAsset(
   await dialog.locator("#f_asset_name").fill(ASSET_VALUES.name);
   await dialog.locator("#f_asset_address").fill(ASSET_VALUES.address);
   await dialog.locator("#f_asset_room_no").fill(ASSET_VALUES.room_no);
-  await dialog.locator("#f_asset_area").fill(ASSET_VALUES.area);
+  await dialog.locator("#f_asset_area_sqm").fill(ASSET_VALUES.area);
   await frames?.capture(
     `② 录入出租房产：${ASSET_VALUES.name} 房号 ${ASSET_VALUES.room_no}，${ASSET_VALUES.area} 平方米`,
     {
@@ -189,7 +189,7 @@ export async function createAsset(
         dialog.locator("#f_asset_name"),
         dialog.locator("#f_asset_address"),
         dialog.locator("#f_asset_room_no"),
-        dialog.locator("#f_asset_area"),
+        dialog.locator("#f_asset_area_sqm"),
       ],
     },
   );
@@ -209,7 +209,8 @@ export interface ContractDetailView {
   contract: { contract_no: string; status: string; amount: number };
   party_a?: { name: string };
   party_b?: { name: string };
-  asset?: { name: string; room_no: string };
+  /** 资产档案：字段值（地址/房号/面积等）在 data 中；名称是内核列。 */
+  asset?: { name: string; data: Record<string, unknown> };
 }
 
 export interface CreatedContract {

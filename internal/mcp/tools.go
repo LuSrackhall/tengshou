@@ -63,15 +63,15 @@ func toolDefinitions() []toolDefinition {
 			objectSchema(map[string]any{
 				"entity": enumProp("contract", "party", "实体；省略时同时返回合同与档案两组字段"),
 			}, nil)),
-		readTool(toolListParties, "查询相对方档案",
-			"按姓名 / 证件号 / 电话搜索相对方档案，返回分页列表与动态字段 data。",
+		readTool(toolListParties, "查询档案",
+			"按姓名 / 证件号 / 电话搜索档案，返回分页列表与动态字段 data。",
 			objectSchema(map[string]any{
 				"q":      stringProp("关键词（姓名 / 证件号 / 电话）"),
 				"limit":  intProp("每页条数，1～500，默认 50"),
 				"offset": intProp("偏移量，默认 0"),
 			}, nil)),
-		readTool(toolGetParty, "读取相对方档案",
-			"读取单个相对方档案，包含类型、证件号、电话、地址、备注与动态字段 data。",
+		readTool(toolGetParty, "读取档案",
+			"读取单个档案，包含类型、证件号、电话、地址、备注与动态字段 data。",
 			objectSchema(map[string]any{
 				"id": stringProp("相对方 id"),
 			}, []string{"id"})),
@@ -142,8 +142,8 @@ func toolDefinitions() []toolDefinition {
 				"group":       stringProp("合同表单分组，例如 租期 / 租金与押金；留空归入「其他约定」"),
 				"note":        stringProp("说明"),
 			}, []string{"entity", "key", "label", "type"})),
-		writeTool(toolCreateParty, "新建相对方档案",
-			"新建相对方档案（个人或单位），可同时写入动态字段 data。新建档案必须提供证件号（身份证号 / 统一社会信用代码）；会套用字段默认值；同名或同证件号档案只提醒不阻断。写操作以 actor=tengshou-mcp 记入变更记录。",
+		writeTool(toolCreateParty, "新建档案",
+			"新建档案（个人或单位），可同时写入动态字段 data。新建档案必须提供证件号（身份证号 / 统一社会信用代码）；会套用字段默认值；同名或同证件号档案只提醒不阻断。写操作以 actor=tengshou-mcp 记入变更记录。",
 			objectSchema(map[string]any{
 				"name":      stringProp("姓名或单位名称"),
 				"kind":      enumProp("person", "organization", "个人或单位，默认 person"),

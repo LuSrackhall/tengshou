@@ -379,14 +379,14 @@ func (s *Service) buildContract(ctx context.Context, in ContractInput, existing 
 		case 0:
 			if in.CreateParty == nil || *in.CreateParty {
 				if dryRun {
-					warnings = append(warnings, fmt.Sprintf("将新建相对方档案「%s」", name))
+					warnings = append(warnings, fmt.Sprintf("将新建档案「%s」", name))
 				} else {
 					party, err := s.createParty(ctx, name)
 					if err != nil {
 						return model.Contract{}, "", nil, err
 					}
 					contract.PartyBID = party.ID
-					warnings = append(warnings, fmt.Sprintf("已新建相对方档案「%s」，可在档案页补充信息", name))
+					warnings = append(warnings, fmt.Sprintf("已新建档案「%s」，可在档案页补充信息", name))
 				}
 			} else {
 				validation.add(model.FieldPartyB, "相对方", fmt.Sprintf("档案中不存在「%s」", name))
@@ -555,7 +555,7 @@ func (s *Service) createParty(ctx context.Context, name string) (model.Party, er
 		return model.Party{}, err
 	}
 	s.logChange(ctx, model.ChangeEntityParty, party.ID, model.ChangeActionCreate,
-		fmt.Sprintf("新建相对方档案「%s」（合同录入时自动建立）", party.Name),
+		fmt.Sprintf("新建档案「%s」（合同录入时自动建立）", party.Name),
 		[]model.FieldChange{{Field: model.FieldPartyName, Label: "名称", Old: "", New: party.Name}})
 	return party, nil
 }

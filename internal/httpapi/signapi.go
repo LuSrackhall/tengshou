@@ -66,7 +66,7 @@ func (s *Server) handleAppCreateSignatureSession(w http.ResponseWriter, r *http.
 	}
 	if partyID == "" {
 		writeError(w, http.StatusUnprocessableEntity, "missing_party",
-			"合同还没有相对方档案，无法确定签名人")
+			"合同还没有乙方（租户）档案，无法确定签名人")
 		return
 	}
 	party, err := s.opts.Reader.GetParty(r.Context(), partyID)
@@ -249,7 +249,7 @@ func (s *Server) handleSignPage(w http.ResponseWriter, r *http.Request) {
 			if sess.ContractID == "" {
 				// Archive-level signature: the phone page is about the party,
 				// not a contract.
-				data.ContractTitle = "相对方档案签名"
+				data.ContractTitle = "档案签名"
 			}
 			data.ExpiresAt = sess.ExpiresAt.Format(time.RFC3339)
 			switch sess.State {

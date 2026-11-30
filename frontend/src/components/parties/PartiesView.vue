@@ -1,5 +1,5 @@
 <script setup lang="ts">
-// 相对方档案（阶段 1 迁移）：工具栏搜索、台账表格、行操作与新建/编辑弹窗。
+// 档案（阶段 1 迁移）：工具栏搜索、台账表格、行操作与新建/编辑弹窗。
 // 结构与 app.js renderParties 的输出一致（toolbar / summary / data-table /
 // actions 类名不变），数据走 frontend/src/api 的 typed 端点。
 //
@@ -190,7 +190,7 @@ onBeforeUnmount(() => {
               </td>
             </tr>
             <tr v-if="!parties.length">
-              <td class="empty" :colspan="tableFields.length + 1">还没有相对方档案。</td>
+              <td class="empty" :colspan="tableFields.length + 1">还没有档案。</td>
             </tr>
           </tbody>
         </template>

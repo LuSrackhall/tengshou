@@ -4,7 +4,7 @@
 // 默认单位、可切换）、名称（必填）、证件号（必填，单位=统一社会信用代码）、
 // 电话（选填）；建档走与档案页一致的 POST /parties 接口与校验（422 逐字段
 // 错误就地展示，变更记录 entity=party 由服务端写入）。建档后提示可稍后到
-// 「相对方档案」上传公章/签名章。
+// 「档案」上传公章/签名章。
 import { computed, ref } from "vue";
 import { ApiError } from "../../api/client";
 import { createParty } from "../../api/endpoints";
@@ -129,7 +129,7 @@ async function submitQuick(): Promise<void> {
     });
     createdParties.value = [result.item, ...createdParties.value];
     emit("update:modelValue", result.item.id);
-    toast("甲方档案已新建并选中");
+    toast("档案已新建并选中");
     const warnings = result.warnings ?? [];
     if (warnings.length) {
       window.setTimeout(() => toast(warnings.join("；"), true), 350);
@@ -156,9 +156,12 @@ async function submitQuick(): Promise<void> {
         {{ party.name }}（{{ kindLabel(party.kind) }}）
       </option>
     </select>
+    <span v-if="!allParties.length" id="partyAEmptyHint" class="help">
+      暂无档案，可快速新建一条
+    </span>
     <div class="picker-actions">
       <button type="button" id="quickCreatePartyABtn" class="link" @click="toggleQuick">
-        {{ creating ? "收起快速新建" : "快速新建甲方档案" }}
+        {{ creating ? "收起快速新建" : "快速新建档案" }}
       </button>
     </div>
     <div v-if="creating" class="picker-create">
@@ -181,7 +184,7 @@ async function submitQuick(): Promise<void> {
       <button type="button" class="primary" :disabled="saving" @click="submitQuick">建档并选中</button>
     </div>
     <span v-if="quickCreatedSelected" id="partyASealHint" class="help">
-      如需合同使用甲方公章/签名章，可稍后到「相对方档案」上传。
+      如需合同使用甲方公章/签名章，可稍后到「档案」上传。
     </span>
     <span class="help">本方档案默认带出，可切换；模板里的甲方名称、证件号与甲方公章按此档案取用。</span>
   </div>

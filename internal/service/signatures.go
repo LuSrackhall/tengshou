@@ -160,7 +160,7 @@ func (s *Service) ReusePartyArchiveSignature(ctx context.Context, contractID, pa
 	party, err := s.rd.GetParty(ctx, partyID)
 	if err != nil {
 		if isNotFound(err) {
-			return model.Signature{}, business("not_found", "相对方档案不存在")
+			return model.Signature{}, business("not_found", "档案不存在")
 		}
 		return model.Signature{}, err
 	}

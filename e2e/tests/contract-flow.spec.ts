@@ -1,6 +1,6 @@
 // 场景 A：合同主流程（最小但完整可用）。
 //
-// 业务含义：用户从「导入自己的模板」开始，在界面里新建字段、新建相对方档案、
+// 业务含义：用户从「导入自己的模板」开始，在界面里新建字段、新建档案、
 // 新建并保存合同草稿；服务端预检通过后预览确认版式，生成 PDF 并下载。
 // 全程只驱动发布形态的 tengshou-cli serve（go:embed 的界面资源），
 // 同时断言浏览器控制台没有错误。
@@ -92,7 +92,7 @@ test.describe("场景 A：合同主流程", () => {
       await shot(page, testInfo, "03-字段已新建");
     });
 
-    await test.step("界面新建相对方档案", async () => {
+    await test.step("界面新建档案", async () => {
       await page.locator('#tabs button[data-tab="parties"]').click();
       await expect(page.locator("#view-parties")).toHaveClass(/active/);
       await page.locator("#newPartyBtn").click();

@@ -35,7 +35,7 @@ const sourceClosed = computed(() => props.sourceMissing && !props.source);
     签名与公章不会沿用，生成 PDF 前需按新内容重新采集。
   </div>
   <div v-else-if="partyB" class="renewal-banner">
-    以相对方档案「{{ partyB.name }}」新建合同：
+    以档案「{{ partyB.name }}」新建合同：
     仅带出档案信息，不复制旧合同内容；模板与字段由你选择，保存后按正常流程采集签名。
   </div>
 </template>

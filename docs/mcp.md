@@ -257,8 +257,8 @@ destructiveHint=false`。
 | `tengshou_status` | 无 | 服务是否可用、版本 / schema、统计、年度计数、MCP 写开关 |
 | `tengshou_get_data_schema` | 无 | `tengshou.data.v1` 字段说明（机器可读） |
 | `tengshou_list_fields` | `entity`（contract / party） | 动态字段定义：类型、必填、选项、默认值、台账 / 模板开关 |
-| `tengshou_list_parties` | `q`、`limit`、`offset` | 搜索相对方档案 |
-| `tengshou_get_party` | `id` | 单个相对方档案（含 `data`） |
+| `tengshou_list_parties` | `q`、`limit`、`offset` | 搜索档案 |
+| `tengshou_get_party` | `id` | 单个档案（含 `data`） |
 | `tengshou_list_contracts` | `year`、`status`、`q`、`limit`、`offset` | 合同列表；`status` 支持 draft/active/terminated/archived；`year` 省略即跨年查询 |
 | `tengshou_get_contract` | `id` | 合同详情：双方、模板版本、签名资产、公章关联、PDF 记录 |
 | `tengshou_list_signature_assets` | `contract_id`、`q`、`limit`、`offset` | 签名状态与 `content_sha256`（不含图片内容） |
@@ -274,7 +274,7 @@ destructiveHint=false`。
 | 工具 | 主要参数 | 用途 |
 | --- | --- | --- |
 | `tengshou_create_field` | `entity`、`key`、`label`、`type`、`required`、`default_value`、`options`、`group`、`in_ledger`、`in_template`、`note` | 新建动态字段，立即用于表单 / Excel / 模板；`group` 指定合同表单分组（留空归「其他约定」） |
-| `tengshou_create_party` | `name`、`kind`、`id_number`、`phone`、`address`、`note`、`data` | 新建相对方档案 |
+| `tengshou_create_party` | `name`、`kind`、`id_number`、`phone`、`address`、`note`、`data` | 新建档案 |
 | `tengshou_update_party` | `id` + 可选 `kind`、`name`、`id_number`、`phone`、`address`、`note`、`data` | 修改档案；只覆盖提供的字段，`data` 浅合并、值为 `null` 删除该键 |
 | `tengshou_delete_party`（破坏性） | `id`、`confirm=true` | 删除未被合同引用的档案；被引用返回 `in_use` |
 | `tengshou_update_asset` | `id` + 可选 `asset_type`、`name`、`address`、`room_no`、`area_sqm`、`note`、`enabled` | 修改房产档案；只覆盖提供的字段，`area_sqm=null` 清除面积 |
@@ -359,7 +359,7 @@ agent 不代为签名或激活。
 | `missing_seal` | 模板有公章位，但没有可用公章，或公章图片文件缺失 | 在「公章」页导入 / 重新导入公章，并在模板标定中指定 |
 | `content_changed` | 签名采集后合同内容被修改，旧签名不能自动复用 | 重新采集签名；若确认内容未实质变化且用户明确同意，可用 `allow_stale_signature=true` |
 | `missing_field` | 合同或相对方的必填字段为空 | 补齐字段后重新预检 |
-| `missing_party` | 合同缺少相对方（乙方）档案，或模板引用甲方但合同未关联甲方 | 关联或新建相对方档案，或补齐甲方信息 |
+| `missing_party` | 合同缺少相对方（乙方）档案，或模板引用甲方但合同未关联甲方 | 关联或新建档案，或补齐甲方信息 |
 | 其它 `code` | 服务端新增的阻断项 | 按 `message` 提示处理，不要绕过预检直接生成 |
 
 ## 返回结构
@@ -474,7 +474,7 @@ agent 不代为签名或激活。
     "status": "draft",
     "party_b_id": "pty_..."
   },
-  "warnings": ["已新建相对方档案「王五」，可在档案页补充信息"]
+  "warnings": ["已新建档案「王五」，可在档案页补充信息"]
 }
 ```
 

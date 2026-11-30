@@ -1,5 +1,5 @@
 <script setup lang="ts">
-// 相对方档案升级（v0.2）：证件照正反面与档案级手写签名。
+// 档案升级（v0.2）：证件照正反面与档案级手写签名。
 //
 // 证件照经 POST /parties/{id}/id-photos/{side} 上传，服务端压缩为 JPEG；
 // 档案签名通过局域网扫码采集（POST /parties/{id}/signature-sessions），

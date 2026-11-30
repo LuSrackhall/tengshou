@@ -80,7 +80,7 @@ func (s *Server) handleSchema(w http.ResponseWriter, r *http.Request) {
 			{
 				Name:        "party",
 				Path:        "/api/v1/parties, /api/v1/parties/{id}",
-				Description: "相对方档案（个人或组织）。",
+				Description: "档案（个人或组织）。",
 				Fields: []fieldDoc{
 					{"id", "string", "稳定标识"},
 					{"kind", "string", "person 或 organization"},

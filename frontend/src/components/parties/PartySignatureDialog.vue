@@ -1,6 +1,6 @@
 <script setup lang="ts">
 // 档案级签名采集对话框（v0.2）：手机与电脑同一局域网，扫码手写一次，
-// 签名存入相对方档案并长期复用。一次性令牌与合同签名共用 /sign/* 基础设施；
+// 签名存入档案并长期复用。一次性令牌与合同签名共用 /sign/* 基础设施；
 // 会话生命周期由 useQrSession 共用，弹窗外壳用 ui/ModalDialog。
 import { onMounted } from "vue";
 import {

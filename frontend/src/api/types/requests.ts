@@ -36,7 +36,7 @@ import type {
 
 // ---------- 相对方 ----------
 
-/** PartyInput：保存相对方档案（新建/更新共用）。 */
+/** PartyInput：保存档案（新建/更新共用）。 */
 export interface PartyInput {
   id?: string;
   kind: PartyKind;

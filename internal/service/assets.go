@@ -12,27 +12,37 @@ import (
 
 // AssetInput is the editable payload for a property (asset) archive. AreaSqm
 // nil clears the optional area on update; Enabled nil keeps the current switch
-// (disable/enable is an explicit action, not an implicit form default).
+// (disable/enable is an explicit action, not an implicit form default). Data
+// carries user-defined asset field values by field key; built-in asset fields
+// stay in their typed columns.
 type AssetInput struct {
-	ID        string   `json:"id"`
-	AssetType string   `json:"asset_type"`
-	Name      string   `json:"name"`
-	Address   string   `json:"address"`
-	RoomNo    string   `json:"room_no"`
-	AreaSqm   *float64 `json:"area_sqm"`
-	Note      string   `json:"note"`
-	Enabled   *bool    `json:"enabled"`
+	ID        string         `json:"id"`
+	AssetType string         `json:"asset_type"`
+	Name      string         `json:"name"`
+	Address   string         `json:"address"`
+	RoomNo    string         `json:"room_no"`
+	AreaSqm   *float64       `json:"area_sqm"`
+	Note      string         `json:"note"`
+	Data      map[string]any `json:"data"`
+	Enabled   *bool          `json:"enabled"`
 }
 
-// assetFieldLabels 是资产档案变更记录的字段中文名。
-var assetFieldLabels = map[string]string{
-	"asset_type": "资产类型",
-	"name":       "名称",
-	"address":    "地址",
-	"room_no":    "房号",
-	"area_sqm":   "面积（㎡）",
-	"note":       "备注",
-	"enabled":    "启用状态",
+// assetFieldLabels 是资产档案变更记录的字段中文名：内置列由固定映射提供，
+// 用户自定义字段的标签从字段定义补充。
+func (s *Service) assetFieldLabels(ctx context.Context) map[string]string {
+	labels := map[string]string{
+		"asset_type": "资产类型",
+		"name":       "名称",
+		"address":    "地址",
+		"room_no":    "房号",
+		"area_sqm":   "面积（㎡）",
+		"note":       "备注",
+		"enabled":    "启用状态",
+	}
+	for key, label := range s.fieldLabels(ctx, model.FieldEntityAsset) {
+		labels[key] = label
+	}
+	return labels
 }
 
 // ListAssets returns property archives matching f.
@@ -81,19 +91,25 @@ func (s *Service) SaveAsset(ctx context.Context, in AssetInput) (model.Asset, []
 				summary = fmt.Sprintf("停用房产档案「%s」", asset.Name)
 			}
 		}
-		changes = diffValueMaps(assetValues(existing), assetValues(&asset), assetFieldLabels)
+		changes = diffValueMaps(s.assetValues(ctx, existing), s.assetValues(ctx, &asset),
+			s.assetFieldLabels(ctx))
 	} else {
-		changes = changesFromValues(assetValues(&asset), assetFieldLabels)
+		changes = changesFromValues(s.assetValues(ctx, &asset), s.assetFieldLabels(ctx))
 	}
 	s.logChange(ctx, model.ChangeEntityAsset, asset.ID, action, summary, changes)
 	return asset, warnings, nil
 }
 
 func (s *Service) buildAsset(ctx context.Context, in AssetInput, existing *model.Asset) (model.Asset, []string, error) {
+	fields, err := s.rd.ListFieldDefinitions(ctx, model.FieldEntityAsset, false)
+	if err != nil {
+		return model.Asset{}, nil, err
+	}
 	validation := &ValidationErrors{}
-	asset := model.Asset{AssetType: model.AssetTypeHouse, Enabled: true}
+	asset := model.Asset{AssetType: model.AssetTypeHouse, Enabled: true, Data: map[string]any{}}
 	if existing != nil {
 		asset = *existing
+		asset.Data = copyData(existing.Data)
 	}
 	if assetType, ok := normalizeAssetType(in.AssetType); ok {
 		asset.AssetType = assetType
@@ -124,6 +140,12 @@ func (s *Service) buildAsset(ctx context.Context, in AssetInput, existing *model
 	if in.Enabled != nil {
 		asset.Enabled = *in.Enabled
 	}
+	// 动态字段：仅校验与当前资产类型匹配的定义；未知键拒绝，类型/必填与
+	// 相对方同口径；内置字段（名称/地址/房号/面积/备注）的必填由用户在
+	// 字段页配置，名称系统必填锁定。
+	applicable := applicableAssetFields(fields, asset.AssetType)
+	applyDynamicFieldInput(applicable, asset.Data, in.Data, existing == nil, validation)
+	validateAssetBuiltInRequired(applicable, &asset, validation)
 	if err := validation.errOrNil(); err != nil {
 		return model.Asset{}, nil, err
 	}
@@ -143,6 +165,57 @@ func (s *Service) buildAsset(ctx context.Context, in AssetInput, existing *model
 		}
 	}
 	return asset, warnings, nil
+}
+
+// applicableAssetFields keeps the definitions that apply to one asset type:
+// an empty AppliesTo means every type, a concrete value restricts the field to
+// that type. Only house exists today; the filter keeps later types additive.
+func applicableAssetFields(fields []model.FieldDefinition, assetType string) []model.FieldDefinition {
+	out := make([]model.FieldDefinition, 0, len(fields))
+	for _, field := range fields {
+		if field.AppliesTo != "" && field.AppliesTo != assetType {
+			continue
+		}
+		out = append(out, field)
+	}
+	return out
+}
+
+// validateAssetBuiltInRequired enforces the user-configurable required flag on
+// built-in asset fields. The name is always required (checked above), so it is
+// skipped here to avoid a duplicate error.
+func validateAssetBuiltInRequired(fields []model.FieldDefinition, asset *model.Asset, v *ValidationErrors) {
+	for _, field := range fields {
+		if !field.BuiltIn || !field.Required || field.Key == model.FieldAssetName {
+			continue
+		}
+		switch field.Key {
+		case model.FieldAssetAddress, model.FieldAssetRoomNo, model.FieldAssetAreaSqm, model.FieldAssetNote:
+			if isBlank(assetBuiltInValue(asset, field.Key)) {
+				v.add(field.Key, field.Label, "必填")
+			}
+		}
+	}
+}
+
+// assetBuiltInValue returns the column value behind one built-in asset field.
+func assetBuiltInValue(asset *model.Asset, key string) any {
+	switch key {
+	case model.FieldAssetName:
+		return asset.Name
+	case model.FieldAssetAddress:
+		return asset.Address
+	case model.FieldAssetRoomNo:
+		return asset.RoomNo
+	case model.FieldAssetAreaSqm:
+		if asset.AreaSqm == nil {
+			return nil
+		}
+		return *asset.AreaSqm
+	case model.FieldAssetNote:
+		return asset.Note
+	}
+	return nil
 }
 
 // DeleteAsset removes a property archive that no contract references.
@@ -187,7 +260,7 @@ func assetTypeLabel(kind string) string {
 	return kind
 }
 
-func assetValues(asset *model.Asset) map[string]string {
+func (s *Service) assetValues(ctx context.Context, asset *model.Asset) map[string]string {
 	area := ""
 	if asset.AreaSqm != nil {
 		area = strconv.FormatFloat(*asset.AreaSqm, 'f', -1, 64)
@@ -196,7 +269,7 @@ func assetValues(asset *model.Asset) map[string]string {
 	if asset.Enabled {
 		enabled = "是"
 	}
-	return map[string]string{
+	values := map[string]string{
 		"asset_type": assetTypeLabel(asset.AssetType),
 		"name":       asset.Name,
 		"address":    asset.Address,
@@ -205,6 +278,17 @@ func assetValues(asset *model.Asset) map[string]string {
 		"note":       asset.Note,
 		"enabled":    enabled,
 	}
+	fields, err := s.rd.ListFieldDefinitions(ctx, model.FieldEntityAsset, true)
+	if err != nil {
+		return values
+	}
+	for _, field := range fields {
+		if field.BuiltIn {
+			continue
+		}
+		values[field.Key] = displayValue(asset.Data[field.Key])
+	}
+	return values
 }
 
 // changesFromValues lists non-empty values in key order; used for create

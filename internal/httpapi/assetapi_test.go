@@ -3,6 +3,7 @@ package httpapi_test
 import (
 	"encoding/json"
 	"net/http"
+	"strings"
 	"testing"
 )
 
@@ -116,5 +117,139 @@ func TestAppAssetValidationErrors(t *testing.T) {
 	resp, body = f.appRequest(t, http.MethodGet, "/app/api/v1/assets?status=archived", nil, nil)
 	if resp.StatusCode != http.StatusBadRequest {
 		t.Fatalf("invalid status = %d body=%s", resp.StatusCode, body)
+	}
+}
+
+// TestAppAssetDynamicFields covers the asset dynamic-field contract end to
+// end: the fields payload exposes the asset entity, asset fields are created
+// through the same endpoint as contract/party fields, data round-trips through
+// POST/GET/PUT and required/unknown keys surface as 422 field errors.
+func TestAppAssetDynamicFields(t *testing.T) {
+	f := newFixture(t)
+
+	resp, body := f.appRequest(t, http.MethodGet, "/app/api/v1/fields", nil, nil)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("list fields: %d %s", resp.StatusCode, body)
+	}
+	var grouped struct {
+		Asset []map[string]any `json:"asset"`
+	}
+	if err := json.Unmarshal(body, &grouped); err != nil {
+		t.Fatalf("decode fields: %v body=%s", err, body)
+	}
+	if len(grouped.Asset) != 5 {
+		t.Fatalf("asset built-in fields = %d, want 5", len(grouped.Asset))
+	}
+
+	resp, body = f.appRequest(t, http.MethodPost, "/app/api/v1/fields", map[string]any{
+		"entity": "asset", "key": "orientation", "label": "朝向", "type": "text",
+		"required": true, "applies_to": "house",
+	}, nil)
+	if resp.StatusCode != http.StatusCreated {
+		t.Fatalf("create asset field: %d %s", resp.StatusCode, body)
+	}
+	if !strings.Contains(string(body), `"applies_to":"house"`) {
+		t.Fatalf("created field missing applies_to: %s", body)
+	}
+	resp, body = f.appRequest(t, http.MethodPost, "/app/api/v1/fields", map[string]any{
+		"entity": "asset", "key": "decor", "label": "装修", "type": "text",
+	}, nil)
+	if resp.StatusCode != http.StatusCreated {
+		t.Fatalf("create optional asset field: %d %s", resp.StatusCode, body)
+	}
+
+	decodeValidation := func(t *testing.T, body []byte) map[string]string {
+		t.Helper()
+		var payload struct {
+			Error struct {
+				Code   string `json:"code"`
+				Fields []struct {
+					Field   string `json:"field"`
+					Message string `json:"message"`
+				} `json:"fields"`
+			} `json:"error"`
+		}
+		if err := json.Unmarshal(body, &payload); err != nil {
+			t.Fatalf("decode validation: %v body=%s", err, body)
+		}
+		if payload.Error.Code != "validation" {
+			t.Fatalf("error code = %q body=%s", payload.Error.Code, body)
+		}
+		out := map[string]string{}
+		for _, field := range payload.Error.Fields {
+			out[field.Field] = field.Message
+		}
+		return out
+	}
+
+	resp, body = f.appRequest(t, http.MethodPost, "/app/api/v1/assets", map[string]any{
+		"name": "缺朝向房产", "data": map[string]any{},
+	}, nil)
+	if resp.StatusCode != http.StatusUnprocessableEntity {
+		t.Fatalf("missing required status = %d body=%s", resp.StatusCode, body)
+	}
+	if fields := decodeValidation(t, body); fields["orientation"] != "必填" {
+		t.Fatalf("required validation = %v", fields)
+	}
+
+	resp, body = f.appRequest(t, http.MethodPost, "/app/api/v1/assets", map[string]any{
+		"name": "幸福里 1-101", "data": map[string]any{"orientation": "朝南", "decor": "精装"},
+	}, nil)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("create asset: %d %s", resp.StatusCode, body)
+	}
+	created := decodeAppItem(t, body)
+	id, _ := created["id"].(string)
+	data, _ := created["data"].(map[string]any)
+	if data["orientation"] != "朝南" {
+		t.Fatalf("created data = %#v body=%s", created["data"], body)
+	}
+
+	resp, body = f.appRequest(t, http.MethodGet, "/app/api/v1/assets/"+id, nil, nil)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("get asset: %d %s", resp.StatusCode, body)
+	}
+	var fetched map[string]any
+	if err := json.Unmarshal(body, &fetched); err != nil {
+		t.Fatalf("decode get: %v", err)
+	}
+	if fetched["data"].(map[string]any)["orientation"] != "朝南" {
+		t.Fatalf("fetched data = %#v", fetched["data"])
+	}
+
+	resp, body = f.appRequest(t, http.MethodPost, "/app/api/v1/assets", map[string]any{
+		"name": "未知键房产", "data": map[string]any{"nope": "x"},
+	}, nil)
+	if resp.StatusCode != http.StatusUnprocessableEntity {
+		t.Fatalf("unknown key status = %d body=%s", resp.StatusCode, body)
+	}
+	if fields := decodeValidation(t, body); !strings.Contains(fields["nope"], "字段未定义") {
+		t.Fatalf("unknown key validation = %v", fields)
+	}
+
+	resp, body = f.appRequest(t, http.MethodPut, "/app/api/v1/assets/"+id, map[string]any{
+		"name": "幸福里 1-101", "data": map[string]any{"decor": ""},
+	}, nil)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("clear data: %d %s", resp.StatusCode, body)
+	}
+	updated := decodeAppItem(t, body)
+	updatedData, _ := updated["data"].(map[string]any)
+	if _, ok := updatedData["decor"]; ok {
+		t.Fatalf("decor should be cleared: %#v", updated["data"])
+	}
+	if updatedData["orientation"] != "朝南" {
+		t.Fatalf("orientation should be kept: %#v", updated["data"])
+	}
+
+	// 必填字段不能被清空。
+	resp, body = f.appRequest(t, http.MethodPut, "/app/api/v1/assets/"+id, map[string]any{
+		"name": "幸福里 1-101", "data": map[string]any{"orientation": ""},
+	}, nil)
+	if resp.StatusCode != http.StatusUnprocessableEntity {
+		t.Fatalf("clear required status = %d body=%s", resp.StatusCode, body)
+	}
+	if fields := decodeValidation(t, body); fields["orientation"] != "必填" {
+		t.Fatalf("clear required validation = %v", fields)
 	}
 }

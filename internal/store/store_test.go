@@ -660,3 +660,126 @@ func TestLatestSuccessfulDocumentUsesInsertionOrder(t *testing.T) {
 		t.Fatalf("latest = %s, want %s (insertion order; id order would pick %s)", got.ID, second.ID, first.ID)
 	}
 }
+
+// TestMigrationAddsAssetFields simulates a database created before the asset
+// dynamic-field migration (schema version 15): field_definitions still has the
+// old entity CHECK and no applies_to column, assets has no data_json. The
+// upgrade must rebuild the field table without losing rows, add the column,
+// seed the five built-in asset definitions and leave legacy asset data intact.
+func TestMigrationAddsAssetFields(t *testing.T) {
+	st, path := openStore(t)
+	ctx := context.Background()
+	legacyField := model.FieldDefinition{
+		Entity: model.FieldEntityContract, Key: "legacy_before_asset", Label: "旧字段", Type: "text",
+	}
+	if err := st.PutFieldDefinition(ctx, &legacyField); err != nil {
+		t.Fatal(err)
+	}
+	legacyAsset := model.Asset{Name: "旧房产", Address: "旧地址", Enabled: true}
+	if err := st.PutAsset(ctx, &legacyAsset); err != nil {
+		t.Fatal(err)
+	}
+	st.Close()
+
+	db, err := sql.Open("sqlite", "file:"+path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Rebuild field_definitions into its v15 shape (old entity CHECK, no
+	// applies_to), drop assets.data_json and forget the v16 migration.
+	if _, err := db.Exec(`
+		CREATE TABLE field_definitions_v15 (
+			id            TEXT PRIMARY KEY,
+			entity        TEXT NOT NULL CHECK (entity IN ('contract', 'party')),
+			key           TEXT NOT NULL,
+			label         TEXT NOT NULL,
+			type          TEXT NOT NULL,
+			required      INTEGER NOT NULL DEFAULT 0,
+			default_value TEXT NOT NULL DEFAULT '',
+			options_json  TEXT NOT NULL DEFAULT '[]',
+			in_ledger     INTEGER NOT NULL DEFAULT 1,
+			in_template   INTEGER NOT NULL DEFAULT 1,
+			built_in      INTEGER NOT NULL DEFAULT 0,
+			archived      INTEGER NOT NULL DEFAULT 0,
+			sort_order    INTEGER NOT NULL DEFAULT 0,
+			note          TEXT NOT NULL DEFAULT '',
+			created_at    TEXT NOT NULL,
+			updated_at    TEXT NOT NULL,
+			group_name    TEXT NOT NULL DEFAULT '',
+			UNIQUE (entity, key)
+		);
+		INSERT INTO field_definitions_v15 (
+			id, entity, key, label, type, required, default_value, options_json,
+			in_ledger, in_template, built_in, archived, sort_order, note,
+			created_at, updated_at, group_name
+		)
+		SELECT
+			id, entity, key, label, type, required, default_value, options_json,
+			in_ledger, in_template, built_in, archived, sort_order, note,
+			created_at, updated_at, group_name
+		FROM field_definitions WHERE entity IN ('contract', 'party');
+		DROP TABLE field_definitions;
+		ALTER TABLE field_definitions_v15 RENAME TO field_definitions;
+		CREATE INDEX IF NOT EXISTS idx_fields_entity ON field_definitions (entity, archived, sort_order);
+		ALTER TABLE assets DROP COLUMN data_json;
+		DELETE FROM schema_migrations WHERE version = 16;
+	`); err != nil {
+		t.Fatalf("simulate v15 database: %v", err)
+	}
+	db.Close()
+
+	upgraded, err := store.Open(path)
+	if err != nil {
+		t.Fatalf("upgrade v15 database: %v", err)
+	}
+	defer upgraded.Close()
+	if v, _ := upgraded.SchemaVersion(); v != store.LatestSchemaVersion() {
+		t.Fatalf("schema version = %d, want %d", v, store.LatestSchemaVersion())
+	}
+	reader := mustReader(t, upgraded)
+
+	kept, err := reader.GetFieldDefinition(ctx, legacyField.ID)
+	if err != nil {
+		t.Fatalf("legacy field lost by rebuild: %v", err)
+	}
+	if kept.Key != "legacy_before_asset" || kept.AppliesTo != "" {
+		t.Fatalf("legacy field changed: %+v", kept)
+	}
+
+	builtInKeys := []string{
+		model.FieldAssetName, model.FieldAssetAddress, model.FieldAssetRoomNo,
+		model.FieldAssetAreaSqm, model.FieldAssetNote,
+	}
+	for _, key := range builtInKeys {
+		field, err := reader.GetFieldByKey(ctx, model.FieldEntityAsset, key)
+		if err != nil {
+			t.Fatalf("seeded asset field %s: %v", key, err)
+		}
+		if !field.BuiltIn || field.Archived {
+			t.Fatalf("asset field %s = %+v, want active built-in", key, field)
+		}
+		wantRequired := key == model.FieldAssetName
+		if field.Required != wantRequired {
+			t.Fatalf("asset field %s required = %v, want %v", key, field.Required, wantRequired)
+		}
+	}
+
+	legacy, err := reader.GetAsset(ctx, legacyAsset.ID)
+	if err != nil {
+		t.Fatalf("legacy asset lost by migration: %v", err)
+	}
+	if legacy.Name != "旧房产" || len(legacy.Data) != 0 {
+		t.Fatalf("legacy asset = %+v, want empty data", legacy)
+	}
+	legacy.Data = map[string]any{"orientation": "朝南"}
+	if err := upgraded.PutAsset(ctx, &legacy); err != nil {
+		t.Fatal(err)
+	}
+	again, err := reader.GetAsset(ctx, legacyAsset.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if again.Data["orientation"] != "朝南" {
+		t.Fatalf("post-upgrade asset data = %#v", again.Data)
+	}
+}

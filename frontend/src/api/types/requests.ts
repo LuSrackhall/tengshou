@@ -59,6 +59,8 @@ export interface AssetInput {
   room_no?: string;
   area_sqm?: number;
   note?: string;
+  /** 自定义资产字段值；键必须已在字段定义中，空值清除该键。 */
+  data?: Record<string, unknown>;
   /** 不传时保持原启用状态（停用/启用是显式动作）。 */
   enabled?: boolean;
 }
@@ -136,6 +138,8 @@ export interface FieldInput {
   options?: string[];
   /** 合同表单分组；空串表示未分组。更新时省略表示保持原值。 */
   group?: string;
+  /** 资产字段的适用类型（entity=asset）：空串=全部类型，house=房产专属。 */
+  applies_to?: string;
   in_ledger?: boolean;
   in_template?: boolean;
   sort_order?: number;
@@ -306,6 +310,7 @@ export interface ContractYearsResponse {
 export interface FieldsByEntityResponse {
   contract: FieldDefinition[];
   party: FieldDefinition[];
+  asset: FieldDefinition[];
 }
 
 /** GET /seals/{id}/contracts。 */

@@ -106,7 +106,7 @@ export interface ContractDetail {
 
 // ---------- 字段定义 ----------
 
-export type FieldEntity = "contract" | "party";
+export type FieldEntity = "contract" | "party" | "asset";
 
 export type FieldType =
   | "text"
@@ -131,6 +131,8 @@ export interface FieldDefinition {
   options?: string[];
   /** 合同表单分组；空/缺省表示未分组（按「其他约定」渲染）。内置字段由界面固定归组。 */
   group?: string;
+  /** 资产字段的适用类型（entity=asset）：空/缺省=全部类型，house=房产专属。 */
+  applies_to?: string;
   in_ledger: boolean;
   in_template: boolean;
   built_in: boolean;

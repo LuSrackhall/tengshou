@@ -425,3 +425,60 @@ func TestAPIPostWithTimeoutExtendsClientDeadline(t *testing.T) {
 		t.Fatalf("unexpected response: %s", raw)
 	}
 }
+
+// TestAssetToolsDynamicFields pins the MCP data passthrough for assets: an
+// agent can create asset fields, write and clear custom values through
+// tengshou_update_asset, and read them back from list/get.
+func TestAssetToolsDynamicFields(t *testing.T) {
+	env := newTestEnv(t, true)
+	srv := serverFor(t, env)
+	ctx := context.Background()
+
+	callToolJSON(t, srv, toolCreateField, map[string]any{
+		"entity": "asset", "key": "orientation", "label": "朝向", "type": "text", "required": true,
+	})
+	callToolJSON(t, srv, toolCreateField, map[string]any{
+		"entity": "asset", "key": "decor", "label": "装修", "type": "text",
+	})
+
+	asset := &model.Asset{Name: "幸福村 3 组 12 号", Address: "幸福村 3 组", Enabled: true}
+	if err := env.store.PutAsset(ctx, asset); err != nil {
+		t.Fatal(err)
+	}
+
+	updated := callToolJSON(t, srv, toolUpdateAsset, map[string]any{
+		"id": asset.ID, "data": map[string]any{"orientation": "朝南", "decor": "精装"},
+	})
+	data, _ := updated["item"].(map[string]any)["data"].(map[string]any)
+	if data["orientation"] != "朝南" || data["decor"] != "精装" {
+		t.Fatalf("updated data = %#v", data)
+	}
+
+	got := callToolJSON(t, srv, toolGetAsset, map[string]any{"id": asset.ID})
+	gotData, _ := got["data"].(map[string]any)
+	if gotData["orientation"] != "朝南" {
+		t.Fatalf("get asset data = %#v", gotData)
+	}
+	list := callToolJSON(t, srv, toolListAssets, map[string]any{"q": "幸福村"})
+	listed, _ := list["items"].([]any)[0].(map[string]any)["data"].(map[string]any)
+	if listed["decor"] != "精装" {
+		t.Fatalf("list asset data = %#v", listed)
+	}
+
+	// 值为 null 删除该键；其它键保持原值。
+	cleared := callToolJSON(t, srv, toolUpdateAsset, map[string]any{
+		"id": asset.ID, "data": map[string]any{"decor": nil},
+	})
+	clearedData, _ := cleared["item"].(map[string]any)["data"].(map[string]any)
+	if _, ok := clearedData["decor"]; ok {
+		t.Fatalf("decor not cleared: %#v", clearedData)
+	}
+	if clearedData["orientation"] != "朝南" {
+		t.Fatalf("orientation lost: %#v", clearedData)
+	}
+
+	fields := callToolJSON(t, srv, toolListFields, map[string]any{"entity": "asset"})
+	if total, _ := fields["total"].(float64); total < 7 {
+		t.Fatalf("asset field total = %v, want >= 7", fields["total"])
+	}
+}

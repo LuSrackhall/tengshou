@@ -20,7 +20,10 @@ type FieldInput struct {
 	DefaultValue *string  `json:"default_value"`
 	Options      []string `json:"options"`
 	// Group 是合同表单分组名；空串表示未分组（表单按「其他约定」展示）。
-	Group      *string `json:"group"`
+	Group *string `json:"group"`
+	// AppliesTo 是资产字段的适用资产类型（entity=asset 专用）；空串表示
+	// 全部类型。其他实体忽略该值。
+	AppliesTo  *string `json:"applies_to"`
 	InLedger   *bool   `json:"in_ledger"`
 	InTemplate *bool   `json:"in_template"`
 	SortOrder  *int    `json:"sort_order"`
@@ -39,11 +42,39 @@ var builtInRequired = map[string]map[string]bool{
 	model.FieldEntityParty: {
 		model.FieldPartyName: true,
 	},
+	model.FieldEntityAsset: {
+		model.FieldAssetName: true,
+	},
+}
+
+// isFieldEntity reports whether entity names a configurable field entity.
+func isFieldEntity(entity string) bool {
+	switch entity {
+	case model.FieldEntityContract, model.FieldEntityParty, model.FieldEntityAsset:
+		return true
+	}
+	return false
+}
+
+// normalizeAppliesTo validates the asset-scoped applicability value. Only the
+// asset entity uses it; all other entities always store an empty scope.
+func normalizeAppliesTo(entity, raw string) (string, bool) {
+	if entity != model.FieldEntityAsset {
+		return "", true
+	}
+	switch scope := strings.TrimSpace(raw); scope {
+	case "":
+		return "", true
+	case model.AssetTypeHouse:
+		return model.AssetTypeHouse, true
+	default:
+		return "", false
+	}
 }
 
 // ListFields returns field definitions for an entity in display order.
 func (s *Service) ListFields(ctx context.Context, entity string, includeArchived bool) ([]model.FieldDefinition, error) {
-	if entity != model.FieldEntityContract && entity != model.FieldEntityParty {
+	if !isFieldEntity(entity) {
 		return nil, business("invalid_entity", "未知的字段实体 %q", entity)
 	}
 	return s.rd.ListFieldDefinitions(ctx, entity, includeArchived)
@@ -53,7 +84,7 @@ func (s *Service) ListFields(ctx context.Context, entity string, includeArchived
 // usable by forms, Excel import/export and template placeholders.
 func (s *Service) CreateField(ctx context.Context, in FieldInput) (model.FieldDefinition, error) {
 	entity := strings.TrimSpace(in.Entity)
-	if entity != model.FieldEntityContract && entity != model.FieldEntityParty {
+	if !isFieldEntity(entity) {
 		return model.FieldDefinition{}, business("invalid_entity", "未知的字段实体 %q", entity)
 	}
 	key := strings.TrimSpace(in.Key)
@@ -83,6 +114,15 @@ func (s *Service) CreateField(ctx context.Context, in FieldInput) (model.FieldDe
 	if in.DefaultValue != nil {
 		defaultValue = strings.TrimSpace(*in.DefaultValue)
 	}
+	appliesTo := ""
+	if in.AppliesTo != nil {
+		scope, ok := normalizeAppliesTo(entity, *in.AppliesTo)
+		if !ok {
+			return model.FieldDefinition{}, business("invalid",
+				"适用资产类型只能是 全部类型 或 房产")
+		}
+		appliesTo = scope
+	}
 	field := model.FieldDefinition{
 		ID:           "",
 		Entity:       entity,
@@ -93,6 +133,7 @@ func (s *Service) CreateField(ctx context.Context, in FieldInput) (model.FieldDe
 		DefaultValue: defaultValue,
 		Options:      options,
 		Group:        cleanGroup(in.Group),
+		AppliesTo:    appliesTo,
 		InLedger:     in.InLedger == nil || *in.InLedger,
 		InTemplate:   in.InTemplate == nil || *in.InTemplate,
 		SortOrder:    s.defaultSortOrder(ctx, entity, in.SortOrder),
@@ -167,6 +208,14 @@ func (s *Service) UpdateField(ctx context.Context, id string, in FieldInput) (mo
 	}
 	if in.Group != nil {
 		field.Group = cleanGroup(in.Group)
+	}
+	if in.AppliesTo != nil && field.Entity == model.FieldEntityAsset {
+		scope, ok := normalizeAppliesTo(field.Entity, *in.AppliesTo)
+		if !ok {
+			return model.FieldDefinition{}, business("invalid",
+				"适用资产类型只能是 全部类型 或 房产")
+		}
+		field.AppliesTo = scope
 	}
 	if in.InTemplate != nil {
 		field.InTemplate = *in.InTemplate
@@ -331,6 +380,7 @@ func diffFieldDefinitions(before, after model.FieldDefinition) []model.FieldChan
 	add("default_value", "默认值", before.DefaultValue, after.DefaultValue)
 	add("in_ledger", "出现在台账", yesNoLabel(before.InLedger), yesNoLabel(after.InLedger))
 	add("group", "分组", before.Group, after.Group)
+	add("applies_to", "适用资产类型", before.AppliesTo, after.AppliesTo)
 	add("in_template", "出现在模板", yesNoLabel(before.InTemplate), yesNoLabel(after.InTemplate))
 	add("sort_order", "排序", fmt.Sprint(before.SortOrder), fmt.Sprint(after.SortOrder))
 	add("note", "说明", before.Note, after.Note)

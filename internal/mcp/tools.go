@@ -59,9 +59,9 @@ func toolDefinitions() []toolDefinition {
 			"读取只读数据接口的机器可读 schema 与字段说明（tengshou.data.v1），包括每个资源的类型与含义。该 schema 描述 /api/v1 只读面；写工具另走仅限本机的应用写入面。",
 			objectSchema(map[string]any{}, nil)),
 		readTool(toolListFields, "读取字段定义",
-			"读取可配置字段定义（合同 / 档案）。合同与档案的 data 对象中的键由这些定义决定；返回类型、必填、选项、默认值、是否进台账 / 模板与排序。",
+			"读取可配置字段定义（合同 / 档案 / 资产）。合同、档案与资产的 data 对象中的键由这些定义决定；返回类型、必填、选项、默认值、是否进台账 / 模板、适用资产类型与排序。",
 			objectSchema(map[string]any{
-				"entity": enumProp("contract", "party", "实体；省略时同时返回合同与档案两组字段"),
+				"entity": enumProp("contract", "party", "asset", "实体；省略时同时返回合同、档案与资产三组字段"),
 			}, nil)),
 		readTool(toolListParties, "查询档案",
 			"按姓名 / 证件号 / 电话搜索档案，返回分页列表与动态字段 data。",
@@ -124,19 +124,20 @@ func toolDefinitions() []toolDefinition {
 				"contract_id": stringProp("合同 id"),
 			}, []string{"template_id", "contract_id"})),
 		writeTool(toolCreateField, "新建动态字段",
-			"新建合同 / 档案的动态字段（无需重启）。字段键创建后不可修改；新字段立即用于表单、Excel 与模板占位符。写操作以 actor=tengshou-mcp 记入变更记录。",
+			"新建合同 / 档案 / 资产的动态字段（无需重启）。字段键创建后不可修改；新字段立即用于表单与模板占位符（资产字段用于房产表单）。写操作以 actor=tengshou-mcp 记入变更记录。",
 			objectSchema(map[string]any{
-				"entity":        enumProp("contract", "party", "字段所属实体"),
+				"entity":        enumProp("contract", "party", "asset", "字段所属实体"),
 				"key":           stringProp("字段键：小写字母开头，可含数字与下划线，例如 area_sqm"),
 				"label":         stringProp("显示名称，例如 建筑面积"),
 				"type":          enumProp("text", "longtext", "number", "money", "date", "select", "bool", "image", "字段类型"),
-				"required":      boolProp("是否必填"),
+				"required":      boolProp("是否必填（资产名称等系统必填字段不可取消）"),
 				"default_value": stringProp("默认值"),
 				"options": map[string]any{
 					"type":        "array",
 					"items":       map[string]any{"type": "string"},
 					"description": "单选字段的选项（type=select 时至少一个）",
 				},
+				"applies_to":  enumProp("", "house", "适用资产类型（entity=asset 专用）：留空为全部类型，house 为房产专属"),
 				"in_ledger":   boolProp("是否出现在台账与 Excel（默认 true）"),
 				"in_template": boolProp("是否用于模板占位符（默认 true）"),
 				"group":       stringProp("合同表单分组，例如 租期 / 租金与押金；留空归入「其他约定」"),
@@ -385,8 +386,8 @@ func (s *Server) toolListFields(ctx context.Context, args json.RawMessage) (json
 	}
 	q := url.Values{}
 	if entity := strings.TrimSpace(in.Entity); entity != "" {
-		if entity != "contract" && entity != "party" {
-			return nil, fmt.Errorf("entity 只能是 contract 或 party")
+		if entity != "contract" && entity != "party" && entity != "asset" {
+			return nil, fmt.Errorf("entity 只能是 contract、party 或 asset")
 		}
 		q.Set("entity", entity)
 	}
@@ -509,6 +510,7 @@ type createFieldArgs struct {
 	Required     *bool    `json:"required,omitempty"`
 	DefaultValue *string  `json:"default_value,omitempty"`
 	Options      []string `json:"options,omitempty"`
+	AppliesTo    *string  `json:"applies_to,omitempty"`
 	InLedger     *bool    `json:"in_ledger,omitempty"`
 	InTemplate   *bool    `json:"in_template,omitempty"`
 	Group        *string  `json:"group,omitempty"`

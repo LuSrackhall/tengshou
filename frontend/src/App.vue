@@ -67,9 +67,14 @@ onMounted(() => {
   })();
   unsubData = subscribeDataChanged((detail) => {
     const entities = detail.entities;
+    // 顶栏统计包含合同/模板/相对方/公章/字段，任一实体变化都要重取；
+    // 只盯合同与字段会让自助录入后的「相对方 N 个」一直停在旧值。
     if (
       entities.length === 0 ||
       entities.includes("contract") ||
+      entities.includes("template") ||
+      entities.includes("party") ||
+      entities.includes("seal") ||
       entities.includes("field")
     ) {
       scheduleMetaRefresh();

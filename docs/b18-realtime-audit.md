@@ -36,6 +36,11 @@ MCP 状态并切换读/写开关，且开关即时生效。
 - 降级：EventSource 报错（桌面 WebView / 代理阻断）时自动启动 3 秒轮询
   `GET /app/api/v1/changelog?after=<id>`，页面隐藏（`document.hidden`）时暂停；
   恢复可见时立即补拉。顶栏 `liveStatus` 显示「实时同步 / 轮询同步 / 同步中断」。
+- 静默挂起兜底：Windows 桌面壳（Wails 资产通道）无法流式传输，SSE 响应要等
+  handler 返回才整段交给 WebView2，连接长期停在 CONNECTING——没有 `open`，
+  也没有 `error`，单靠 `onerror` 永远不会降级。前端因此增加 open 看门狗
+  （2.5 秒）：EventSource 迟迟不 open 就按轮询处理；`onopen` 到达后再停轮询。
+  回归用例 `e2e/tests/realtime-fallback.spec.ts` 用路由挂起事件流复现该环境。
 
 ## 2. 审计可见
 

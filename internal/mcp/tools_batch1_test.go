@@ -324,7 +324,7 @@ func TestAssetTools(t *testing.T) {
 		t.Fatalf("negative area: isError=%v text=%s", isError, text)
 	}
 	text, isError = callTool(t, srv, toolUpdateAsset, map[string]any{"id": "ast_missing", "note": "x"})
-	if !isError || !strings.Contains(text, "房产档案不存在") {
+	if !isError || !strings.Contains(text, "资产档案不存在") {
 		t.Fatalf("update missing asset: isError=%v text=%s", isError, text)
 	}
 
@@ -357,7 +357,7 @@ func TestAssetTools(t *testing.T) {
 		t.Fatalf("delete asset = %v", deleted)
 	}
 	text, isError = callTool(t, srv, toolGetAsset, map[string]any{"id": removable.ID})
-	if !isError || !strings.Contains(text, "房产档案不存在") {
+	if !isError || !strings.Contains(text, "资产档案不存在") {
 		t.Fatalf("deleted asset still readable: isError=%v text=%s", isError, text)
 	}
 }

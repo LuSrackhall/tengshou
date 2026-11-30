@@ -40,7 +40,7 @@ export function getAsset(
   return get(`/assets/${enc(id)}`, options);
 }
 
-/** POST /assets：新建房产档案；warnings 为同名等非阻断提示。 */
+/** POST /assets：新建资产档案；warnings 为同名等非阻断提示。 */
 export function createAsset(
   input: AssetInput,
   options: RequestOptions = {},

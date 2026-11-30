@@ -115,7 +115,7 @@ test.describe("场景 A：合同主流程", () => {
       await shot(page, testInfo, "04-档案已新建");
     });
 
-    await test.step("界面新建甲方（单位）与租赁房产档案", async () => {
+    await test.step("界面新建甲方（单位）与租赁资产档案", async () => {
       await page.locator('#tabs button[data-tab="parties"]').click();
       await page.locator("#newPartyBtn").click();
       const partyADialog = page
@@ -146,7 +146,7 @@ test.describe("场景 A：合同主流程", () => {
       await expect(
         page.locator(`#assetTable tr[data-id]:has-text("${assetName}")`),
       ).toBeVisible();
-      await shot(page, testInfo, "04-甲方与房产档案已新建");
+      await shot(page, testInfo, "04-甲方与资产档案已新建");
     });
 
     // 租期默认值的期望：起租日 = 今天，到期日 = 今天+1 年−1 天。在测试内
@@ -194,7 +194,7 @@ test.describe("场景 A：合同主流程", () => {
       await expect(
         contractDialog.locator('.picker-field[data-key="party_b"] .picker-selected'),
       ).toContainText(`E2E${stamp}`);
-      // 资产：从房产档案选择；在租/空置标记来自后端派生。
+      // 资产：从资产档案选择；在租/空置标记来自后端派生。
       await contractDialog.locator("#f_contract_asset").fill(assetName);
       await contractDialog
         .locator(`#assetPickerList button[data-asset-id]:has-text("${assetName}")`)

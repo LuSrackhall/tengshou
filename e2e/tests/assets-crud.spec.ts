@@ -1,4 +1,4 @@
-// 房产档案 CRUD（te-to7tr）：新建 → 列表/搜索 → 编辑 → 停用/启用。
+// 资产档案 CRUD（te-to7tr）：新建 → 列表/搜索 → 编辑 → 停用/启用。
 //
 // 业务含义：v0.2 资产档案只做房产，字段固定（名称/地址/房号/面积/备注）；
 // 在租/空置由「生效中且未终止的合同」派生，本珠还没有合同能引用资产，
@@ -6,7 +6,7 @@
 import { expect, test } from "./support/app-fixture";
 import { trackConsoleErrors } from "./support/ui";
 
-test.describe("房产档案", () => {
+test.describe("资产档案", () => {
   test("新建、搜索、编辑、停用/启用的完整档案流程", async ({ app, page }) => {
     const consoleErrors = trackConsoleErrors(page);
     // 停用/启用会弹出确认框；测试统一接受。
@@ -63,7 +63,7 @@ test.describe("房产档案", () => {
       await expect(page.locator("#assetSummary")).toContainText("搜索");
 
       await search.fill(`不存在-${stamp}`);
-      await expect(page.locator("#assetTable tbody")).toContainText("没有符合条件的房产档案");
+      await expect(page.locator("#assetTable tbody")).toContainText("没有符合条件的资产档案");
       await search.fill("");
       await expect(row).toBeVisible();
     });
@@ -105,9 +105,9 @@ test.describe("房产档案", () => {
       await expect(page.locator("#view-changelog")).toHaveClass(/active/);
       await page.locator("#changeEntityFilter").selectOption("asset");
       const list = page.locator("#changelogList");
-      await expect(list).toContainText(`新建房产档案「${name}」`);
-      await expect(list).toContainText("修改房产档案");
-      await expect(list).toContainText("停用房产档案");
+      await expect(list).toContainText(`新建资产档案「${name}」`);
+      await expect(list).toContainText("修改资产档案");
+      await expect(list).toContainText("停用资产档案");
     });
 
     // 「名称必填」步骤会真实提交一次空名称，浏览器把这次预期的 422 记成

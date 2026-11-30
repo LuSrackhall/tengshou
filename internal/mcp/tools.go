@@ -162,7 +162,7 @@ func toolDefinitions() []toolDefinition {
 				"type":        stringProp("合同类型"),
 				"party_b_id":  stringProp("相对方（乙方）档案 id"),
 				"party_b":     stringProp("相对方（乙方）名称；档案不存在时自动建档"),
-				"asset_id":    stringProp("租赁房产档案 id（可为空；历史合同兼容）"),
+				"asset_id":    stringProp("租赁资产档案 id（可为空；历史合同兼容）"),
 				"lease_start": dateProp("租赁起租日 YYYY-MM-DD"),
 				"lease_end":   dateProp("租赁到期日 YYYY-MM-DD"),
 				"amount":      numberProp("金额（元），非负"),

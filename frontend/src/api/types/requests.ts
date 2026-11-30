@@ -50,7 +50,7 @@ export interface PartyInput {
 
 // ---------- 房产 ----------
 
-/** AssetInput：保存房产档案（新建/更新共用）；area_sqm 不传表示清空面积。 */
+/** AssetInput：保存资产档案（新建/更新共用）；area_sqm 不传表示清空面积。 */
 export interface AssetInput {
   id?: string;
   asset_type?: AssetType;
@@ -76,7 +76,7 @@ export interface ContractInput {
   type?: string;
   party_a_id?: string;
   party_b_id?: string;
-  /** 租赁房产档案 id；留空的历史合同保持原值。 */
+  /** 租赁资产档案 id；留空的历史合同保持原值。 */
   asset_id?: string;
   /** 相对方名称；用于无档案时的提示。 */
   party_b?: string;

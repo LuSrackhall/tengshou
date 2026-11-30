@@ -58,7 +58,7 @@ func (s *Service) SaveAsset(ctx context.Context, in AssetInput) (model.Asset, []
 		a, err := s.rd.GetAsset(ctx, id)
 		if err != nil {
 			if isNotFound(err) {
-				return model.Asset{}, nil, business("not_found", "房产档案不存在")
+				return model.Asset{}, nil, business("not_found", "资产档案不存在")
 			}
 			return model.Asset{}, nil, err
 		}
@@ -75,20 +75,20 @@ func (s *Service) SaveAsset(ctx context.Context, in AssetInput) (model.Asset, []
 	// 与后续变更记录必须基于同一份数据，避免两条派生规则漂移。
 	persisted, err := s.rd.GetAsset(ctx, asset.ID)
 	if err != nil {
-		return model.Asset{}, nil, fmt.Errorf("读取保存后的房产档案: %w", err)
+		return model.Asset{}, nil, fmt.Errorf("读取保存后的资产档案: %w", err)
 	}
 	asset = persisted
 	action := model.ChangeActionCreate
-	summary := fmt.Sprintf("新建房产档案「%s」", asset.Name)
+	summary := fmt.Sprintf("新建资产档案「%s」", asset.Name)
 	var changes []model.FieldChange
 	if existing != nil {
 		action = model.ChangeActionUpdate
-		summary = fmt.Sprintf("修改房产档案「%s」", asset.Name)
+		summary = fmt.Sprintf("修改资产档案「%s」", asset.Name)
 		if existing.Enabled != asset.Enabled {
 			if asset.Enabled {
-				summary = fmt.Sprintf("启用房产档案「%s」", asset.Name)
+				summary = fmt.Sprintf("启用资产档案「%s」", asset.Name)
 			} else {
-				summary = fmt.Sprintf("停用房产档案「%s」", asset.Name)
+				summary = fmt.Sprintf("停用资产档案「%s」", asset.Name)
 			}
 		}
 		changes = diffValueMaps(s.assetValues(ctx, existing), s.assetValues(ctx, &asset),
@@ -225,7 +225,7 @@ func (s *Service) DeleteAsset(ctx context.Context, id string) error {
 	asset, err := s.rd.GetAsset(ctx, id)
 	if err != nil {
 		if isNotFound(err) {
-			return business("not_found", "房产档案不存在")
+			return business("not_found", "资产档案不存在")
 		}
 		return err
 	}
@@ -240,7 +240,7 @@ func (s *Service) DeleteAsset(ctx context.Context, id string) error {
 		return err
 	}
 	s.logChange(ctx, model.ChangeEntityAsset, id, model.ChangeActionDelete,
-		fmt.Sprintf("删除房产档案「%s」", asset.Name), nil)
+		fmt.Sprintf("删除资产档案「%s」", asset.Name), nil)
 	return nil
 }
 

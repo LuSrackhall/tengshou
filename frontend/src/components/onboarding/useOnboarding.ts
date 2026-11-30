@@ -149,9 +149,9 @@ export function useOnboarding() {
       onboarding.value = await updateOnboardingState({ action });
       toast(
         action === "complete"
-          ? "引导已完成；可从顶部「新手引导」再次查看"
+          ? "引导已完成；可从顶部「帮助」再次查看"
           : action === "skip"
-            ? "已暂时跳过引导；随时可从顶部「新手引导」重新打开"
+            ? "已暂时跳过引导；随时可从顶部「帮助」重新打开"
             : "引导已重新打开",
       );
     } catch (error) {

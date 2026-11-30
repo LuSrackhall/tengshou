@@ -272,7 +272,7 @@ func (s *Service) MigrateAssets(ctx context.Context, dryRun bool) (AssetMigratio
 		return s.rd.ListAssets(ctx, model.ListFilter{Limit: 500, Offset: offset})
 	})
 	if err != nil {
-		return report, fmt.Errorf("读取房产档案: %w", err)
+		return report, fmt.Errorf("读取资产档案: %w", err)
 	}
 	// byAddress maps a normalized address to the archive that represents it.
 	// Planned archives are reserved here with an empty ID so a second contract
@@ -371,7 +371,7 @@ func (s *Service) MigrateAssets(ctx context.Context, dryRun bool) (AssetMigratio
 			Enabled:   &enabled,
 		})
 		if err != nil {
-			return report, fmt.Errorf("创建房产档案「%s」: %w", planned.Address, err)
+			return report, fmt.Errorf("创建资产档案「%s」: %w", planned.Address, err)
 		}
 		byAddress[key] = asset
 		report.CreatedAssets[index].ID = asset.ID
@@ -380,17 +380,17 @@ func (s *Service) MigrateAssets(ctx context.Context, dryRun bool) (AssetMigratio
 	for _, item := range plan {
 		assetID := byAddress[item.key].ID
 		if assetID == "" {
-			return report, fmt.Errorf("迁移计划缺少房产档案：%s", item.address)
+			return report, fmt.Errorf("迁移计划缺少资产档案：%s", item.address)
 		}
 		contract := item.contract
 		contract.AssetID = assetID
 		if err := s.st.PutContract(ctx, &contract); err != nil {
-			return report, fmt.Errorf("关联合同 %s 与房产档案: %w", contract.ContractNo, err)
+			return report, fmt.Errorf("关联合同 %s 与资产档案: %w", contract.ContractNo, err)
 		}
 	}
 
 	s.logChange(ctx, model.ChangeEntityMigration, auditID, model.ChangeActionImport,
-		fmt.Sprintf("存量资产迁移：扫描 %d 份合同，新建房产档案 %d 个，关联合同 %d 份"+
+		fmt.Sprintf("存量资产迁移：扫描 %d 份合同，新建资产档案 %d 个，关联合同 %d 份"+
 			"（其中合并到已有档案 %d 份），跳过 %d 份",
 			report.ScannedContracts, len(report.CreatedAssets), report.LinkedContracts,
 			report.MergedContracts, len(report.Skipped)), nil)

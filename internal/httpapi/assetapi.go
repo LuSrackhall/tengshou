@@ -34,7 +34,7 @@ func (s *Server) handleAppListAssets(w http.ResponseWriter, r *http.Request) {
 func (s *Server) handleAppGetAsset(w http.ResponseWriter, r *http.Request) {
 	asset, err := s.opts.Reader.GetAsset(r.Context(), r.PathValue("id"))
 	if errors.Is(err, store.ErrNotFound) {
-		writeError(w, http.StatusNotFound, "not_found", "房产档案不存在")
+		writeError(w, http.StatusNotFound, "not_found", "资产档案不存在")
 		return
 	}
 	if err != nil {

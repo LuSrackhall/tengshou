@@ -56,12 +56,30 @@ a { color: var(--accent); }
 .brand { display: flex; align-items: baseline; gap: 12px; min-width: 220px; }
 .brand h1 { font-size: 22px; letter-spacing: .04em; }
 .tagline { color: var(--muted); font-size: 13px; }
-.tabs { display: flex; gap: 4px; background: color-mix(in srgb, var(--ink) 5%, transparent); padding: 4px; border-radius: 10px; }
-.tabs button {
-  border: 0; background: transparent; padding: 7px 14px; border-radius: 8px;
+.tabs { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+/* 导航分组（te-zw0vr）：业务 / 配置 / 系统 三组各自成段，组名常显。 */
+.tab-group {
+  display: flex; align-items: center; gap: 4px;
+  background: color-mix(in srgb, var(--ink) 5%, transparent);
+  padding: 4px 6px 4px 10px; border-radius: 10px;
+}
+.tab-group-label {
+  font-size: 11.5px; font-weight: 700; letter-spacing: .08em;
+  color: var(--muted); opacity: .85; white-space: nowrap;
+}
+.tab-group button {
+  border: 0; background: transparent; padding: 6px 11px; border-radius: 8px;
   color: var(--muted); cursor: pointer; font-weight: 600;
 }
-.tabs button.active { background: var(--card); color: var(--ink); box-shadow: 0 1px 4px rgba(0,0,0,.08); }
+.tab-group button.active { background: var(--card); color: var(--ink); box-shadow: 0 1px 4px rgba(0,0,0,.08); }
+/* 新手引导不再占常驻 tab：顶栏「帮助」入口随时重新进入。 */
+.help-entry {
+  border: 1px solid var(--line); background: transparent; color: var(--muted);
+  padding: 6px 12px; border-radius: 8px; cursor: pointer;
+  font-weight: 600; font-size: 13px; white-space: nowrap;
+}
+.help-entry:hover { color: var(--ink); }
+.help-entry.active { background: var(--ink); color: var(--card); border-color: var(--ink); }
 .meta { margin-left: auto; color: var(--muted); font-size: 13px; display: flex; gap: 12px; flex-wrap: wrap; }
 .meta-warn { color: var(--warn); font-weight: 600; }
 
@@ -375,6 +393,10 @@ button.link {
   .topbar { padding: 12px 16px; gap: 10px; }
   .brand { min-width: 0; }
   .tagline { display: none; }
+  .tabs { gap: 6px; }
+  .tab-group { padding: 3px 4px 3px 8px; }
+  .tab-group-label { font-size: 10.5px; }
+  .tab-group button { padding: 6px 9px; }
   main { padding: 16px 16px 48px; }
   .form-grid { grid-template-columns: 1fr; }
   input[type="search"] { min-width: 0; flex: 1; }

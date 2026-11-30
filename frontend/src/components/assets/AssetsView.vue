@@ -1,5 +1,5 @@
 <script setup lang="ts">
-// 房产档案（te-to7tr）：工具栏搜索 / 启用状态筛选、台账表格、新建/编辑与
+// 资产档案（te-to7tr）：工具栏搜索 / 启用状态筛选、台账表格、新建/编辑与
 // 行内停用/启用。在租/空置由后端按「存在生效中且未终止的合同」派生
 // （te-thrth 接入合同引用），本页只读展示。
 //
@@ -65,8 +65,8 @@ const summary = computed(() => {
 
 const emptyText = computed(() =>
   hasActiveFilter(activeQuery.value, status.value)
-    ? "没有符合条件的房产档案。"
-    : "还没有房产档案。点击「新建房产」建立第一套。",
+    ? "没有符合条件的资产档案。"
+    : "还没有资产档案。点击「新建房产」建立第一套。",
 );
 
 async function fetchData(): Promise<void> {

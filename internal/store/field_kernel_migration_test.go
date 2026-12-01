@@ -49,6 +49,9 @@ func TestMigrationV17FieldKernel(t *testing.T) {
 	}
 	rewind := []string{
 		`DELETE FROM schema_migrations WHERE version = 17`,
+		// v17 rebuilds the parties table from a fixed column list, so the
+		// later additive v19 migration must replay after it.
+		`DELETE FROM schema_migrations WHERE version = 19`,
 		`ALTER TABLE contracts ADD COLUMN type TEXT NOT NULL DEFAULT ''`,
 		`ALTER TABLE contracts ADD COLUMN valid_from TEXT NOT NULL DEFAULT ''`,
 		`ALTER TABLE contracts ADD COLUMN valid_to TEXT NOT NULL DEFAULT ''`,

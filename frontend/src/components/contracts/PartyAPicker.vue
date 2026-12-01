@@ -47,6 +47,12 @@ const inList = computed(() =>
   allParties.value.some((party) => party.id === props.modelValue),
 );
 
+/** 本方档案置顶（te-piwjf），其余保持原顺序。 */
+const orderedParties = computed(() => [
+  ...allParties.value.filter((party) => party.is_self),
+  ...allParties.value.filter((party) => !party.is_self),
+]);
+
 const selectedParty = computed(
   () => allParties.value.find((party) => party.id === props.modelValue) ?? null,
 );
@@ -83,8 +89,8 @@ function onCreated(party: Party): void {
     <select id="f_contract_party_a" v-model="partyAID">
       <option value="">（未设置）</option>
       <option v-if="modelValue && !inList" :value="modelValue">{{ missingLabel }}</option>
-      <option v-for="party in allParties" :key="party.id" :value="party.id">
-        {{ party.name }}（{{ kindLabel(party.kind) }}）
+      <option v-for="party in orderedParties" :key="party.id" :value="party.id">
+        <template v-if="party.is_self">【本方】</template>{{ party.name }}（{{ kindLabel(party.kind) }}）
       </option>
     </select>
     <span v-if="!allParties.length" id="partyAEmptyHint" class="help">
@@ -100,6 +106,7 @@ function onCreated(party: Party): void {
         entity="party"
         id-prefix="partyA"
         :fields="fields"
+        show-self-flag
         @created-party="onCreated"
       />
     </div>

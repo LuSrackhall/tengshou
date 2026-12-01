@@ -180,7 +180,15 @@ onBeforeUnmount(() => {
                 v-for="field in tableFields"
                 :key="field.key"
                 :class="{ wrap: field.key === 'note' || field.key === 'address' }"
-              >{{ partyFieldValue(party, field) }}</td>
+              >
+                <template v-if="field.key === 'name'">
+                  {{ partyFieldValue(party, field) }}<span
+                    v-if="party.is_self"
+                    class="badge self"
+                  >本方</span>
+                </template>
+                <template v-else>{{ partyFieldValue(party, field) }}</template>
+              </td>
               <td>
                 <div class="actions">
                   <button type="button" @click.stop="newContract(party)">以此档案新建合同</button>

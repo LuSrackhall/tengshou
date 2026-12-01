@@ -77,6 +77,51 @@ func TestSavePartyWarnsOnDuplicateIDNumber(t *testing.T) {
 	}
 }
 
+// 档案「本方」标记（te-piwjf）：SaveParty 读写 is_self，编辑时可切换，
+// 未勾选（零值）保持 false。
+func TestSavePartyPersistsSelfFlag(t *testing.T) {
+	svc, rd, _ := openService(t)
+	ctx := context.Background()
+	party, _, err := svc.SaveParty(ctx, service.PartyInput{
+		Kind: model.PartyOrganization, Name: "本方出租单位",
+		IDNumber: "91330100SELF00001", IsSelf: true,
+	})
+	if err != nil {
+		t.Fatalf("save self party: %v", err)
+	}
+	stored, err := rd.GetParty(ctx, party.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !stored.IsSelf {
+		t.Fatalf("is_self not persisted: %+v", stored)
+	}
+	// 取消勾选后回落 false。
+	if _, _, err := svc.SaveParty(ctx, service.PartyInput{
+		ID: party.ID, Kind: model.PartyOrganization, Name: "本方出租单位",
+		IDNumber: "91330100SELF00001",
+	}); err != nil {
+		t.Fatalf("unmark self party: %v", err)
+	}
+	stored, err = rd.GetParty(ctx, party.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if stored.IsSelf {
+		t.Fatalf("is_self should clear when unchecked: %+v", stored)
+	}
+	// 普通相对方默认 false。
+	other, _, err := svc.SaveParty(ctx, service.PartyInput{
+		Kind: model.PartyPerson, Name: "相对方租户", IDNumber: "330102199001010019",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if other.IsSelf {
+		t.Fatalf("counterparty must default is_self=false: %+v", other)
+	}
+}
+
 func TestPartyIDPhotoRoundTrip(t *testing.T) {
 	svc, _, _ := openService(t)
 	dir := t.TempDir()
@@ -194,6 +239,10 @@ func TestEnrollPartyCreatesArchiveWithAssets(t *testing.T) {
 	// An omitted kind keeps the historical default: natural person.
 	if party.Kind != model.PartyPerson {
 		t.Fatalf("default enrolled kind = %q, want person", party.Kind)
+	}
+	// Phone self-enrollment is always a counterparty, never our own side.
+	if party.IsSelf {
+		t.Fatalf("self-enrolled party must default is_self=false: %+v", party)
 	}
 	if _, err := os.Stat(filepath.Join(dir, filepath.FromSlash(party.IDFrontPath))); err != nil {
 		t.Fatalf("front photo file: %v", err)

@@ -129,6 +129,8 @@ export async function createParty(
     }
   }
   if (values.name === PARTY_A_NAME) {
+    // te-piwjf：出租方是我方主体，勾选「本方档案」；新建合同时优先作为甲方带出。
+    await dialog.locator("#f_party_is_self").check();
     await frames?.capture(`② 录入出租方（单位）：${values.name}`, {
       region: dialog,
       targets: [
@@ -136,6 +138,7 @@ export async function createParty(
         dialog.locator("#f_party_id_number"),
         dialog.locator("#f_party_address"),
         dialog.locator("#f_party_phone"),
+        dialog.locator("#f_party_is_self"),
       ],
     });
   } else {

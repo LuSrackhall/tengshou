@@ -12,11 +12,14 @@ import (
 // PartyInput is the editable payload for a counterparty record. Kernel fields
 // are typed; Data carries the entity's dynamic field values by field key.
 type PartyInput struct {
-	ID       string         `json:"id"`
-	Kind     string         `json:"kind"`
-	Name     string         `json:"name"`
-	IDNumber string         `json:"id_number"`
-	Data     map[string]any `json:"data"`
+	ID       string `json:"id"`
+	Kind     string `json:"kind"`
+	Name     string `json:"name"`
+	IDNumber string `json:"id_number"`
+	// IsSelf marks our own side (landlord / 我方主体). The archive surface sends
+	// the checkbox value; bulk paths leave it false so counterparties stay false.
+	IsSelf bool           `json:"is_self"`
+	Data   map[string]any `json:"data"`
 	// RequireIDNumber enforces the v0.2 rule "new archives must have an ID
 	// number". The archive HTTP surface sets it when creating; bulk paths
 	// (Excel import, contracts auto-creating a placeholder archive) leave it
@@ -91,6 +94,7 @@ func (s *Service) buildParty(ctx context.Context, in PartyInput, existing *model
 		validation.add(model.FieldPartyKind, "类型", "只能是 个人 / 单位")
 	}
 	party.IDNumber = truncateRunes(strings.TrimSpace(in.IDNumber), 120)
+	party.IsSelf = in.IsSelf
 	if existing == nil && in.RequireIDNumber && party.IDNumber == "" {
 		validation.add(model.FieldPartyIDNo, "证件号", "新建档案必须填写证件号")
 	}

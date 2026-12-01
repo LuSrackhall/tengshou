@@ -65,13 +65,15 @@ func scanParty(sc scanner) (model.Party, error) {
 	var kind, name, idNumber, dataJSON, createdAt, updatedAt string
 	var idFrontPath, idFrontSHA, idBackPath, idBackSHA, signatureID string
 	var sealAssetID, sealSource, signatureSealID, signatureSealSource string
-	if err := sc.Scan(&p.ID, &kind, &name, &idNumber,
+	var isSelf int
+	if err := sc.Scan(&p.ID, &kind, &name, &idNumber, &isSelf,
 		&dataJSON, &idFrontPath, &idFrontSHA, &idBackPath, &idBackSHA,
 		&signatureID, &sealAssetID, &sealSource, &signatureSealID, &signatureSealSource,
 		&createdAt, &updatedAt); err != nil {
 		return p, err
 	}
 	p.Kind, p.Name, p.IDNumber = kind, name, idNumber
+	p.IsSelf = isSelf != 0
 	p.Data = parseJSONMap(dataJSON)
 	p.IDFrontPath, p.IDFrontSHA256 = idFrontPath, idFrontSHA
 	p.IDBackPath, p.IDBackSHA256 = idBackPath, idBackSHA
@@ -249,7 +251,7 @@ func (r *Reader) ListParties(ctx context.Context, f model.ListFilter) (model.Lis
 	return model.List[model.Party]{Items: items, Total: total, Limit: f.Limit, Offset: f.Offset}, rows.Err()
 }
 
-const partyColumns = `id, kind, name, id_number,
+const partyColumns = `id, kind, name, id_number, is_self,
 	data_json, id_front_path, id_front_sha256, id_back_path, id_back_sha256,
 	signature_asset_id, seal_asset_id, seal_source, signature_seal_asset_id,
 	signature_seal_source, created_at, updated_at`

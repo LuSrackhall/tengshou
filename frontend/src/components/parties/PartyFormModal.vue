@@ -33,6 +33,8 @@ const emit = defineEmits<{
 
 const values = reactive<Record<string, string>>({});
 const saving = ref(false);
+// 本方标记（te-piwjf）：新建默认不勾选，编辑回显档案值。
+const isSelf = ref(props.party?.is_self ?? false);
 const bodyEl = ref<HTMLDivElement | null>(null);
 const { fieldErrors, errorText, showErrors, showError } = useFieldErrors(bodyEl);
 const localParty = ref<Party | null>(props.party ? { ...props.party } : null);
@@ -111,6 +113,7 @@ async function submit(): Promise<void> {
   errorText.value = "";
   try {
     const input: PartyInput = collectPartyInput(props.fields, values);
+    input.is_self = isSelf.value;
     const result = props.party
       ? await updateParty(props.party.id, input)
       : await createParty(input);
@@ -191,6 +194,13 @@ onBeforeUnmount(() => {
               :model-value="values[field.key] ?? ''"
               @update:model-value="setValue(field.key, $event)"
             />
+            <div class="field check-field full">
+              <label class="check" for="f_party_is_self">
+                <input id="f_party_is_self" v-model="isSelf" type="checkbox">
+                本方档案（我方主体，通常作为合同甲方）
+              </label>
+              <span class="help">勾选后新建合同时优先作为甲方带出，仍可随时切换。</span>
+            </div>
           </div>
           <template v-if="party && localParty">
             <PartyAssetsPanel :party="localParty" @updated="onAssetsUpdated" />

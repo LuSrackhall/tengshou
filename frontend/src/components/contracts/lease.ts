@@ -1,8 +1,9 @@
 // 合同表单的日期与默认甲方约定（te-thrth）。
 //
 // 租期默认一年：起租日默认今天，到期日为一年后的前一天（含首尾）。
-// 甲方默认带出「最近一次使用」的单位档案，没有记录时取档案列表中的第一个
-// 单位；都是可切换的默认值，最终以用户保存的合同为准。
+// 甲方默认带出「最近一次使用」的单位档案；没有记录时取第一个本方档案
+// （te-piwjf 本方标记），再退到档案列表中的第一个单位；都是可切换的默认值，
+// 最终以用户保存的合同为准。
 
 import type { Party } from "../../api/types";
 
@@ -84,11 +85,15 @@ export function earlyRenewalTerminationPrompt(
   );
 }
 
-/** 新建合同的默认甲方：最近使用 → 第一个单位档案 → 空。 */
+/** 新建合同的默认甲方：最近使用 → 第一个本方档案 → 第一个单位档案 → 空。 */
 export function defaultPartyAID(parties: Party[]): string {
   const stored = readStoredPartyA();
   if (stored && parties.some((party) => party.id === stored)) {
     return stored;
+  }
+  const selfParty = parties.find((party) => party.is_self);
+  if (selfParty) {
+    return selfParty.id;
   }
   return parties.find((party) => party.kind === "organization")?.id ?? "";
 }

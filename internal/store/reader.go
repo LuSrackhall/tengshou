@@ -64,12 +64,12 @@ func scanParty(sc scanner) (model.Party, error) {
 	var p model.Party
 	var kind, name, idNumber, dataJSON, createdAt, updatedAt string
 	var idFrontPath, idFrontSHA, idBackPath, idBackSHA, signatureID string
-	var sealAssetID, sealSource, signatureSealID, signatureSealSource string
+	var sealAssetID, sealSource, signatureSealID, signatureSealSource, repPartyID string
 	var isSelf int
 	if err := sc.Scan(&p.ID, &kind, &name, &idNumber, &isSelf,
 		&dataJSON, &idFrontPath, &idFrontSHA, &idBackPath, &idBackSHA,
 		&signatureID, &sealAssetID, &sealSource, &signatureSealID, &signatureSealSource,
-		&createdAt, &updatedAt); err != nil {
+		&repPartyID, &createdAt, &updatedAt); err != nil {
 		return p, err
 	}
 	p.Kind, p.Name, p.IDNumber = kind, name, idNumber
@@ -80,6 +80,7 @@ func scanParty(sc scanner) (model.Party, error) {
 	p.SignatureID = signatureID
 	p.SealAssetID, p.SealSource = sealAssetID, sealSource
 	p.SignatureSealID, p.SignatureSealSource = signatureSealID, signatureSealSource
+	p.RepPartyID = repPartyID
 	p.CreatedAt, p.UpdatedAt = parseTime(createdAt), parseTime(updatedAt)
 	return p, nil
 }
@@ -225,9 +226,10 @@ func (r *Reader) ListParties(ctx context.Context, f model.ListFilter) (model.Lis
 	where := []string{"1=1"}
 	args := []any{}
 	if q := strings.TrimSpace(f.Query); q != "" {
-		where = append(where, "(name LIKE ? OR id_number LIKE ?)")
+		where = append(where, `(name LIKE ? OR id_number LIKE ? OR id IN
+			(SELECT party_id FROM party_documents WHERE doc_number LIKE ?))`)
 		like := "%" + q + "%"
-		args = append(args, like, like)
+		args = append(args, like, like, like)
 	}
 	clause := strings.Join(where, " AND ")
 	var total int
@@ -248,21 +250,86 @@ func (r *Reader) ListParties(ctx context.Context, f model.ListFilter) (model.Lis
 		}
 		items = append(items, p)
 	}
-	return model.List[model.Party]{Items: items, Total: total, Limit: f.Limit, Offset: f.Offset}, rows.Err()
+	if err := rows.Err(); err != nil {
+		return model.List[model.Party]{}, err
+	}
+	if err := r.attachPartyDocuments(ctx, items); err != nil {
+		return model.List[model.Party]{}, err
+	}
+	return model.List[model.Party]{Items: items, Total: total, Limit: f.Limit, Offset: f.Offset}, nil
+}
+
+// partyDocuments loads the typed documents of several parties in one query,
+// keyed by party id. Primary documents come first so simple displays can use
+// the first entry.
+func (r *Reader) partyDocuments(ctx context.Context, partyIDs []string) (map[string][]model.PartyDocument, error) {
+	out := map[string][]model.PartyDocument{}
+	if len(partyIDs) == 0 {
+		return out, nil
+	}
+	placeholders := make([]string, len(partyIDs))
+	args := make([]any, len(partyIDs))
+	for i, id := range partyIDs {
+		placeholders[i] = "?"
+		args[i] = id
+	}
+	rows, err := r.db.QueryContext(ctx,
+		`SELECT id, party_id, doc_type, doc_number, is_primary FROM party_documents
+		 WHERE party_id IN (`+strings.Join(placeholders, ",")+`)
+		 ORDER BY is_primary DESC, created_at, rowid`, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var doc model.PartyDocument
+		var partyID string
+		var primary int
+		if err := rows.Scan(&doc.ID, &partyID, &doc.Type, &doc.Number, &primary); err != nil {
+			return nil, err
+		}
+		doc.Primary = primary != 0
+		out[partyID] = append(out[partyID], doc)
+	}
+	return out, rows.Err()
+}
+
+// attachPartyDocuments fills Documents for the given parties in one query.
+func (r *Reader) attachPartyDocuments(ctx context.Context, parties []model.Party) error {
+	ids := make([]string, len(parties))
+	for i := range parties {
+		ids[i] = parties[i].ID
+	}
+	docs, err := r.partyDocuments(ctx, ids)
+	if err != nil {
+		return err
+	}
+	for i := range parties {
+		parties[i].Documents = docs[parties[i].ID]
+	}
+	return nil
 }
 
 const partyColumns = `id, kind, name, id_number, is_self,
 	data_json, id_front_path, id_front_sha256, id_back_path, id_back_sha256,
 	signature_asset_id, seal_asset_id, seal_source, signature_seal_asset_id,
-	signature_seal_source, created_at, updated_at`
+	signature_seal_source, rep_party_id, created_at, updated_at`
 
-// GetParty returns one party by id.
+// GetParty returns one party by id, including its typed documents.
 func (r *Reader) GetParty(ctx context.Context, id string) (model.Party, error) {
 	p, err := scanParty(r.db.QueryRowContext(ctx, `SELECT `+partyColumns+` FROM parties WHERE id = ?`, id))
 	if errors.Is(err, sql.ErrNoRows) {
 		return model.Party{}, ErrNotFound
 	}
-	return p, err
+	if err != nil {
+		return model.Party{}, err
+	}
+	docs, err := r.partyDocuments(ctx, []string{p.ID})
+	if err != nil {
+		return model.Party{}, err
+	}
+	p.Documents = docs[p.ID]
+	return p, nil
 }
 
 // ListContracts returns contracts matching f. Year 0 means all years, so the
@@ -399,12 +466,20 @@ func (r *Reader) FindPartiesByName(ctx context.Context, name string) ([]model.Pa
 		}
 		out = append(out, p)
 	}
-	return out, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	if err := r.attachPartyDocuments(ctx, out); err != nil {
+		return nil, err
+	}
+	return out, nil
 }
 
 // FindPartiesByIDNumber returns parties whose trimmed ID number equals
-// idNumber. An empty idNumber matches nothing: blank IDs are not duplicates of
-// each other (old archives are allowed to stay unbackfilled).
+// idNumber. The column is the derived primary document number; callers that
+// need type-aware matching should use FindPartiesByDocument. An empty idNumber
+// matches nothing: blank IDs are not duplicates of each other (old archives are
+// allowed to stay unbackfilled).
 func (r *Reader) FindPartiesByIDNumber(ctx context.Context, idNumber string) ([]model.Party, error) {
 	idNumber = strings.TrimSpace(idNumber)
 	if idNumber == "" {
@@ -424,7 +499,47 @@ func (r *Reader) FindPartiesByIDNumber(ctx context.Context, idNumber string) ([]
 		}
 		out = append(out, p)
 	}
-	return out, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	if err := r.attachPartyDocuments(ctx, out); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// FindPartiesByDocument returns parties owning a document with the exact
+// (docType, docNumber) pair. An empty docType matches any type; an empty
+// number matches nothing.
+func (r *Reader) FindPartiesByDocument(ctx context.Context, docType, docNumber string) ([]model.Party, error) {
+	docNumber = strings.TrimSpace(docNumber)
+	if docNumber == "" {
+		return []model.Party{}, nil
+	}
+	rows, err := r.db.QueryContext(ctx,
+		`SELECT `+partyColumns+` FROM parties WHERE id IN
+		 (SELECT party_id FROM party_documents
+		  WHERE (? = '' OR doc_type = ?) AND trim(doc_number) = ?)
+		 ORDER BY created_at, id`, docType, docType, docNumber)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []model.Party{}
+	for rows.Next() {
+		p, err := scanParty(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, p)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	if err := r.attachPartyDocuments(ctx, out); err != nil {
+		return nil, err
+	}
+	return out, nil
 }
 
 // GetContractDetail bundles a contract with parties, signatures and outputs.

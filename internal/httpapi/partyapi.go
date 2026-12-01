@@ -306,8 +306,11 @@ func (s *Server) handleEnrollStatus(w http.ResponseWriter, r *http.Request) {
 type enrollSubmitInput struct {
 	// Kind is person/organization (Chinese labels also accepted); empty means
 	// person so older phone pages keep working.
-	Kind      string `json:"kind"`
-	Name      string `json:"name"`
+	Kind string `json:"kind"`
+	Name string `json:"name"`
+	// DocType is the identity document type (built-in enum); empty falls back
+	// to the archive kind's default.
+	DocType   string `json:"doc_type"`
 	IDNumber  string `json:"id_number"`
 	IDFront   string `json:"id_front"`
 	IDBack    string `json:"id_back"`
@@ -434,6 +437,7 @@ func (s *Server) handleEnrollSubmit(w http.ResponseWriter, r *http.Request) {
 	party, err := svc.EnrollParty(r.Context(), service.EnrollPartyInput{
 		Kind:            in.Kind,
 		Name:            in.Name,
+		DocType:         in.DocType,
 		IDNumber:        in.IDNumber,
 		IDFront:         front,
 		IDBack:          back,

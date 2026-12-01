@@ -84,14 +84,28 @@ func batch1ToolDefinitions() []toolDefinition {
 				"renewal_termination_confirm": boolProp("源合同需在新租期开始前提前结束时置 true，表示已确认按续签联动终止源合同"),
 			}, []string{"contract_id"})),
 		writeTool(toolUpdateParty, "修改档案",
-			"修改既有档案：只覆盖调用方提供的字段，未提供的字段保持原值；is_self 可标记本方档案（我方主体，通常作为合同甲方）。data 浅合并，某个键显式传 null 时删除该键；电话、地址、备注等普通字段也通过 data 修改。写操作以 actor=tengshou-mcp 记入变更记录。",
+			"修改既有档案：只覆盖调用方提供的字段，未提供的字段保持原值；is_self 可标记本方档案（我方主体，通常作为合同甲方）。documents 提供时整体替换证件列表（每项 {type, number, primary}，恰好一条主证件）；省略 documents 且提供 id_number 时，按旧单值语义写入一条默认类型的主证件。单位档案可用 rep_party_id 关联个人档案作为负责人，传空串清除。data 浅合并，某个键显式传 null 时删除该键；电话、地址、备注等普通字段也通过 data 修改。写操作以 actor=tengshou-mcp 记入变更记录。",
 			objectSchema(map[string]any{
-				"id":        stringProp("相对方 id"),
-				"kind":      enumProp("person", "organization", "个人或单位"),
-				"name":      stringProp("姓名或单位名称"),
-				"id_number": stringProp("身份证号 / 统一社会信用代码"),
-				"is_self":   boolProp("是否本方档案（我方主体，通常作为合同甲方）；省略保持原值"),
-				"data":      map[string]any{"type": "object", "additionalProperties": true, "description": "动态字段值，浅合并；值为 null 删除该键（电话、地址、备注等普通字段也在 data 中）"},
+				"id":   stringProp("相对方 id"),
+				"kind": enumProp("person", "organization", "个人或单位"),
+				"name": stringProp("姓名或单位名称"),
+				"documents": map[string]any{
+					"type":        "array",
+					"description": "带类型证件列表；提供时整体替换。每项 {type, number, primary}。",
+					"items": map[string]any{
+						"type": "object",
+						"properties": map[string]any{
+							"type":    stringProp("证件类型：id_card / credit_code / passport / hk_mo_permit / tw_permit / residence_permit / military_id / other"),
+							"number":  stringProp("证件号码"),
+							"primary": boolProp("是否主证件；恰好一条为 true"),
+						},
+						"required": []string{"type", "number"},
+					},
+				},
+				"id_number":    stringProp("兼容单值：省略 documents 时作为默认类型的主证件号码，整体替换证件列表"),
+				"rep_party_id": stringProp("负责人档案 id（仅单位；必须是个人档案）；传空串清除"),
+				"is_self":      boolProp("是否本方档案（我方主体，通常作为合同甲方）；省略保持原值"),
+				"data":         map[string]any{"type": "object", "additionalProperties": true, "description": "动态字段值，浅合并；值为 null 删除该键（电话、地址、备注等普通字段也在 data 中）"},
 			}, []string{"id"})),
 		destructiveTool(toolDeleteParty, "删除档案",
 			"删除未被合同引用的档案。被引用时服务端返回 in_use 原样透传，应改用停用 / 改名。必须由用户确认后以 confirm=true 调用，否则拒绝。写操作以 actor=tengshou-mcp 记入变更记录。",
@@ -265,21 +279,25 @@ func (s *Server) toolRenewContract(ctx context.Context, args json.RawMessage) (j
 
 // partyWire decodes the app GET response; only the editable fields matter.
 type partyWire struct {
-	ID       string         `json:"id"`
-	Kind     string         `json:"kind"`
-	Name     string         `json:"name"`
-	IDNumber string         `json:"id_number"`
-	IsSelf   bool           `json:"is_self"`
-	Data     map[string]any `json:"data"`
+	ID         string             `json:"id"`
+	Kind       string             `json:"kind"`
+	Name       string             `json:"name"`
+	IDNumber   string             `json:"id_number"`
+	Documents  []partyDocumentArg `json:"documents"`
+	RepPartyID string             `json:"rep_party_id"`
+	IsSelf     bool               `json:"is_self"`
+	Data       map[string]any     `json:"data"`
 }
 
 type updatePartyArgs struct {
-	ID       string         `json:"id"`
-	Kind     *string        `json:"kind"`
-	Name     *string        `json:"name"`
-	IDNumber *string        `json:"id_number"`
-	IsSelf   *bool          `json:"is_self"`
-	Data     map[string]any `json:"data"`
+	ID         string              `json:"id"`
+	Kind       *string             `json:"kind"`
+	Name       *string             `json:"name"`
+	IDNumber   *string             `json:"id_number"`
+	Documents  *[]partyDocumentArg `json:"documents"`
+	RepPartyID *string             `json:"rep_party_id"`
+	IsSelf     *bool               `json:"is_self"`
+	Data       map[string]any      `json:"data"`
 }
 
 func (s *Server) toolUpdateParty(ctx context.Context, args json.RawMessage) (json.RawMessage, error) {
@@ -305,10 +323,12 @@ func (s *Server) toolUpdateParty(ctx context.Context, args json.RawMessage) (jso
 	}
 	// 服务层会用提交值整体覆盖核心字段，因此未提供的字段必须回填原值。
 	payload := map[string]any{
-		"kind":      existing.Kind,
-		"name":      existing.Name,
-		"id_number": existing.IDNumber,
-		"is_self":   existing.IsSelf,
+		"kind":         existing.Kind,
+		"name":         existing.Name,
+		"id_number":    existing.IDNumber,
+		"documents":    existing.Documents,
+		"rep_party_id": existing.RepPartyID,
+		"is_self":      existing.IsSelf,
 	}
 	if in.Kind != nil {
 		payload["kind"] = strings.TrimSpace(*in.Kind)
@@ -318,6 +338,17 @@ func (s *Server) toolUpdateParty(ctx context.Context, args json.RawMessage) (jso
 	}
 	if in.IDNumber != nil {
 		payload["id_number"] = strings.TrimSpace(*in.IDNumber)
+	}
+	// documents 是权威列表：提供时整体替换。只给 id_number 时删除回填的
+	// documents，走服务层兼容单值路径（整体替换为默认类型主证件），否则
+	// 服务层会以非空 documents 为准而静默忽略这次更新。
+	if in.Documents != nil {
+		payload["documents"] = *in.Documents
+	} else if in.IDNumber != nil {
+		delete(payload, "documents")
+	}
+	if in.RepPartyID != nil {
+		payload["rep_party_id"] = strings.TrimSpace(*in.RepPartyID)
 	}
 	if in.IsSelf != nil {
 		payload["is_self"] = *in.IsSelf

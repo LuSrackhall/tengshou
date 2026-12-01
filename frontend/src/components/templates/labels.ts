@@ -6,6 +6,7 @@ import type {
   Placement,
   Seal,
 } from "../../api/types";
+import { PARTY_DOC_TYPE_OPTIONS, partyDocTypeLabel } from "../parties/documents";
 
 export interface FieldOption {
   value: string;
@@ -35,10 +36,26 @@ function pushGroup(
     const key = field.built_in
       ? `${prefix}.${field.key}`
       : `${prefix}.data.${field.key}`;
-    options.push({ value: key, label: `${label} · ${field.label}` });
+    // te-x3jvk：证件号内核字段现在是主证件的派生展示，绑定文案标「主证件」。
+    const suffix =
+      field.built_in && field.key === "id_number" ? "（主证件）" : "";
+    options.push({ value: key, label: `${label} · ${field.label}${suffix}` });
     // 金额字段额外提供「大写」虚拟绑定（te-7c5v1）；大写只支持合同侧字段。
     if (prefix === "contract" && field.type === "money") {
       options.push({ value: `${key}.words`, label: `${label} · ${field.label}（大写）` });
+    }
+  }
+  // te-x3jvk：甲乙双方组内提供按证件类型取号的候选，以及负责人姓名 / 证件。
+  if (prefix === "party_a" || prefix === "party_b") {
+    for (const doc of PARTY_DOC_TYPE_OPTIONS) {
+      options.push({ value: `${prefix}.doc.${doc.value}`, label: `${label} · 证件：${doc.label}` });
+    }
+    options.push({ value: `${prefix}.rep.name`, label: `${label} · 负责人：姓名` });
+    for (const doc of PARTY_DOC_TYPE_OPTIONS) {
+      options.push({
+        value: `${prefix}.rep.doc.${doc.value}`,
+        label: `${label} · 负责人证件：${doc.label}`,
+      });
     }
   }
   if (options.length) {
@@ -115,6 +132,20 @@ export function bindingLabel(
   const key = placement.field ?? "";
   if (ASSET_BINDING_LABELS[key]) {
     return `资产 · ${ASSET_BINDING_LABELS[key]}`;
+  }
+  // te-x3jvk：证件类型化绑定与负责人绑定的显示文案。
+  if (key.startsWith("party_a.") || key.startsWith("party_b.")) {
+    const role = key.startsWith("party_a.") ? "甲方" : "乙方";
+    const rest = key.slice("party_a.".length);
+    if (rest === "rep.name") {
+      return `${role} · 负责人：姓名`;
+    }
+    if (rest.startsWith("rep.doc.")) {
+      return `${role} · 负责人证件：${partyDocTypeLabel(rest.slice("rep.doc.".length))}`;
+    }
+    if (rest.startsWith("doc.")) {
+      return `${role} · 证件：${partyDocTypeLabel(rest.slice("doc.".length))}`;
+    }
   }
   // 金额大写虚拟绑定（te-7c5v1）：文案按字段名加「（大写）」后缀。
   const isWords = key.endsWith(".words");

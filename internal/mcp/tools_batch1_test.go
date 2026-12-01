@@ -586,3 +586,87 @@ func TestDeleteFieldTool(t *testing.T) {
 		t.Fatalf("delete missing field: isError=%v text=%s", isError, text)
 	}
 }
+
+// 主体多证件（te-x3jvk）：create_party / update_party 支持 documents[] 与
+// rep_party_id；只改名称时必须回填证件与负责人，不能把它们清空。
+func TestPartyDocumentTools(t *testing.T) {
+	env := newTestEnv(t, true)
+	srv := serverFor(t, env)
+	ctx := context.Background()
+
+	rep := callToolJSON(t, srv, toolCreateParty, map[string]any{
+		"name": "MCP 负责人",
+		"documents": []map[string]any{
+			{"type": model.PartyDocIDCard, "number": "110101199001019001", "primary": true},
+		},
+	})
+	repID, _ := rep["item"].(map[string]any)["id"].(string)
+	if repID == "" {
+		t.Fatalf("representative not created: %v", rep)
+	}
+
+	created := callToolJSON(t, srv, toolCreateParty, map[string]any{
+		"name": "MCP 多证件单位", "kind": "organization", "rep_party_id": repID,
+		"documents": []map[string]any{
+			{"type": model.PartyDocCreditCode, "number": "91330100MCP0001", "primary": true},
+			{"type": model.PartyDocIDCard, "number": "110101199001019002"},
+		},
+	})
+	id, _ := created["item"].(map[string]any)["id"].(string)
+	party, err := env.reader.GetParty(ctx, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(party.Documents) != 2 || party.RepPartyID != repID || party.IDNumber != "91330100MCP0001" {
+		t.Fatalf("created party = %+v", party)
+	}
+
+	// Updating only the name echoes the existing documents and representative.
+	callToolJSON(t, srv, toolUpdateParty, map[string]any{"id": id, "name": "MCP 改名单位"})
+	renamed, err := env.reader.GetParty(ctx, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if renamed.Name != "MCP 改名单位" || len(renamed.Documents) != 2 || renamed.RepPartyID != repID {
+		t.Fatalf("name-only update lost data: %+v", renamed)
+	}
+
+	// Only id_number (no documents): the service compat path replaces the list
+	// with one default-type (organization → credit_code) primary document.
+	callToolJSON(t, srv, toolUpdateParty, map[string]any{"id": id, "id_number": "91330100MCP0002"})
+	single, err := env.reader.GetParty(ctx, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(single.Documents) != 1 || single.Documents[0].Type != model.PartyDocCreditCode ||
+		!single.Documents[0].Primary || single.Documents[0].Number != "91330100MCP0002" ||
+		single.IDNumber != "91330100MCP0002" {
+		t.Fatalf("id_number-only update = %+v", single)
+	}
+
+	// documents replaces the whole list and re-derives id_number.
+	callToolJSON(t, srv, toolUpdateParty, map[string]any{
+		"id": id,
+		"documents": []map[string]any{
+			{"type": model.PartyDocPassport, "number": "E11112222", "primary": true},
+		},
+	})
+	replaced, err := env.reader.GetParty(ctx, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(replaced.Documents) != 1 || replaced.Documents[0].Type != model.PartyDocPassport ||
+		replaced.IDNumber != "E11112222" {
+		t.Fatalf("document replacement = %+v", replaced)
+	}
+
+	// An empty rep_party_id clears the representative link.
+	callToolJSON(t, srv, toolUpdateParty, map[string]any{"id": id, "rep_party_id": ""})
+	cleared, err := env.reader.GetParty(ctx, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cleared.RepPartyID != "" {
+		t.Fatalf("rep_party_id after clear = %q", cleared.RepPartyID)
+	}
+}

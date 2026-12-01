@@ -9,6 +9,14 @@ import (
 	"github.com/LuSrackhall/tengshou/internal/model"
 )
 
+// PartyDocumentInput is one typed identity document in a party save payload.
+type PartyDocumentInput struct {
+	ID      string `json:"id"`
+	Type    string `json:"type"`
+	Number  string `json:"number"`
+	Primary bool   `json:"primary"`
+}
+
 // PartyInput is the editable payload for a counterparty record. Kernel fields
 // are typed; Data carries the entity's dynamic field values by field key.
 type PartyInput struct {
@@ -16,6 +24,13 @@ type PartyInput struct {
 	Kind     string `json:"kind"`
 	Name     string `json:"name"`
 	IDNumber string `json:"id_number"`
+	// Documents is the typed document list. When the caller omits it (nil),
+	// the legacy IDNumber single-value path applies: a non-empty IDNumber
+	// becomes one primary document of the kind's default type.
+	Documents []PartyDocumentInput `json:"documents"`
+	// RepPartyID points at the person archive serving as the organization's
+	// legal representative. Empty clears the link.
+	RepPartyID string `json:"rep_party_id"`
 	// IsSelf marks our own side (landlord / 我方主体). The archive surface sends
 	// the checkbox value; bulk paths leave it false so counterparties stay false.
 	IsSelf bool           `json:"is_self"`
@@ -93,15 +108,36 @@ func (s *Service) buildParty(ctx context.Context, in PartyInput, existing *model
 	} else {
 		validation.add(model.FieldPartyKind, "类型", "只能是 个人 / 单位")
 	}
-	party.IDNumber = truncateRunes(strings.TrimSpace(in.IDNumber), 120)
-	party.IsSelf = in.IsSelf
-	if existing == nil && in.RequireIDNumber && party.IDNumber == "" {
-		validation.add(model.FieldPartyIDNo, "证件号", "新建档案必须填写证件号")
+	documents := buildPartyDocumentInputs(in, party.Kind, existing, validation)
+	repID, err := s.validatePartyRepresentative(ctx, in.RepPartyID, existing, validation)
+	if err != nil {
+		return model.Party{}, nil, err
 	}
+	party.IsSelf = in.IsSelf
+	party.RepPartyID = repID
 
 	applyDynamicFieldInput(fields, party.Data, in.Data, existing == nil, validation)
 	if err := validation.errOrNil(); err != nil {
 		return model.Party{}, nil, err
+	}
+	party.Documents = documents
+	party.IDNumber = primaryDocumentNumber(documents)
+
+	// Type-aware duplicate check: the same (doc_type, doc_number) pair must not
+	// exist on another archive. A blank number never duplicates.
+	for _, doc := range documents {
+		matches, err := s.rd.FindPartiesByDocument(ctx, doc.Type, doc.Number)
+		if err != nil {
+			return model.Party{}, nil, err
+		}
+		for _, m := range matches {
+			if existing != nil && m.ID == existing.ID {
+				continue
+			}
+			return model.Party{}, nil, business("duplicate_document",
+				"%s %s 已有档案（%s）；判重以证件类型与号码为准，不能重复建档",
+				model.PartyDocTypeLabel(doc.Type), MaskIDNumber(doc.Number), m.Name)
+		}
 	}
 	warnings := []string{}
 	if party.Name != "" {
@@ -118,21 +154,94 @@ func (s *Service) buildParty(ctx context.Context, in PartyInput, existing *model
 					party.Name, m.ID))
 		}
 	}
-	if party.IDNumber != "" {
-		matches, err := s.rd.FindPartiesByIDNumber(ctx, party.IDNumber)
-		if err != nil {
-			return model.Party{}, nil, err
-		}
-		for _, m := range matches {
-			if existing != nil && m.ID == existing.ID {
-				continue
-			}
-			warnings = append(warnings,
-				fmt.Sprintf("证件号 %s 已被相对方「%s」（%s）使用；判重以证件号为准，请核对后保存",
-					MaskIDNumber(party.IDNumber), m.Name, m.ID))
+	return party, warnings, nil
+}
+
+// buildPartyDocumentInputs normalizes the document payload. When Documents is
+// omitted (nil) the legacy id_number single value is used, becoming one primary
+// document of the kind's default type. Validation errors are field-attributed
+// to the documents editor.
+func buildPartyDocumentInputs(in PartyInput, kind string, existing *model.Party, validation *ValidationErrors) []model.PartyDocument {
+	raw := in.Documents
+	if raw == nil {
+		if number := strings.TrimSpace(in.IDNumber); number != "" {
+			raw = []PartyDocumentInput{{
+				Type: model.DefaultPartyDocType(kind), Number: number, Primary: true,
+			}}
+		} else {
+			raw = []PartyDocumentInput{}
 		}
 	}
-	return party, warnings, nil
+	docs := make([]model.PartyDocument, 0, len(raw))
+	primaryCount := 0
+	for _, item := range raw {
+		docType := strings.TrimSpace(item.Type)
+		if docType == "" {
+			docType = model.DefaultPartyDocType(kind)
+		}
+		if !model.IsPartyDocType(docType) {
+			validation.add("documents", "证件", fmt.Sprintf("证件类型「%s」不在内置枚举内", item.Type))
+			continue
+		}
+		number := truncateRunes(strings.TrimSpace(item.Number), 120)
+		if number == "" {
+			validation.add("documents", "证件", "证件号码不能为空")
+			continue
+		}
+		if item.Primary {
+			primaryCount++
+		}
+		docs = append(docs, model.PartyDocument{
+			ID: strings.TrimSpace(item.ID), Type: docType, Number: number, Primary: item.Primary,
+		})
+	}
+	switch {
+	case primaryCount > 1:
+		validation.add("documents", "证件", "只能指定一条主证件")
+	case len(docs) > 0 && primaryCount == 0:
+		validation.add("documents", "证件", "请指定一条主证件")
+	case len(docs) == 0 && existing == nil && in.RequireIDNumber:
+		validation.add(model.FieldPartyIDNo, "证件号", "新建档案必须填写证件号")
+	}
+	return docs
+}
+
+// validatePartyRepresentative checks the optional organization representative
+// link: it must point at an existing person archive and never at the archive
+// itself. An empty value clears the link.
+func (s *Service) validatePartyRepresentative(ctx context.Context, raw string, existing *model.Party, validation *ValidationErrors) (string, error) {
+	repID := strings.TrimSpace(raw)
+	if repID == "" {
+		return "", nil
+	}
+	if existing != nil && repID == existing.ID {
+		validation.add("rep_party_id", "负责人", "负责人不能指向档案自身")
+		return "", nil
+	}
+	rep, err := s.rd.GetParty(ctx, repID)
+	if err != nil {
+		if isNotFound(err) {
+			validation.add("rep_party_id", "负责人", "负责人档案不存在")
+			return "", nil
+		}
+		return "", err
+	}
+	if rep.Kind != model.PartyPerson {
+		validation.add("rep_party_id", "负责人", "负责人必须是个人档案")
+		return "", nil
+	}
+	return rep.ID, nil
+}
+
+// primaryDocumentNumber returns the primary document's number, or "" when the
+// archive has no documents.
+func primaryDocumentNumber(docs []model.PartyDocument) string {
+	for _, doc := range docs {
+		if doc.Primary {
+			return doc.Number
+		}
+	}
+	return ""
 }
 
 // MaskIDNumber keeps a short, human-recognizable prefix for audit summaries and

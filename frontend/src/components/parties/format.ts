@@ -3,6 +3,7 @@
 
 import type { FieldDefinition, Party } from "../../api/types";
 import { formatDynamic, kindLabel, money, statusLabel } from "../../ui/format";
+import { partyPrimaryDocumentText } from "./documents";
 
 export { formatDynamic, kindLabel, money, statusLabel };
 
@@ -14,7 +15,8 @@ export function partyFieldValue(party: Party, field: FieldDefinition): string {
     case "kind":
       return kindLabel(party.kind);
     case "id_number":
-      return party.id_number || "—";
+      // 证件列显示主证件（类型 + 号码）；存量档案退回派生 id_number。
+      return partyPrimaryDocumentText(party) || "—";
   }
   const value = party.data ? party.data[field.key] : null;
   return formatDynamic(field, value);

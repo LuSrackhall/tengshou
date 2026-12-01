@@ -151,14 +151,28 @@ func toolDefinitions() []toolDefinition {
 				"confirm": boolProp("必须显式为 true，表示用户已确认删除该字段定义"),
 			}, []string{"id", "confirm"})),
 		writeTool(toolCreateParty, "新建档案",
-			"新建档案（个人或单位），可同时写入动态字段 data。新建档案必须提供证件号（身份证号 / 统一社会信用代码）；is_self=true 可标记本方档案（我方主体，通常作为合同甲方）；会套用字段默认值；同名或同证件号档案只提醒不阻断。写操作以 actor=tengshou-mcp 记入变更记录。",
+			"新建档案（个人或单位），可同时写入动态字段 data 与多张带类型证件 documents。证件类型为内置枚举：id_card（居民身份证）/ credit_code（统一社会信用代码）/ passport / hk_mo_permit / tw_permit / residence_permit / military_id / other；省略 documents 时可只传 id_number（按档案类型映射为默认类型的主证件）。新建档案至少要有一条证件且恰有一条主证件。is_self=true 可标记本方档案（我方主体，通常作为合同甲方）；单位档案可用 rep_party_id 关联个人档案作为负责人。同名档案只提醒不阻断，重复证件（类型 + 号码）会被拒绝。写操作以 actor=tengshou-mcp 记入变更记录。",
 			objectSchema(map[string]any{
-				"name":      stringProp("姓名或单位名称"),
-				"kind":      enumProp("person", "organization", "个人或单位，默认 person"),
-				"id_number": stringProp("身份证号 / 统一社会信用代码（必填）"),
-				"is_self":   boolProp("是否本方档案（我方主体，通常作为合同甲方），默认 false"),
-				"data":      map[string]any{"type": "object", "additionalProperties": true, "description": "动态字段值，键必须已在字段定义中（电话、地址、备注等普通字段也在这里）"},
-			}, []string{"name", "id_number"})),
+				"name": stringProp("姓名或单位名称"),
+				"kind": enumProp("person", "organization", "个人或单位，默认 person"),
+				"documents": map[string]any{
+					"type":        "array",
+					"description": "带类型证件列表；每项 {type, number, primary}。省略时回落 id_number 单值逻辑。",
+					"items": map[string]any{
+						"type": "object",
+						"properties": map[string]any{
+							"type":    stringProp("证件类型：id_card / credit_code / passport / hk_mo_permit / tw_permit / residence_permit / military_id / other"),
+							"number":  stringProp("证件号码"),
+							"primary": boolProp("是否主证件；证件列表中恰好一条为 true"),
+						},
+						"required": []string{"type", "number"},
+					},
+				},
+				"id_number":    stringProp("兼容单值：省略 documents 时作为默认类型的主证件号码（必填规则同 documents）"),
+				"rep_party_id": stringProp("负责人档案 id（仅单位；必须是个人档案）"),
+				"is_self":      boolProp("是否本方档案（我方主体，通常作为合同甲方），默认 false"),
+				"data":         map[string]any{"type": "object", "additionalProperties": true, "description": "动态字段值，键必须已在字段定义中（电话、地址、备注等普通字段也在这里）"},
+			}, []string{"name"})),
 		writeTool(toolCreateContractDraft, "新建合同草稿",
 			"新建合同草稿（状态固定为 draft，后续由用户在桌面应用内确认）。编号省略时自动分配 HT-YYYY-NNNN；相对方可用 party_b_id 指定档案，或用 party_b 按名称自动建档。写操作以 actor=tengshou-mcp 记入变更记录。",
 			objectSchema(map[string]any{
@@ -537,12 +551,22 @@ func (s *Server) toolDeleteField(ctx context.Context, args json.RawMessage) (jso
 	return s.api.Delete(ctx, "/app/api/v1/fields/"+url.PathEscape(id))
 }
 
+// partyDocumentArg is one typed identity document in the MCP party tools.
+type partyDocumentArg struct {
+	ID      string `json:"id,omitempty"`
+	Type    string `json:"type"`
+	Number  string `json:"number"`
+	Primary bool   `json:"primary,omitempty"`
+}
+
 type createPartyArgs struct {
-	Kind     string         `json:"kind,omitempty"`
-	Name     string         `json:"name"`
-	IDNumber string         `json:"id_number,omitempty"`
-	IsSelf   bool           `json:"is_self,omitempty"`
-	Data     map[string]any `json:"data,omitempty"`
+	Kind       string             `json:"kind,omitempty"`
+	Name       string             `json:"name"`
+	IDNumber   string             `json:"id_number,omitempty"`
+	Documents  []partyDocumentArg `json:"documents,omitempty"`
+	RepPartyID string             `json:"rep_party_id,omitempty"`
+	IsSelf     bool               `json:"is_self,omitempty"`
+	Data       map[string]any     `json:"data,omitempty"`
 }
 
 func (s *Server) toolCreateParty(ctx context.Context, args json.RawMessage) (json.RawMessage, error) {

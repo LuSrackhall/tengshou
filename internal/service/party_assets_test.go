@@ -57,7 +57,7 @@ func TestSavePartyRequiresIDNumberWhenRequested(t *testing.T) {
 	}
 }
 
-func TestSavePartyWarnsOnDuplicateIDNumber(t *testing.T) {
+func TestSavePartyRejectsDuplicateDocument(t *testing.T) {
 	svc, _, _ := openService(t)
 	ctx := context.Background()
 	if _, _, err := svc.SaveParty(ctx, service.PartyInput{
@@ -65,15 +65,14 @@ func TestSavePartyWarnsOnDuplicateIDNumber(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("create first: %v", err)
 	}
-	_, warnings, err := svc.SaveParty(ctx, service.PartyInput{
+	_, _, err := svc.SaveParty(ctx, service.PartyInput{
 		Kind: model.PartyPerson, Name: "乙", IDNumber: "110101199001011234",
 	})
-	if err != nil {
-		t.Fatalf("duplicate id should warn, not block: %v", err)
+	if code := businessCode(t, err); code != "duplicate_document" {
+		t.Fatalf("duplicate document code = %q, want duplicate_document", code)
 	}
-	joined := strings.Join(warnings, "；")
-	if !strings.Contains(joined, "证件号") || !strings.Contains(joined, "甲") {
-		t.Fatalf("warnings = %v", warnings)
+	if err == nil || !strings.Contains(err.Error(), "居民身份证") || !strings.Contains(err.Error(), "甲") {
+		t.Fatalf("duplicate error should name the type and archive: %v", err)
 	}
 }
 
@@ -214,7 +213,7 @@ func TestAttachPartySignatureAndLookup(t *testing.T) {
 }
 
 func TestEnrollPartyCreatesArchiveWithAssets(t *testing.T) {
-	svc, _, _ := openService(t)
+	svc, rd, _ := openService(t)
 	dir := t.TempDir()
 	svc.SetDataDir(dir)
 	ctx := context.Background()
@@ -240,6 +239,15 @@ func TestEnrollPartyCreatesArchiveWithAssets(t *testing.T) {
 	if party.Kind != model.PartyPerson {
 		t.Fatalf("default enrolled kind = %q, want person", party.Kind)
 	}
+	// 未传 doc_type 时按档案类型取默认证件类型（个人 → 身份证）。
+	stored, err := rd.GetParty(ctx, party.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(stored.Documents) != 1 || stored.Documents[0].Type != model.PartyDocIDCard ||
+		stored.Documents[0].Number != "330102198001010011" || !stored.Documents[0].Primary {
+		t.Fatalf("default enrolled documents = %+v", stored.Documents)
+	}
 	// Phone self-enrollment is always a counterparty, never our own side.
 	if party.IsSelf {
 		t.Fatalf("self-enrolled party must default is_self=false: %+v", party)
@@ -262,8 +270,8 @@ func TestEnrollPartyCreatesArchiveWithAssets(t *testing.T) {
 		SignatureWidth:  30,
 		SignatureHeight: 10,
 	})
-	if code := businessCode(t, err); code != "duplicate_id_number" {
-		t.Fatalf("duplicate code = %q, want duplicate_id_number", code)
+	if code := businessCode(t, err); code != "duplicate_document" {
+		t.Fatalf("duplicate code = %q, want duplicate_document", code)
 	}
 }
 
@@ -296,6 +304,11 @@ func TestEnrollPartyKindOrganization(t *testing.T) {
 	}
 	if stored.Kind != model.PartyOrganization {
 		t.Fatalf("stored kind = %q, want organization", stored.Kind)
+	}
+	// 未传 doc_type 时按档案类型取默认证件类型（单位 → 统一社会信用代码）。
+	if len(stored.Documents) != 1 || stored.Documents[0].Type != model.PartyDocCreditCode ||
+		stored.Documents[0].Number != "91330100MA2ENROLL01" || !stored.Documents[0].Primary {
+		t.Fatalf("organization default documents = %+v", stored.Documents)
 	}
 }
 

@@ -83,8 +83,16 @@ pdfcpu 使用 `api.PDFMultiWatermarkForReadSeeker` + `api.AddWatermarks`：套�
     （`contract.data.__amount_words__` / `__words__<金额字段键>`），覆盖优先
     于自动换算；这些保留键不进 Excel 台账，也不新增字段定义；
   - `contract.data.<动态字段键>`：B2 动态字段；
-  - `party_a.<内核键>` / `party_b.<内核键>`：`name`、`kind`、`id_number`；
+  - `party_a.<内核键>` / `party_b.<内核键>`：`name`、`kind`、`id_number`
+    （`id_number` 是主证件号的兼容别名，运行时取 primary 证件号码）；
     电话、地址、备注等普通字段走 `party_a.data.<字段键>` / `party_b.data.<字段键>`；
+  - `party_a.doc.<证件类型>` / `party_b.doc.<证件类型>`：按证件类型取号，
+    类型是内置枚举（`id_card`、`credit_code`、`passport`、`hk_mo_permit`、
+    `tw_permit`、`residence_permit`、`military_id`、`other`）。例：
+    `party_a.doc.credit_code` 与 `party_b.doc.id_card` 可同时存在，互不串号；
+  - `party_a.rep.name` / `party_a.rep.doc.<证件类型>`（乙方同理）：单位负责人
+    （`rep_party_id` 指向的个人档案）的姓名 / 证件号；负责人未设置或证件缺失时
+    生成警告并留空，不阻断生成；
   - `party_a.data.<动态字段键>` / `party_b.data.<动态字段键>`。
 - 图片类型字段不能作为文字绑定（会提示改用签名/公章位置）。
 - 签名位置绑定 `party_a` / `party_b`，取该方最新的一份签名；没有签名时不跨方

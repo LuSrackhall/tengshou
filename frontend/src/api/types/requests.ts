@@ -28,6 +28,7 @@ import type {
   FieldDefinition,
   FieldEntity,
   FieldType,
+  PartyDocType,
   PartyKind,
   Placement,
   TemplateKind,
@@ -41,11 +42,24 @@ export interface PartyInput {
   id?: string;
   kind: PartyKind;
   name: string;
+  /** 兼容单值：省略 documents 时作为默认类型的主证件号码。 */
   id_number?: string;
+  /** 带类型证件列表；提供时整体替换。新建至少一条且恰有一条主证件。 */
+  documents?: PartyDocumentInput[];
+  /** 单位负责人档案 id（仅单位；必须指向个人档案）；空串清除。 */
+  rep_party_id?: string;
   /** 本方档案（我方主体，通常作为合同甲方）；省略按 false 处理。 */
   is_self?: boolean;
   /** 普通字段（电话、地址、备注等）也通过 data 提交。 */
   data?: Record<string, unknown>;
+}
+
+/** 证件写入项：id 仅用于回传既有证件（保持稳定标识）。 */
+export interface PartyDocumentInput {
+  id?: string;
+  type: PartyDocType;
+  number: string;
+  primary: boolean;
 }
 
 // ---------- 房产 ----------

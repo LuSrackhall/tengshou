@@ -77,9 +77,9 @@ export interface PlacementDraft {
  */
 export const PLACEMENTS: PlacementDraft[] = [
   { label: "出租方（甲方）：", kind: "field", binding: "party_a.name" },
-  { label: "证件号/统一社会信用代码：", kind: "field", binding: "party_a.id_number" },
+  { label: "证件号/统一社会信用代码：", kind: "field", binding: "party_a.doc.credit_code" },
   { label: "承租方（乙方）：", kind: "field", binding: "party_b.name" },
-  { label: "身份证号：", kind: "field", binding: "party_b.id_number" },
+  { label: "身份证号：", kind: "field", binding: "party_b.doc.id_card" },
   { label: "坐落于", kind: "field", binding: "contract.asset_address" },
   { label: "房号", kind: "field", binding: "contract.asset_room_no" },
   { label: "建筑面积", kind: "field", binding: "contract.asset_area" },

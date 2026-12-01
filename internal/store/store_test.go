@@ -751,6 +751,9 @@ func TestMigrationAddsAssetFields(t *testing.T) {
 		ALTER TABLE parties ADD COLUMN phone TEXT NOT NULL DEFAULT '';
 		ALTER TABLE parties ADD COLUMN address TEXT NOT NULL DEFAULT '';
 		ALTER TABLE parties ADD COLUMN note TEXT NOT NULL DEFAULT '';
+		-- v17 的重建会丢掉 v20 加到 parties 的列，而 v20 的证件表会保留，
+		-- 因此重放 v20 前必须把这张表一起删掉。
+		DROP TABLE party_documents;
 		DELETE FROM schema_migrations WHERE version >= 16;
 	`); err != nil {
 		t.Fatalf("simulate v15 database: %v", err)

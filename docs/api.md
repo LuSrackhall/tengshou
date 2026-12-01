@@ -61,7 +61,7 @@ X-Api-Token: <token>
 | GET | `/api/v1/schema` | 机器可读的数据契约与字段说明 |
 | GET | `/api/v1/stats` | 各类记录数量 |
 | GET | `/api/v1/fields?entity=contract\|party` | 字段定义（运行时新增字段立即可见） |
-| GET | `/api/v1/parties?q=&limit=&offset=` | 相对方列表（按姓名 / 证件号搜索） |
+| GET | `/api/v1/parties?q=&limit=&offset=` | 相对方列表（按姓名 / 任一证件号码搜索） |
 | GET | `/api/v1/parties/{id}` | 相对方详情（含证件照路径与档案级签名 id） |
 | GET | `/api/v1/contracts?q=&status=&year=&party_id=&limit=&offset=` | 合同列表；`year` 省略即跨年查询；`party_id` 按相对方（甲方或乙方）过滤 |
 | GET | `/api/v1/contracts/{id}` | 合同详情（相对方、签名、公章关联、模板版本、PDF 记录） |
@@ -155,11 +155,17 @@ v0.2 租户档案升级新增（同样仅限回环的应用写入面）：
 | GET | `/app/api/v1/enroll-sessions/{id}` | 轮询自助建档状态 |
 | DELETE | `/app/api/v1/enroll-sessions/{id}` | 取消自助建档会话 |
 
-新建档案（`POST /app/api/v1/parties`）必须提供 `id_number`；存量档案允许为空，
-在档案页补录后长期有效。自助建档的手机页是 `/enroll/<token>`，与 `/sign/<token>`
-同样是 LAN only、一次性令牌；提交内容为类型 `kind`（`person` / `organization`，
-缺省 `person`）、姓名、证件号、证件照正反面与手写签名，
-证件号已存在时返回 `duplicate_id_number`（409）并提示联系出租方。
+新建档案（`POST /app/api/v1/parties`）必须至少提供一条证件（`documents[]`，每项
+`{type, number, primary}`，恰好一条主证件）；忽略 `documents` 时回落旧的
+`id_number` 单值逻辑，按档案类型映射为一条主证件。证件类型是内置枚举：
+`id_card`（居民身份证）、`credit_code`（统一社会信用代码）、`passport`、
+`hk_mo_permit`、`tw_permit`、`residence_permit`、`military_id`、`other`。
+存量档案允许无证件，在档案页补录后长期有效。单位档案可用 `rep_party_id`
+关联个人档案作为负责人（法定代表人 / 经营者）。判重以（证件类型, 证件号）为准，
+重复时返回 `duplicate_document`（409）。自助建档的手机页是 `/enroll/<token>`，
+与 `/sign/<token>` 同样是 LAN only、一次性令牌；提交内容为类型 `kind`
+（`person` / `organization`，缺省 `person`）、姓名、`doc_type`、证件号、
+证件照正反面与手写签名，手机页的证件类型默认跟随档案类型，可手动切换。
 
 ## 稳定性
 

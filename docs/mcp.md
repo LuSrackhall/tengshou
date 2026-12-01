@@ -275,8 +275,8 @@ false`）。共 26 个：14 个只读、12 个写；其中终止合同、删除�
 | --- | --- | --- |
 | `tengshou_create_field` | `entity`、`key`、`label`、`type`、`required`、`default_value`、`options`、`applies_to`、`group`、`in_ledger`、`in_template`、`note` | 新建动态字段，立即用于表单 / Excel / 模板；`group` 指定合同表单分组（留空归「其他约定」）；`applies_to` 限定资产字段的适用类型（空 = 全部类型，house = 房产专属） |
 | `tengshou_delete_field`（破坏性） | `id`、`confirm=true` | 删除普通（非系统）字段定义；只删定义，`data` 中已录入的历史值保留（同键重建会再次看到），系统字段拒绝删除 |
-| `tengshou_create_party` | `name`、`kind`、`id_number`、`data` | 新建档案；电话、地址、备注等普通字段随 `data` 提交 |
-| `tengshou_update_party` | `id` + 可选 `kind`、`name`、`id_number`、`data` | 修改档案；只覆盖提供的字段，`data` 浅合并、值为 `null` 删除该键（电话、地址、备注等普通字段也在 `data`） |
+| `tengshou_create_party` | `name`、`kind`、`documents[]`（`type` / `number` / `primary`）、`id_number`（兼容单值）、`rep_party_id`、`data` | 新建档案；证件类型为内置枚举，`documents` 省略时按 `id_number` 写入一条默认类型主证件；单位可用 `rep_party_id` 关联个人负责人；电话、地址、备注等普通字段随 `data` 提交 |
+| `tengshou_update_party` | `id` + 可选 `kind`、`name`、`documents`、`id_number`、`rep_party_id`、`data` | 修改档案；只覆盖提供的字段，`documents` 提供时整体替换证件列表，`data` 浅合并、值为 `null` 删除该键（电话、地址、备注等普通字段也在 `data`） |
 | `tengshou_delete_party`（破坏性） | `id`、`confirm=true` | 删除未被合同引用的档案；被引用返回 `in_use` |
 | `tengshou_update_asset` | `id` + 可选 `asset_type`、`name`、`data`、`enabled` | 修改资产档案；只覆盖提供的字段，`data` 浅合并、值为 `null` 删除该键（地址、房号、面积、备注等普通字段都在 `data`） |
 | `tengshou_delete_asset`（破坏性） | `id`、`confirm=true` | 删除未被合同引用的房产；被引用返回 `in_use` |

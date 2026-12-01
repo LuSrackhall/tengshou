@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"fmt"
 
@@ -105,17 +106,28 @@ func (s *Store) AppendChangeLog(ctx context.Context, entry *model.ChangeLog) err
 	return nil
 }
 
-// DeleteParty removes a party row.
+// DeleteParty removes a party row together with its typed documents and clears
+// any organization representative that pointed at it.
 func (s *Store) DeleteParty(ctx context.Context, id string) error {
-	res, err := s.db.ExecContext(ctx, `DELETE FROM parties WHERE id = ?`, id)
-	if err != nil {
-		return fmt.Errorf("delete party: %w", err)
-	}
-	n, _ := res.RowsAffected()
-	if n == 0 {
-		return ErrNotFound
-	}
-	return nil
+	return s.tx(ctx, func(tx *sql.Tx) error {
+		if _, err := tx.ExecContext(ctx,
+			`UPDATE parties SET rep_party_id = '' WHERE rep_party_id = ?`, id); err != nil {
+			return fmt.Errorf("clear party representative references: %w", err)
+		}
+		if _, err := tx.ExecContext(ctx,
+			`DELETE FROM party_documents WHERE party_id = ?`, id); err != nil {
+			return fmt.Errorf("delete party documents: %w", err)
+		}
+		res, err := tx.ExecContext(ctx, `DELETE FROM parties WHERE id = ?`, id)
+		if err != nil {
+			return fmt.Errorf("delete party: %w", err)
+		}
+		n, _ := res.RowsAffected()
+		if n == 0 {
+			return ErrNotFound
+		}
+		return nil
+	})
 }
 
 // DeleteContract removes a contract row. Output documents keep their record

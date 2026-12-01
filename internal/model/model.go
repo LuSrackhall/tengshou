@@ -155,11 +155,15 @@ const (
 // keeps identity (name / kind / ID number) and archive assets; contact fields
 // such as phone, address and note are ordinary dynamic fields stored in Data.
 type Party struct {
-	ID       string         `json:"id"`
-	Kind     string         `json:"kind"`
-	Name     string         `json:"name"`
-	IDNumber string         `json:"id_number,omitempty"`
-	Data     map[string]any `json:"data"`
+	ID       string `json:"id"`
+	Kind     string `json:"kind"`
+	Name     string `json:"name"`
+	IDNumber string `json:"id_number,omitempty"`
+	// IsSelf marks our own side (landlord / 我方主体), which is normally used as
+	// the contract's party A. Both sides share the one archive entity; existing
+	// archives default to false after the v19 migration.
+	IsSelf bool           `json:"is_self"`
+	Data   map[string]any `json:"data"`
 	// IDFrontPath / IDBackPath are asset paths (relative to the data dir) of
 	// the compressed ID-card photos; the digest pins the exact file.
 	IDFrontPath   string `json:"id_front_path,omitempty"`

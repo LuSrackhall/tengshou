@@ -42,6 +42,8 @@ export interface PartyInput {
   kind: PartyKind;
   name: string;
   id_number?: string;
+  /** 本方档案（我方主体，通常作为合同甲方）；省略按 false 处理。 */
+  is_self?: boolean;
   /** 普通字段（电话、地址、备注等）也通过 data 提交。 */
   data?: Record<string, unknown>;
 }

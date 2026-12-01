@@ -139,6 +139,7 @@ function onCreated(party: Party): void {
         <div class="picker-selected-head">
           <strong>{{ selected.name }}</strong>
           <span class="badge">{{ kindLabel(selected.kind) }}</span>
+          <span v-if="selected.is_self" class="badge self">本方</span>
           <button type="button" class="link" @click="clear">更换</button>
         </div>
         <span class="help">
@@ -178,7 +179,7 @@ function onCreated(party: Party): void {
           <li class="picker-caption">最近使用</li>
           <li v-for="party in recentParties" :key="`recent-${party.id}`">
             <button type="button" :data-party-id="party.id" @click="choose(party)">
-              <span>{{ party.name }}</span>
+              <span>{{ party.name }}<span v-if="party.is_self" class="badge self">本方</span></span>
               <span class="picker-meta">{{ kindLabel(party.kind) }} · {{ party.id_number || "无证件号" }}</span>
             </button>
           </li>
@@ -186,7 +187,7 @@ function onCreated(party: Party): void {
         </template>
         <li v-for="party in filtered" :key="party.id">
           <button type="button" :data-party-id="party.id" @click="choose(party)">
-            <span>{{ party.name }}</span>
+            <span>{{ party.name }}<span v-if="party.is_self" class="badge self">本方</span></span>
             <span class="picker-meta">{{ kindLabel(party.kind) }} · {{ party.id_number || "无证件号" }}</span>
           </button>
         </li>

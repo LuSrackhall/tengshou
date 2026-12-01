@@ -34,6 +34,8 @@ const props = defineProps<{
   fields: FieldDefinition[];
   /** 控件 id 前缀：partyA / partyB / assetInline，避免同屏多个内联表单 id 冲突。 */
   idPrefix: string;
+  /** 甲方内联表单显示「本方档案」勾选（te-piwjf）；乙方/资产不需要。 */
+  showSelfFlag?: boolean;
 }>();
 
 const emit = defineEmits<{
@@ -43,6 +45,8 @@ const emit = defineEmits<{
 
 const values = reactive<Record<string, string>>({});
 const saving = ref(false);
+// 本方标记（te-piwjf）：仅甲方内联表单展示；新建默认不勾选。
+const isSelf = ref(false);
 const fieldErrors = ref<ApiFieldError[]>([]);
 const errorText = ref("");
 const optionalOpen = ref(false);
@@ -141,7 +145,9 @@ async function submit(): Promise<void> {
   errorText.value = "";
   try {
     if (props.entity === "party") {
-      const result = await createParty(collectPartyInput(displayFields.value, values));
+      const input = collectPartyInput(displayFields.value, values);
+      input.is_self = isSelf.value;
+      const result = await createParty(input);
       toast("档案已新建并选中");
       emit("created-party", result.item);
       const warnings = result.warnings ?? [];
@@ -184,6 +190,16 @@ function onOptionalToggle(event: Event): void {
         :model-value="values[field.key] ?? ''"
         @update:model-value="values[field.key] = $event"
       />
+    </div>
+    <div v-if="entity === 'party' && showSelfFlag" class="field check-field">
+      <label class="check" :for="`f_${idPrefix}_is_self`">
+        <input
+          :id="`f_${idPrefix}_is_self`"
+          v-model="isSelf"
+          type="checkbox"
+        >
+        本方档案（我方主体，通常作为合同甲方）
+      </label>
     </div>
     <details
       v-if="optionalFields.length"

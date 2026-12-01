@@ -21,6 +21,8 @@ export interface Party {
   name: string;
   /** 证件号：新建档案时由服务层规则要求必填（字段定义本身非必填）。 */
   id_number?: string;
+  /** 本方档案（我方主体，通常作为合同甲方）；存量档案迁移后为 false。 */
+  is_self?: boolean;
   /** 用户自定义字段的值，键为字段定义的 key（电话、地址、备注等普通字段也在这里）。 */
   data: Record<string, unknown>;
   /** v0.2 档案升级：证件照（压缩后的 JPG）相对数据目录的路径与摘要。 */

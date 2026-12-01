@@ -151,11 +151,12 @@ func toolDefinitions() []toolDefinition {
 				"confirm": boolProp("必须显式为 true，表示用户已确认删除该字段定义"),
 			}, []string{"id", "confirm"})),
 		writeTool(toolCreateParty, "新建档案",
-			"新建档案（个人或单位），可同时写入动态字段 data。新建档案必须提供证件号（身份证号 / 统一社会信用代码）；会套用字段默认值；同名或同证件号档案只提醒不阻断。写操作以 actor=tengshou-mcp 记入变更记录。",
+			"新建档案（个人或单位），可同时写入动态字段 data。新建档案必须提供证件号（身份证号 / 统一社会信用代码）；is_self=true 可标记本方档案（我方主体，通常作为合同甲方）；会套用字段默认值；同名或同证件号档案只提醒不阻断。写操作以 actor=tengshou-mcp 记入变更记录。",
 			objectSchema(map[string]any{
 				"name":      stringProp("姓名或单位名称"),
 				"kind":      enumProp("person", "organization", "个人或单位，默认 person"),
 				"id_number": stringProp("身份证号 / 统一社会信用代码（必填）"),
+				"is_self":   boolProp("是否本方档案（我方主体，通常作为合同甲方），默认 false"),
 				"data":      map[string]any{"type": "object", "additionalProperties": true, "description": "动态字段值，键必须已在字段定义中（电话、地址、备注等普通字段也在这里）"},
 			}, []string{"name", "id_number"})),
 		writeTool(toolCreateContractDraft, "新建合同草稿",
@@ -540,6 +541,7 @@ type createPartyArgs struct {
 	Kind     string         `json:"kind,omitempty"`
 	Name     string         `json:"name"`
 	IDNumber string         `json:"id_number,omitempty"`
+	IsSelf   bool           `json:"is_self,omitempty"`
 	Data     map[string]any `json:"data,omitempty"`
 }
 

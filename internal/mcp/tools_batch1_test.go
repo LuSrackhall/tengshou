@@ -225,6 +225,25 @@ func TestUpdateAndDeletePartyTools(t *testing.T) {
 	if data, _ := withData["item"].(map[string]any)["data"].(map[string]any); data["tag"] != "vip" {
 		t.Fatalf("data merge = %v", withData["item"])
 	}
+	// is_self 平权：可标记本方；未提供时回填原值，部分更新不能把它清掉。
+	selfMarked := callToolJSON(t, srv, toolUpdateParty, map[string]any{
+		"id": env.partyBID, "is_self": true,
+	})
+	if marked, _ := selfMarked["item"].(map[string]any)["is_self"].(bool); !marked {
+		t.Fatalf("is_self not set: %v", selfMarked["item"])
+	}
+	kept := callToolJSON(t, srv, toolUpdateParty, map[string]any{
+		"id": env.partyBID, "data": map[string]any{"phone": "13911112223"},
+	})
+	if marked, _ := kept["item"].(map[string]any)["is_self"].(bool); !marked {
+		t.Fatalf("is_self lost on partial update: %v", kept["item"])
+	}
+	unmarked := callToolJSON(t, srv, toolUpdateParty, map[string]any{
+		"id": env.partyBID, "is_self": false,
+	})
+	if marked, _ := unmarked["item"].(map[string]any)["is_self"].(bool); marked {
+		t.Fatalf("is_self not cleared: %v", unmarked["item"])
+	}
 	deleted := callToolJSON(t, srv, toolUpdateParty, map[string]any{
 		"id": env.partyBID, "data": map[string]any{"tag": nil},
 	})
@@ -257,9 +276,13 @@ func TestUpdateAndDeletePartyTools(t *testing.T) {
 	}
 
 	created := callToolJSON(t, srv, toolCreateParty, map[string]any{
-		"name": "可删除档案", "id_number": "110101199001012345",
+		"name": "可删除档案", "id_number": "110101199001012345", "is_self": true,
 	})
-	freshID, _ := created["item"].(map[string]any)["id"].(string)
+	freshItem := created["item"].(map[string]any)
+	if marked, _ := freshItem["is_self"].(bool); !marked {
+		t.Fatalf("create_party is_self not passed through: %v", freshItem)
+	}
+	freshID, _ := freshItem["id"].(string)
 	callToolJSON(t, srv, toolDeleteParty, map[string]any{"id": freshID, "confirm": true})
 	text, isError = callTool(t, srv, toolGetParty, map[string]any{"id": freshID})
 	if !isError {

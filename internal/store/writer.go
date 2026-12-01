@@ -42,13 +42,14 @@ func (s *Store) PutParty(ctx context.Context, p *model.Party) error {
 		return err
 	}
 	_, err = s.db.ExecContext(ctx, `
-		INSERT INTO parties (id, kind, name, id_number, data_json,
+		INSERT INTO parties (id, kind, name, id_number, is_self, data_json,
 			id_front_path, id_front_sha256, id_back_path, id_back_sha256,
 			signature_asset_id, seal_asset_id, seal_source, signature_seal_asset_id,
 			signature_seal_source, created_at, updated_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT (id) DO UPDATE SET
 			kind = excluded.kind, name = excluded.name, id_number = excluded.id_number,
+			is_self = excluded.is_self,
 			data_json = excluded.data_json,
 			id_front_path = excluded.id_front_path,
 			id_front_sha256 = excluded.id_front_sha256,
@@ -60,7 +61,7 @@ func (s *Store) PutParty(ctx context.Context, p *model.Party) error {
 			signature_seal_asset_id = excluded.signature_seal_asset_id,
 			signature_seal_source = excluded.signature_seal_source,
 			updated_at = excluded.updated_at`,
-		p.ID, p.Kind, p.Name, p.IDNumber, string(data),
+		p.ID, p.Kind, p.Name, p.IDNumber, boolInt(p.IsSelf), string(data),
 		p.IDFrontPath, p.IDFrontSHA256, p.IDBackPath, p.IDBackSHA256,
 		p.SignatureID, p.SealAssetID, p.SealSource, p.SignatureSealID,
 		p.SignatureSealSource, formatTime(p.CreatedAt), formatTime(p.UpdatedAt))

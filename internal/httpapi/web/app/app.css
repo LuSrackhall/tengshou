@@ -149,6 +149,7 @@ button:disabled { opacity: .55; cursor: not-allowed; }
 
 .badge { display: inline-block; padding: 1px 9px; border-radius: 999px; font-size: 12px; font-weight: 600; border: 1px solid var(--line); color: var(--muted); white-space: nowrap; }
 .badge.active, .badge.create { color: var(--accent); border-color: color-mix(in srgb, var(--accent) 45%, var(--line)); background: var(--accent-soft); }
+.badge.self { margin-left: 6px; color: var(--accent); border-color: color-mix(in srgb, var(--accent) 45%, var(--line)); background: var(--accent-soft); }
 .badge.draft, .badge.update { color: var(--warn); border-color: color-mix(in srgb, var(--warn) 45%, var(--line)); background: var(--warn-soft); }
 .badge.archived, .badge.unchanged { color: var(--muted); }
 .badge.terminated { color: var(--danger); border-color: color-mix(in srgb, var(--danger) 40%, var(--line)); background: transparent; }
@@ -204,6 +205,9 @@ button:disabled { opacity: .55; cursor: not-allowed; }
 .field .req-note { margin-left: 6px; font-size: 11.5px; font-weight: 700; color: var(--danger); }
 .field .help { font-size: 12.5px; color: var(--muted); }
 .field .help.warn { color: var(--warn); }
+.field.check-field { justify-content: end; }
+.field.check-field .check { display: flex; align-items: center; gap: 8px; cursor: pointer; }
+.field.check-field input[type="checkbox"] { width: auto; margin: 0; }
 
 /* 校验定位（te-oirel）：顶部汇总条之外的字段级红框；data-key 由控件根节点提供。 */
 .field.field-invalid > label { color: var(--danger); }

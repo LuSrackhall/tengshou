@@ -602,15 +602,21 @@ func (s *Service) nextContractNo(ctx context.Context, year int) (string, error) 
 	return "", fmt.Errorf("无法分配合同编号：%s 段已用尽", prefix)
 }
 
-// readContractNoSeq reads one stored sequence mark; an absent or malformed
-// value reads as zero so a bad row degrades to the max-suffix scan.
+// readContractNoSeq reads one stored sequence mark; an absent value reads as
+// zero (normal first allocation) and a malformed value also reads as zero so a
+// bad row degrades to the max-suffix scan, but the bad value is logged.
 func (s *Service) readContractNoSeq(ctx context.Context, key string) (int, error) {
 	raw, err := s.rd.GetMeta(ctx, key)
 	if err != nil {
 		return 0, err
 	}
-	n, err := strconv.Atoi(strings.TrimSpace(raw))
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return 0, nil
+	}
+	n, err := strconv.Atoi(trimmed)
 	if err != nil {
+		slog.Warn("合同编号高水位值无法解析", "key", key, "value", raw)
 		return 0, nil
 	}
 	return n, nil

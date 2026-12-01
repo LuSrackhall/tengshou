@@ -9,7 +9,7 @@
 // 必填红星、标注并占位「留空自动生成」，编辑态标注「创建后不可修改」。
 import { computed, ref, watch } from "vue";
 import type { FieldDefinition } from "../../api/types";
-import { requiredNoteFor } from "../../ui/fieldNotes";
+import { contractFieldAutoNumbered, requiredNoteFor } from "../../ui/fieldNotes";
 import { templateHintCode } from "./format";
 import { moneyWords } from "./moneyWords";
 
@@ -80,9 +80,7 @@ const showHelp = computed(
   () => Boolean(props.field.note) || Boolean(hintCode.value) || !props.field.built_in,
 );
 
-const isContractNo = computed(
-  () => props.field.entity === "contract" && props.field.key === "contract_no",
-);
+const isContractNo = computed(() => contractFieldAutoNumbered(props.field));
 
 /** 必填标注（te-oirel）：与字段页 / 档案表单同一套规则（ui/fieldNotes）。 */
 const requiredNote = computed(() => {

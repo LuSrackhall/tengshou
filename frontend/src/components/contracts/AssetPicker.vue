@@ -1,17 +1,21 @@
 <script setup lang="ts">
 // 租赁房产选择器：从资产档案搜索/选择，显示空置/在租与启用状态；
-// 没有档案时可快速新建（名称必填）。在租/空置由后端按生效合同派生。
-// 地址、房号是普通资产字段，值从 data 读取。
+// 没有档案时可在合同表单内「新建房产档案」（te-oirel：与资产档案页同款
+// 动态字段，必填直出、非必填收进「更多字段（可选）」，applies_to=house
+// 字段才会出现）。选中后可用「查看档案信息」只读查看完整档案。
+// 在租/空置由后端按生效合同派生；地址、房号是普通资产字段，值从 data 读取。
 import { computed, ref } from "vue";
-import { createAsset } from "../../api/endpoints";
-import type { Asset } from "../../api/types";
-import { errorMessage, refreshAfterWrite, toast } from "../../bridge/app";
+import type { Asset, FieldDefinition } from "../../api/types";
 import { leaseStatusLabel } from "../assets/format";
+import ArchiveInfoDetails from "./ArchiveInfoDetails.vue";
+import InlineArchiveForm from "./InlineArchiveForm.vue";
 
 const props = defineProps<{
   modelValue: string;
   assets: Asset[];
+  fields: FieldDefinition[];
   fallback?: Asset | null;
+  invalid?: boolean;
 }>();
 
 const emit = defineEmits<{
@@ -22,8 +26,6 @@ const emit = defineEmits<{
 const query = ref("");
 const open = ref(false);
 const creating = ref(false);
-const saving = ref(false);
-const quickName = ref("");
 const createdAssets = ref<Asset[]>([]);
 
 /** 读取普通资产字段的展示值（地址 / 房号等）。 */
@@ -88,42 +90,20 @@ function clear(): void {
   open.value = true;
 }
 
-async function submitQuick(): Promise<void> {
-  if (saving.value) {
-    return;
-  }
-  const name = quickName.value.trim();
-  if (!name) {
-    toast("请填写房产名称", true);
-    return;
-  }
-  saving.value = true;
-  try {
-    const result = await createAsset({
-      asset_type: "house",
-      name,
-    });
-    createdAssets.value = [result.item, ...createdAssets.value];
-    choose(result.item);
-    toast("资产档案已新建并选中");
-    const warnings = result.warnings ?? [];
-    if (warnings.length) {
-      window.setTimeout(() => toast(warnings.join("；"), true), 350);
-    }
-    creating.value = false;
-    quickName.value = "";
-    emit("created", result.item);
-    await refreshAfterWrite();
-  } catch (error) {
-    toast(errorMessage(error), true);
-  } finally {
-    saving.value = false;
-  }
+function onCreated(asset: Asset): void {
+  createdAssets.value = [asset, ...createdAssets.value];
+  choose(asset);
+  creating.value = false;
+  emit("created", asset);
 }
 </script>
 
 <template>
-  <div class="field picker-field" data-key="asset">
+  <div
+    class="field picker-field"
+    :class="{ 'field-invalid': invalid }"
+    data-key="asset"
+  >
     <label for="f_contract_asset">租赁房产</label>
 
     <template v-if="selected">
@@ -136,6 +116,12 @@ async function submitQuick(): Promise<void> {
           <button type="button" class="link" @click="clear">更换</button>
         </div>
         <span class="help">{{ describe(selected) }}</span>
+        <ArchiveInfoDetails
+          info-id="assetInfo"
+          entity="asset"
+          :fields="fields"
+          :asset="selected"
+        />
         <span v-if="selected.lease_status === 'rented'" class="help warn">
           该房产当前在租（存在生效中的合同），请确认新租期不与现有合同重叠。
         </span>
@@ -164,12 +150,16 @@ async function submitQuick(): Promise<void> {
       </ul>
       <div class="picker-actions">
         <button type="button" id="quickCreateAssetBtn" class="link" @click="creating = !creating">
-          {{ creating ? "收起快速新建" : "快速新建资产档案" }}
+          {{ creating ? "收起新建房产档案" : "新建房产档案" }}
         </button>
       </div>
       <div v-if="creating" class="picker-create">
-        <input id="quickAssetName" v-model="quickName" type="text" placeholder="房产名称（必填）" autocomplete="off">
-        <button type="button" class="primary" :disabled="saving" @click="submitQuick">建档并选中</button>
+        <InlineArchiveForm
+          entity="asset"
+          id-prefix="assetInline"
+          :fields="fields"
+          @created-asset="onCreated"
+        />
       </div>
     </template>
 

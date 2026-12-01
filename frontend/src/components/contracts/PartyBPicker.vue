@@ -1,12 +1,14 @@
 <script setup lang="ts">
-// 乙方（租户）选择器：从租户档案搜索/最近使用中选择，选中即带出姓名、
-// 证件号与电话；没有档案时可在弹窗内快速建档（证件号必填，与档案页一致）。
-// 证件号判重与档案页规则一致：重复只提示，不阻断（判重以证件号为准）。
+// 乙方（租户）选择器：从租户档案搜索/最近使用中选择，选中即带出档案信息；
+// 没有档案时可在合同表单内「新建乙方档案」（te-oirel：与档案页同款动态字段，
+// 必填直出、非必填收进「更多字段（可选）」）。证件号判重与档案页规则一致：
+// 重复只提示，不阻断（判重以证件号为准）。选中后可用「查看档案信息」只读
+// 查看完整档案。
 import { computed, ref } from "vue";
-import { createParty } from "../../api/endpoints";
-import type { Party } from "../../api/types";
-import { errorMessage, refreshAfterWrite, toast } from "../../bridge/app";
+import type { FieldDefinition, Party } from "../../api/types";
 import { kindLabel } from "../../ui/format";
+import ArchiveInfoDetails from "./ArchiveInfoDetails.vue";
+import InlineArchiveForm from "./InlineArchiveForm.vue";
 
 const RECENT_KEY = "tengshou:recent-party-b";
 const RECENT_LIMIT = 5;
@@ -14,7 +16,9 @@ const RECENT_LIMIT = 5;
 const props = defineProps<{
   modelValue: string;
   parties: Party[];
+  fields: FieldDefinition[];
   fallback?: Party | null;
+  invalid?: boolean;
 }>();
 
 const emit = defineEmits<{
@@ -25,10 +29,6 @@ const emit = defineEmits<{
 const query = ref("");
 const open = ref(false);
 const creating = ref(false);
-const saving = ref(false);
-const quickName = ref("");
-const quickIDNumber = ref("");
-const quickPhone = ref("");
 const createdParties = ref<Party[]>([]);
 
 const allParties = computed(() => {
@@ -118,52 +118,20 @@ function clear(): void {
   open.value = true;
 }
 
-async function submitQuick(): Promise<void> {
-  if (saving.value) {
-    return;
-  }
-  const name = quickName.value.trim();
-  const idNumber = quickIDNumber.value.trim();
-  if (!name) {
-    toast("请填写租户姓名", true);
-    return;
-  }
-  if (!idNumber) {
-    toast("证件号必填：与档案页规则一致，新建租户档案必须填写证件号", true);
-    return;
-  }
-  saving.value = true;
-  try {
-    const result = await createParty({
-      kind: "person",
-      name,
-      id_number: idNumber,
-      data: quickPhone.value.trim() ? { phone: quickPhone.value.trim() } : {},
-    });
-    createdParties.value = [result.item, ...createdParties.value];
-    choose(result.item);
-    // 一键带入姓名证件号后立即选中，后续合同保存无需重复录入。
-    toast("档案已新建并选中");
-    const warnings = result.warnings ?? [];
-    if (warnings.length) {
-      window.setTimeout(() => toast(warnings.join("；"), true), 350);
-    }
-    creating.value = false;
-    quickName.value = "";
-    quickIDNumber.value = "";
-    quickPhone.value = "";
-    emit("created", result.item);
-    await refreshAfterWrite();
-  } catch (error) {
-    toast(errorMessage(error), true);
-  } finally {
-    saving.value = false;
-  }
+function onCreated(party: Party): void {
+  createdParties.value = [party, ...createdParties.value];
+  choose(party);
+  creating.value = false;
+  emit("created", party);
 }
 </script>
 
 <template>
-  <div class="field picker-field" data-key="party_b">
+  <div
+    class="field picker-field"
+    :class="{ 'field-invalid': invalid }"
+    data-key="party_b"
+  >
     <label for="f_contract_party_b">乙方（租户）<span class="req">*</span></label>
 
     <template v-if="selected">
@@ -177,6 +145,12 @@ async function submitQuick(): Promise<void> {
           证件号：{{ selected.id_number || "未补录" }}
           <template v-if="selected.data.phone"> · 电话：{{ selected.data.phone }}</template>
         </span>
+        <ArchiveInfoDetails
+          info-id="partyBInfo"
+          entity="party"
+          :fields="fields"
+          :party="selected"
+        />
         <span v-if="!selected.id_number" class="help warn">
           该档案还没有证件号，请在「档案」页补录一次，补录后长期有效。
         </span>
@@ -219,18 +193,20 @@ async function submitQuick(): Promise<void> {
         <li v-if="!filtered.length" class="picker-empty">没有匹配的档案</li>
       </ul>
       <span v-if="!allParties.length" id="partyBEmptyHint" class="help">
-        暂无档案，可快速新建一条
+        暂无档案，可新建一条
       </span>
       <div class="picker-actions">
         <button type="button" id="quickCreatePartyBtn" class="link" @click="creating = !creating">
-          {{ creating ? "收起快速新建" : "快速新建档案" }}
+          {{ creating ? "收起新建乙方档案" : "新建乙方档案" }}
         </button>
       </div>
       <div v-if="creating" class="picker-create">
-        <input id="quickPartyName" v-model="quickName" type="text" placeholder="租户姓名（必填）" autocomplete="off">
-        <input id="quickPartyIDNumber" v-model="quickIDNumber" type="text" placeholder="证件号（必填）" autocomplete="off">
-        <input id="quickPartyPhone" v-model="quickPhone" type="text" placeholder="电话（选填）" autocomplete="off">
-        <button type="button" class="primary" :disabled="saving" @click="submitQuick">建档并选中</button>
+        <InlineArchiveForm
+          entity="party"
+          id-prefix="partyB"
+          :fields="fields"
+          @created-party="onCreated"
+        />
       </div>
     </template>
 

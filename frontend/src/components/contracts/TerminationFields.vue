@@ -7,6 +7,8 @@ defineProps<{
   terminatedOn: string;
   reason: string;
   note: string;
+  /** 校验失败字段键（te-oirel）：与服务端 422 同路径红框高亮。 */
+  invalidKeys?: Set<string>;
 }>();
 
 const emit = defineEmits<{
@@ -35,19 +37,29 @@ function onNote(event: Event): void {
 </script>
 
 <template>
-  <div class="field" data-key="terminated_on">
+  <div class="field" :class="{ 'field-invalid': invalidKeys?.has('terminated_on') }" data-key="terminated_on">
     <label for="f_contract_terminated_on">终止日期<span class="req">*</span></label>
     <input
       id="f_contract_terminated_on"
       type="date"
       :value="terminatedOn"
+      :aria-invalid="invalidKeys?.has('terminated_on') || undefined"
       @input="onTerminatedOn"
     >
     <span class="help">终止是主动行为；到期只做提醒，不会自动终止或释放房产。</span>
   </div>
-  <div class="field" data-key="termination_reason">
+  <div
+    class="field"
+    :class="{ 'field-invalid': invalidKeys?.has('termination_reason') }"
+    data-key="termination_reason"
+  >
     <label for="f_contract_termination_reason">终止原因<span class="req">*</span></label>
-    <select id="f_contract_termination_reason" :value="reason" @change="onReason">
+    <select
+      id="f_contract_termination_reason"
+      :value="reason"
+      :aria-invalid="invalidKeys?.has('termination_reason') || undefined"
+      @change="onReason"
+    >
       <option value="">请选择</option>
       <option v-for="item in REASONS" :key="item.value" :value="item.value">
         {{ item.label }}

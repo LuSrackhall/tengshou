@@ -137,7 +137,7 @@ test.describe("合同表单分组", () => {
     await test.step("分区按预设顺序出现，全部默认展开", async () => {
       const sections = dialog.locator("details.form-section");
       await expect(sections).toHaveCount(6);
-      await expect(sections.locator("summary")).toHaveText([
+      await expect(sections.locator(":scope > summary")).toHaveText([
         "基本信息",
         "租期",
         "租金与押金",

@@ -10,8 +10,9 @@ import (
 	"image/png"
 )
 
-// Image limits. The signing page draws on a 1200x480 logical canvas; these
-// bounds keep malicious or accidental uploads cheap to process.
+// Image limits. The signing page draws at device-pixel-ratio resolution on a
+// fullscreen canvas (at least 1200px wide); these bounds keep malicious or
+// accidental uploads cheap to process.
 const (
 	maxImagePixels = 12_000_000
 	minImageWidth  = 120

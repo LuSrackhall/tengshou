@@ -14,15 +14,40 @@ import { shot, trackConsoleErrors } from "./support/ui";
 
 const APP_HEADERS = { "X-Tengshou-App": "1" };
 
-/** 在手机页画布上手写一笔并提交。 */
+/**
+ * 在手机签名页进入全屏手写、确认预览并提交。
+ *
+ * 同时核对 te-gg004 验收：手机视口下全屏画布 ≥50vh；页面层预览不接收
+ * 触控（滚动不会产生笔画，提交按钮保持禁用）；提交 PNG 实像素宽 ≥1200。
+ */
 async function signOnPhone(page: import("@playwright/test").Page, padSelector: string, submitName: string): Promise<void> {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const submit = page.getByRole("button", { name: submitName, exact: true });
+  const preview = page.locator("#preview");
+  await expect(preview).toBeVisible();
+  expect(
+    await preview.evaluate((el) => getComputedStyle(el).pointerEvents),
+    "页面层签名预览必须不接收 pointer 事件",
+  ).toBe("none");
+  await page.mouse.wheel(0, 240);
+  await expect(submit).toBeDisabled();
+
+  await page.getByRole("button", { name: "手写签名", exact: true }).click();
+  const layer = page.locator("#signFullscreen");
+  await expect(layer).toBeVisible();
   const pad = page.locator(padSelector);
-  await pad.scrollIntoViewIfNeeded();
+  await expect(pad).toBeVisible();
   const box = await pad.boundingBox();
   expect(box).not.toBeNull();
   if (!box) {
     return;
   }
+  expect(box.height, "全屏签名画布高度应 ≥50vh").toBeGreaterThanOrEqual(844 * 0.5);
+  expect(
+    await pad.evaluate((el) => (el as HTMLCanvasElement).width),
+    "提交 PNG 后备宽度应 ≥1200 实像素",
+  ).toBeGreaterThanOrEqual(1200);
+
   const startX = box.x + 40;
   const endX = box.x + box.width - 40;
   const midY = box.y + box.height / 2;
@@ -34,7 +59,9 @@ async function signOnPhone(page: import("@playwright/test").Page, padSelector: s
     await page.mouse.move(x, y, { steps: 3 });
   }
   await page.mouse.up();
-  const submit = page.getByRole("button", { name: submitName, exact: true });
+  await page.getByRole("button", { name: "确认签名", exact: true }).click();
+  await expect(layer).toBeHidden();
+  await expect(page.locator("#signBtn")).toHaveClass(/signed/);
   await expect(submit).toBeEnabled();
   await submit.click();
 }

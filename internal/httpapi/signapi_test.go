@@ -150,9 +150,20 @@ func TestSignatureSessionFlow(t *testing.T) {
 
 	// LAN devices see the signing page; public addresses do not.
 	page := signRaw(t, f, http.MethodGet, "/sign/"+token, nil, "192.168.1.23:5000", nil)
-	if page.Code != http.StatusOK || !strings.Contains(page.Body.String(), "请在此处手写签名") ||
-		!strings.Contains(page.Body.String(), "张三") {
-		t.Fatalf("sign page: %d %s", page.Code, page.Body.String())
+	body := page.Body.String()
+	if page.Code != http.StatusOK || !strings.Contains(body, "请在此处手写签名") ||
+		!strings.Contains(body, "张三") {
+		t.Fatalf("sign page: %d %s", page.Code, body)
+	}
+	// 手机页默认是只读预览框；全屏签名层提供画布与确认动作，
+	// 页面层 canvas 不接收触控（滚动不产生笔画）。
+	for _, want := range []string{
+		`id="signFullscreen"`, `id="pad"`, "确认签名", "pointer-events: none",
+		"devicePixelRatio",
+	} {
+		if !strings.Contains(body, want) {
+			t.Fatalf("sign page missing %q", want)
+		}
 	}
 	if csp := page.Header().Get("Content-Security-Policy"); !strings.Contains(csp, "script-src 'unsafe-inline'") {
 		t.Fatalf("sign page CSP = %q", csp)

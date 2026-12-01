@@ -91,7 +91,7 @@ export interface ReportOutput {
 /** 真实报告/教程 HTML 中必须内嵌的手机侧录像标签（te-cfgvj 采集点）。 */
 const PHONE_VIDEO_LABELS = [
   "手机侧实录：租户扫码后选择类型、填写档案并提交",
-  "手机侧实录：手机上打开签名页、手写三笔并提交",
+  "手机侧实录：手机上打开签名页、全屏手写并提交",
 ] as const;
 
 /**

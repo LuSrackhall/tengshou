@@ -213,7 +213,7 @@ func TestAttachPartySignatureAndLookup(t *testing.T) {
 }
 
 func TestEnrollPartyCreatesArchiveWithAssets(t *testing.T) {
-	svc, _, _ := openService(t)
+	svc, rd, _ := openService(t)
 	dir := t.TempDir()
 	svc.SetDataDir(dir)
 	ctx := context.Background()
@@ -238,6 +238,15 @@ func TestEnrollPartyCreatesArchiveWithAssets(t *testing.T) {
 	// An omitted kind keeps the historical default: natural person.
 	if party.Kind != model.PartyPerson {
 		t.Fatalf("default enrolled kind = %q, want person", party.Kind)
+	}
+	// 未传 doc_type 时按档案类型取默认证件类型（个人 → 身份证）。
+	stored, err := rd.GetParty(ctx, party.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(stored.Documents) != 1 || stored.Documents[0].Type != model.PartyDocIDCard ||
+		stored.Documents[0].Number != "330102198001010011" || !stored.Documents[0].Primary {
+		t.Fatalf("default enrolled documents = %+v", stored.Documents)
 	}
 	// Phone self-enrollment is always a counterparty, never our own side.
 	if party.IsSelf {
@@ -295,6 +304,11 @@ func TestEnrollPartyKindOrganization(t *testing.T) {
 	}
 	if stored.Kind != model.PartyOrganization {
 		t.Fatalf("stored kind = %q, want organization", stored.Kind)
+	}
+	// 未传 doc_type 时按档案类型取默认证件类型（单位 → 统一社会信用代码）。
+	if len(stored.Documents) != 1 || stored.Documents[0].Type != model.PartyDocCreditCode ||
+		stored.Documents[0].Number != "91330100MA2ENROLL01" || !stored.Documents[0].Primary {
+		t.Fatalf("organization default documents = %+v", stored.Documents)
 	}
 }
 

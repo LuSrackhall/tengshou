@@ -339,8 +339,13 @@ func (s *Server) toolUpdateParty(ctx context.Context, args json.RawMessage) (jso
 	if in.IDNumber != nil {
 		payload["id_number"] = strings.TrimSpace(*in.IDNumber)
 	}
+	// documents 是权威列表：提供时整体替换。只给 id_number 时删除回填的
+	// documents，走服务层兼容单值路径（整体替换为默认类型主证件），否则
+	// 服务层会以非空 documents 为准而静默忽略这次更新。
 	if in.Documents != nil {
 		payload["documents"] = *in.Documents
+	} else if in.IDNumber != nil {
+		delete(payload, "documents")
 	}
 	if in.RepPartyID != nil {
 		payload["rep_party_id"] = strings.TrimSpace(*in.RepPartyID)

@@ -1045,9 +1045,10 @@ func (rc *templateRenderContext) partyValue(party *model.Party, rest string) str
 }
 
 // partyDocumentNumber resolves one document number by type. The primary
-// document of that type wins; otherwise the first one is used. Before the
-// typed documents migration an archive may only carry the derived id_number,
-// which still answers for the kind's default type.
+// document of that type wins; otherwise the first one is used. Only an archive
+// with no typed documents at all (pure pre-migration rows) falls back to the
+// derived id_number for the kind's default type; otherwise a passport-only
+// archive would leak its number into the id_card slot.
 func partyDocumentNumber(party *model.Party, docType string) string {
 	if party == nil {
 		return ""
@@ -1062,7 +1063,7 @@ func partyDocumentNumber(party *model.Party, docType string) string {
 			return doc.Number
 		}
 	}
-	if docType == model.DefaultPartyDocType(party.Kind) {
+	if len(party.Documents) == 0 && docType == model.DefaultPartyDocType(party.Kind) {
 		return party.IDNumber
 	}
 	return ""

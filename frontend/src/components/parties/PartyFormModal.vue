@@ -23,7 +23,6 @@ import { isAgentActor } from "../../ui/format";
 import { collectPartyInput, missingPartyRequiredFields, syncControlValues } from "./form";
 import {
   collectPartyDocuments,
-  defaultPartyDocType,
   missingPartyDocumentErrors,
   partyDocumentRows,
   primaryDocumentNumber,
@@ -85,20 +84,6 @@ const repOptionMissing = computed(
     repPartyID.value !== "" &&
     !representativeOptions.value.some((item) => item.id === repPartyID.value),
 );
-
-// 类型切换时证件默认类型跟随（仅当只有一行、尚未填号码、且仍是旧默认类型）。
-watch(currentKind, (kind, previous) => {
-  const rows = documentRows.value;
-  const first = rows[0];
-  if (
-    rows.length === 1 &&
-    first !== undefined &&
-    first.number.trim() === "" &&
-    first.type === defaultPartyDocType(previous)
-  ) {
-    documentRows.value = [{ ...first, type: defaultPartyDocType(kind) }];
-  }
-});
 
 /** 校验失败字段键：字段红框高亮（汇总条仍由 #partyErrors 渲染）。 */
 const invalidKeys = computed(

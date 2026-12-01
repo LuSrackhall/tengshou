@@ -193,24 +193,40 @@ func TestPartyRepresentativeRules(t *testing.T) {
 		t.Fatalf("rep_party_id = %q, want %q", org.RepPartyID, person.ID)
 	}
 
+	assertRepValidation := func(t *testing.T, err error, want string) {
+		t.Helper()
+		var validation *service.ValidationErrors
+		if !errors.As(err, &validation) {
+			t.Fatalf("err = %v, want validation message %q", err, want)
+		}
+		for _, item := range validation.Items {
+			if item.Field == "rep_party_id" && strings.Contains(item.Message, want) {
+				return
+			}
+		}
+		t.Fatalf("representative validation items = %+v, want %q", validation.Items, want)
+	}
+
 	// A unit cannot be another unit's representative.
 	_, _, err = svc.SaveParty(ctx, service.PartyInput{
 		Kind: model.PartyOrganization, Name: "另一家公司", IDNumber: "91330100REP00002",
 		RepPartyID: org.ID,
 	})
-	var validation *service.ValidationErrors
-	if !errors.As(err, &validation) {
-		t.Fatalf("non-person representative err = %v", err)
-	}
-	found := false
-	for _, item := range validation.Items {
-		if item.Field == "rep_party_id" && strings.Contains(item.Message, "个人档案") {
-			found = true
-		}
-	}
-	if !found {
-		t.Fatalf("representative validation items = %+v", validation.Items)
-	}
+	assertRepValidation(t, err, "个人档案")
+
+	// 负责人不能指向档案自身。
+	_, _, err = svc.SaveParty(ctx, service.PartyInput{
+		ID: org.ID, Kind: model.PartyOrganization, Name: "公司",
+		IDNumber: "91330100REP00001", RepPartyID: org.ID,
+	})
+	assertRepValidation(t, err, "不能指向档案自身")
+
+	// 负责人档案不存在时按字段错误返回，不静默置空。
+	_, _, err = svc.SaveParty(ctx, service.PartyInput{
+		Kind: model.PartyPerson, Name: "无负责人", IDNumber: "110101198001010099",
+		RepPartyID: "pty_missing",
+	})
+	assertRepValidation(t, err, "负责人档案不存在")
 
 	// Deleting the representative clears the organization's link.
 	if err := svc.DeleteParty(ctx, person.ID); err != nil {

@@ -133,10 +133,3 @@ export function partyPrimaryDocumentText(party: Party): string {
   }
   return party.id_number ?? "";
 }
-
-/** 按证件类型取号（模板候选与查重提示共用）。 */
-export function partyDocumentNumber(party: Party, type: string): string {
-  const docs = party.documents ?? [];
-  const match = docs.find((doc) => doc.type === type && doc.primary) ?? docs.find((doc) => doc.type === type);
-  return match?.number ?? "";
-}

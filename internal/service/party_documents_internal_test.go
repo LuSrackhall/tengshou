@@ -93,6 +93,57 @@ func TestPartyDocumentBindingValues(t *testing.T) {
 	}
 }
 
+// 模板按证件类型取号（te-x3jvk R1）：档案已有类型化证件、但缺少请求的类型时，
+// 不能拿派生 id_number 顶替（否则仅持护照的个人档案会把护照号印进身份证槽位）。
+func TestPartyDocumentNumberStaysTypeStrict(t *testing.T) {
+	passportOnly := &model.Party{
+		Kind: model.PartyPerson, Name: "只有护照",
+		IDNumber: "E12340001",
+		Documents: []model.PartyDocument{
+			{Type: model.PartyDocPassport, Number: "E12340001", Primary: true},
+		},
+	}
+	if got := partyDocumentNumber(passportOnly, model.PartyDocIDCard); got != "" {
+		t.Fatalf("passport-only id_card = %q, want empty", got)
+	}
+	if got := partyDocumentNumber(passportOnly, model.PartyDocPassport); got != "E12340001" {
+		t.Fatalf("passport-only passport = %q", got)
+	}
+
+	// 负责人档案同形态：身份证槽位为空而不是回退到护照号。
+	rc := &templateRenderContext{
+		partyA:      &model.Party{ID: "a", Kind: model.PartyOrganization, Name: "单位", RepPartyID: "rep-a"},
+		repA:        passportOnly,
+		partyFields: map[string]model.FieldDefinition{},
+	}
+	if got := rc.textValue("party_a.rep.doc.id_card"); got != "" {
+		t.Fatalf("passport-only rep id_card = %q, want empty", got)
+	}
+	if got := rc.textValue("party_a.rep.doc.passport"); got != "E12340001" {
+		t.Fatalf("passport-only rep passport = %q", got)
+	}
+
+	// 多证件档案按类型取号，不跨类型串号。
+	multi := &model.Party{
+		Kind: model.PartyPerson, Name: "多证件",
+		IDNumber: "110101199001010777",
+		Documents: []model.PartyDocument{
+			{Type: model.PartyDocIDCard, Number: "110101199001010777", Primary: true},
+			{Type: model.PartyDocPassport, Number: "E76543210"},
+		},
+	}
+	cases := map[string]string{
+		model.PartyDocIDCard:     "110101199001010777",
+		model.PartyDocPassport:   "E76543210",
+		model.PartyDocCreditCode: "",
+	}
+	for docType, want := range cases {
+		if got := partyDocumentNumber(multi, docType); got != want {
+			t.Fatalf("multi-doc %s = %q, want %q", docType, got, want)
+		}
+	}
+}
+
 func TestRepBindingWarnings(t *testing.T) {
 	partyA := &model.Party{ID: "a", Kind: model.PartyOrganization, Name: "甲方"}
 	partyB := &model.Party{ID: "b", Kind: model.PartyPerson, Name: "乙方"}

@@ -1,9 +1,10 @@
 <script setup lang="ts">
 // 主体证件列表编辑器（te-x3jvk）：类型下拉 + 号码输入 + 主证件单选 + 增删行。
-// 档案页、合同内联新建与自助录入共用同一套规则（见 parties/documents.ts）。
+// 档案页与合同内联新建共用同一套规则（见 parties/documents.ts）；自助录入页
+// （internal/httpapi/web/enroll.html）是独立静态页，按同一枚举镜像实现，两处需同步。
 // DOM id 约定：f_<prefix>_doc_type_<n> / f_<prefix>_doc_number_<n>，
 // 兼容既有 E2E 选择器风格（原 f_<prefix>_id_number）。
-import { computed } from "vue";
+import { computed, watch } from "vue";
 import type { PartyDocType, PartyKind } from "../../api/types";
 import {
   PARTY_DOC_TYPE_OPTIONS,
@@ -21,6 +22,24 @@ const props = defineProps<{
 const emit = defineEmits<{
   "update:modelValue": [rows: PartyDocumentRow[]];
 }>();
+
+// 档案类型切换时证件默认类型跟随（仅当只有一行、尚未填号码、且仍是旧默认类型）。
+// 规则收在这里，档案页与合同内联新建两个调用方不再各写一份 watch。
+watch(
+  () => props.kind,
+  (kind, previous) => {
+    const rows = props.modelValue;
+    const first = rows[0];
+    if (
+      rows.length === 1 &&
+      first !== undefined &&
+      first.number.trim() === "" &&
+      first.type === defaultPartyDocType(previous)
+    ) {
+      emit("update:modelValue", [{ ...first, type: defaultPartyDocType(kind) }]);
+    }
+  },
+);
 
 const rows = computed(() => props.modelValue);
 

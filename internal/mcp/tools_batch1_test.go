@@ -631,6 +631,19 @@ func TestPartyDocumentTools(t *testing.T) {
 		t.Fatalf("name-only update lost data: %+v", renamed)
 	}
 
+	// Only id_number (no documents): the service compat path replaces the list
+	// with one default-type (organization → credit_code) primary document.
+	callToolJSON(t, srv, toolUpdateParty, map[string]any{"id": id, "id_number": "91330100MCP0002"})
+	single, err := env.reader.GetParty(ctx, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(single.Documents) != 1 || single.Documents[0].Type != model.PartyDocCreditCode ||
+		!single.Documents[0].Primary || single.Documents[0].Number != "91330100MCP0002" ||
+		single.IDNumber != "91330100MCP0002" {
+		t.Fatalf("id_number-only update = %+v", single)
+	}
+
 	// documents replaces the whole list and re-derives id_number.
 	callToolJSON(t, srv, toolUpdateParty, map[string]any{
 		"id": id,

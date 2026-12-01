@@ -5,7 +5,8 @@
 // 内置字段「合同编号」在编辑时禁用。required 星号与 help 拼接顺序保持一致。
 // 金额字段（te-7c5v1）额外提供中文大写：默认随金额实时自动生成，可「改」
 // 为手填覆盖，清空覆盖恢复自动。te-oirel 起支持 invalid 红框高亮与系统
-// 必填字段的「系统必填·不可取消」标注。
+// 必填字段的「系统必填·不可取消」标注。te-bonbf 起合同编号新建态不显示
+// 必填红星、标注并占位「留空自动生成」，编辑态标注「创建后不可修改」。
 import { computed, ref, watch } from "vue";
 import type { FieldDefinition } from "../../api/types";
 import { requiredNoteFor } from "../../ui/fieldNotes";
@@ -17,12 +18,14 @@ const props = withDefaults(
     field: FieldDefinition;
     modelValue: string;
     readonly?: boolean;
+    /** 表单模式：新建态合同编号留空自动生成，编辑态只读不可改。 */
+    mode?: "create" | "edit";
     /** 手填大写覆盖值；空串表示自动大写。 */
     wordsValue?: string;
     /** 校验失败：红框高亮（汇总条由 ContractFormModal 的 FormErrors 渲染）。 */
     invalid?: boolean;
   }>(),
-  { readonly: false, wordsValue: "", invalid: false },
+  { readonly: false, mode: "edit", wordsValue: "", invalid: false },
 );
 
 const emit = defineEmits<{
@@ -77,9 +80,26 @@ const showHelp = computed(
   () => Boolean(props.field.note) || Boolean(hintCode.value) || !props.field.built_in,
 );
 
+const isContractNo = computed(
+  () => props.field.entity === "contract" && props.field.key === "contract_no",
+);
+
 /** 必填标注（te-oirel）：与字段页 / 档案表单同一套规则（ui/fieldNotes）。 */
-const requiredNote = computed(() =>
-  requiredNoteFor(props.field, { isNew: false }),
+const requiredNote = computed(() => {
+  if (isContractNo.value && props.mode === "edit") {
+    return "创建后不可修改";
+  }
+  return requiredNoteFor(props.field, { isNew: props.mode === "create" });
+});
+
+/** 合同编号由服务端分配/创建后锁定，任何模式都不标必填红星。 */
+const showRequiredStar = computed(
+  () => props.field.required && !isContractNo.value,
+);
+
+/** 新建态占位提示：留空保存即由服务端自动分配编号。 */
+const placeholder = computed(() =>
+  isContractNo.value && props.mode === "create" ? "留空自动生成" : undefined,
 );
 
 const inputType = computed(() => {
@@ -122,7 +142,7 @@ function onInput(event: Event): void {
 <template>
   <div class="field" :class="{ full: isFull, 'field-invalid': invalid }" :data-key="field.key">
     <label :for="id">
-      {{ field.label }}<span v-if="field.required" class="req">*</span>
+      {{ field.label }}<span v-if="showRequiredStar" class="req">*</span>
       <span v-if="requiredNote" class="req-note">{{ requiredNote }}</span>
     </label>
 
@@ -179,6 +199,7 @@ function onInput(event: Event): void {
       :step="stepAttr"
       :min="minAttr"
       :value="modelValue"
+      :placeholder="placeholder"
       :disabled="readonly"
       :aria-invalid="invalid || undefined"
       @input="onInput"

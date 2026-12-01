@@ -537,6 +537,7 @@ onBeforeUnmount(() => {
               <ContractFieldControl
                 v-else
                 :field="entry.field"
+                :mode="mode"
                 :model-value="values[entry.field.key] ?? ''"
                 :words-value="values[moneyWordsKey(entry.field.key)] ?? ''"
                 :readonly="mode === 'edit' && entry.field.key === 'contract_no'"

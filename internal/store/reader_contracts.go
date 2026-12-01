@@ -10,8 +10,10 @@ import (
 )
 
 // MaxContractNumberSuffix returns the highest numeric suffix among contract
-// numbers that start with prefix, for example "HT-2026-". Numbers whose
-// suffix is not a plain integer are ignored.
+// numbers that start with prefix, for example "HT-2026-". The prefix match is
+// case-insensitive so a manually typed "ht-2026-0007" shares the HT-2026-
+// sequence instead of being invisible to auto-numbering. Numbers whose suffix
+// is not a plain integer are ignored.
 func (r *Reader) MaxContractNumberSuffix(ctx context.Context, prefix string) (int, error) {
 	rows, err := r.db.QueryContext(ctx,
 		`SELECT contract_no FROM contracts WHERE contract_no LIKE ?`, prefix+"%")
@@ -25,7 +27,11 @@ func (r *Reader) MaxContractNumberSuffix(ctx context.Context, prefix string) (in
 		if err := rows.Scan(&number); err != nil {
 			return 0, err
 		}
-		if n, err := strconv.Atoi(strings.TrimPrefix(number, prefix)); err == nil && n > maxSuffix {
+		suffix, ok := trimContractNoPrefix(number, prefix)
+		if !ok {
+			continue
+		}
+		if n, err := strconv.Atoi(suffix); err == nil && n > maxSuffix {
 			maxSuffix = n
 		}
 	}
@@ -33,6 +39,16 @@ func (r *Reader) MaxContractNumberSuffix(ctx context.Context, prefix string) (in
 		return 0, err
 	}
 	return maxSuffix, nil
+}
+
+// trimContractNoPrefix removes prefix from number ignoring case; ok is false
+// when number does not start with prefix. Contract number prefixes are ASCII,
+// so byte slicing is safe here.
+func trimContractNoPrefix(number, prefix string) (string, bool) {
+	if len(number) < len(prefix) || !strings.EqualFold(number[:len(prefix)], prefix) {
+		return "", false
+	}
+	return number[len(prefix):], true
 }
 
 // ContractsForAsset returns non-archived contracts that reference one asset,

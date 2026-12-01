@@ -4,7 +4,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"math"
+	"regexp"
 	"strconv"
 	"strings"
 	"unicode"
@@ -82,6 +84,12 @@ func (s *Service) SaveContract(ctx context.Context, in ContractInput) (model.Con
 		}
 		err = s.st.PutContract(ctx, &contract)
 		if err == nil {
+			if existing == nil {
+				// The number is now stored, so lift the sequence high water mark
+				// before any later step can fail: deleting this contract must
+				// never recycle its number.
+				s.raiseContractNoHighWater(ctx, contract.ContractNo)
+			}
 			break
 		}
 		if errors.Is(err, store.ErrDuplicateContractNo) && existing == nil && strings.TrimSpace(in.ContractNo) == "" {
@@ -554,12 +562,32 @@ func (s *Service) createParty(ctx context.Context, name string) (model.Party, er
 	return party, nil
 }
 
-// nextContractNo allocates HT-YYYY-NNNN, skipping numbers already in use.
+// contractNoSeqKeyPrefix prefixes the app_meta keys that hold the per-year
+// contract number high water mark (for example contract_no_seq:HT-2026-).
+// The mark only moves up, so deleting the highest-numbered contract can never
+// let its number be issued again.
+const contractNoSeqKeyPrefix = "contract_no_seq:"
+
+// autoContractNoPattern matches the auto-assigned HT-YYYY-NNNN shape
+// case-insensitively, so a manually typed lowercase number raises the same
+// sequence and the next auto number never differs only by case.
+var autoContractNoPattern = regexp.MustCompile(`(?i)^HT-(\d{4})-(\d+)$`)
+
+// nextContractNo allocates HT-YYYY-NNNN from
+// max(high water mark, highest stored suffix) + 1, skipping numbers already in
+// use. The high water mark is what keeps deleted numbers from being recycled.
 func (s *Service) nextContractNo(ctx context.Context, year int) (string, error) {
 	prefix := fmt.Sprintf("HT-%d-", year)
 	maxSuffix, err := s.rd.MaxContractNumberSuffix(ctx, prefix)
 	if err != nil {
 		return "", err
+	}
+	highWater, err := s.readContractNoSeq(ctx, contractNoSeqKeyPrefix+prefix)
+	if err != nil {
+		return "", err
+	}
+	if highWater > maxSuffix {
+		maxSuffix = highWater
 	}
 	for i := maxSuffix + 1; i < maxSuffix+10000; i++ {
 		candidate := fmt.Sprintf("%s%04d", prefix, i)
@@ -572,6 +600,54 @@ func (s *Service) nextContractNo(ctx context.Context, year int) (string, error) 
 		}
 	}
 	return "", fmt.Errorf("无法分配合同编号：%s 段已用尽", prefix)
+}
+
+// readContractNoSeq reads one stored sequence mark; an absent value reads as
+// zero (normal first allocation) and a malformed value also reads as zero so a
+// bad row degrades to the max-suffix scan, but the bad value is logged.
+func (s *Service) readContractNoSeq(ctx context.Context, key string) (int, error) {
+	raw, err := s.rd.GetMeta(ctx, key)
+	if err != nil {
+		return 0, err
+	}
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return 0, nil
+	}
+	n, err := strconv.Atoi(trimmed)
+	if err != nil {
+		slog.Warn("合同编号高水位值无法解析", "key", key, "value", raw)
+		return 0, nil
+	}
+	return n, nil
+}
+
+// raiseContractNoHighWater lifts the sequence mark to the suffix of a contract
+// number that was just created. Manual numbers in the HT-YYYY-NNNN shape
+// participate case-insensitively. A failed read/write is only logged: the save
+// already succeeded, and a stale mark still cannot issue a duplicate because
+// the max-suffix scan is the backstop.
+func (s *Service) raiseContractNoHighWater(ctx context.Context, contractNo string) {
+	match := autoContractNoPattern.FindStringSubmatch(strings.TrimSpace(contractNo))
+	if match == nil {
+		return
+	}
+	suffix, err := strconv.Atoi(match[2])
+	if err != nil {
+		return
+	}
+	key := contractNoSeqKeyPrefix + "HT-" + match[1] + "-"
+	current, err := s.readContractNoSeq(ctx, key)
+	if err != nil {
+		slog.Warn("读取合同编号高水位失败", "key", key, "error", err)
+		return
+	}
+	if current >= suffix {
+		return
+	}
+	if err := s.st.SetMeta(ctx, key, strconv.Itoa(suffix)); err != nil {
+		slog.Warn("写入合同编号高水位失败", "key", key, "error", err)
+	}
 }
 
 func validateContractNo(s string) error {

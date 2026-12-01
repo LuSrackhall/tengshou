@@ -35,7 +35,7 @@ function errorSummary(error: unknown): string {
   return String(error);
 }
 
-/** 桌面生成二维码 → 第二页面用鼠标手写三笔 → 提交 → 桌面轮询到已保存。 */
+/** 桌面生成二维码 → 手机进入全屏手写三笔并确认 → 提交 → 桌面轮询到已保存。 */
 export async function signByPhone(
   page: Page,
   baseURL: string,
@@ -73,13 +73,17 @@ export async function signByPhone(
     await signPage.goto(`${baseURL}/sign/${token}`, {
       waitUntil: "domcontentloaded",
     });
-    await expect(signPage.locator("#pad")).toBeVisible();
+    // te-gg004：默认只读预览；点「手写签名」进入全屏签名层再手写。
+    await expect(signPage.locator("#signBtn")).toBeVisible();
     // 报告模式给人速停顿，让画中画里的签名过程看得清；教程模式由 slowMo 放慢。
     await phonePause(signPage, 1500);
-    await frames?.capture("③ 手机上打开签名页，在画布上手写", {
+    await frames?.capture("③ 手机上打开签名页，点『手写签名』进入全屏", {
       page: signPage,
-      targets: [signPage.locator("#pad")],
+      targets: [signPage.locator("#signBtn")],
     });
+    await signPage.locator("#signBtn").click();
+    await expect(signPage.locator("#signFullscreen")).toBeVisible();
+    await phonePause(signPage, 800);
     const box = await signPage.locator("#pad").boundingBox();
     expect(box, "手写画布未渲染").not.toBeNull();
     const point = (fx: number, fy: number) => ({
@@ -115,10 +119,22 @@ export async function signByPhone(
       [0.78, 0.8],
     ]);
     await phonePause(signPage, 1000);
-    await expect(signPage.locator("#submitBtn")).toBeEnabled();
-    await frames?.capture("④ 三笔手写完成，点『提交签名』", {
+    const confirmButton = signPage.getByRole("button", {
+      name: "确认签名",
+      exact: true,
+    });
+    await frames?.capture("④ 三笔手写完成，点『确认签名』", {
       page: signPage,
-      targets: [signPage.locator("#pad")],
+      targets: [confirmButton],
+    });
+    await confirmButton.click();
+    await expect(signPage.locator("#signFullscreen")).toBeHidden();
+    await expect(signPage.locator("#signBtn")).toHaveClass(/signed/);
+    await expect(signPage.locator("#submitBtn")).toBeEnabled();
+    await phonePause(signPage, 900);
+    await frames?.capture("⑤ 签名缩略图已回填，点『提交签名』", {
+      page: signPage,
+      targets: [signPage.locator("#signBtn"), signPage.locator("#submitBtn")],
     });
     await phonePause(signPage, 1000);
     await signPage.locator("#submitBtn").click();
@@ -126,7 +142,7 @@ export async function signByPhone(
       timeout: 20_000,
     });
     await phonePause(signPage, 1200);
-    await frames?.capture("⑤ 手机页显示『签名已提交』", {
+    await frames?.capture("⑥ 手机页显示『签名已提交』", {
       page: signPage,
       targets: [signPage.locator(".result.done")],
     });
@@ -138,11 +154,11 @@ export async function signByPhone(
     await signPage.close();
   }
   // 手机签名页录像在 page 关闭后才保证落盘；读入后内嵌进报告/教程，
-  // 让「手机上打开签名页、手写三笔并提交」的过程可回放，并按 start→close
+  // 让「手机上打开签名页、全屏手写并提交」的过程可回放，并按 start→close
   // 的墙钟窗口合成进主录像画中画。
   await frames?.capturePageVideo(
     signPage,
-    "手机侧实录：手机上打开签名页、手写三笔并提交",
+    "手机侧实录：手机上打开签名页、全屏手写并提交",
     signStartedAt,
   );
   await expect(dialog.locator("#signState")).toContainText("签名已保存", {
@@ -150,7 +166,7 @@ export async function signByPhone(
   });
   const state = ((await dialog.locator("#signState").textContent()) ?? "").trim();
   await frames?.capture(
-    `⑥ 桌面端实时收到「${state}」——签名保存在本机，不上传互联网`,
+    `⑦ 桌面端实时收到「${state}」——签名保存在本机，不上传互联网`,
     { region: dialog, targets: [dialog.locator("#signState")] },
   );
   await dialog
@@ -160,7 +176,7 @@ export async function signByPhone(
   await expect(dialog).toBeHidden();
   return {
     actual:
-      `手机签名页已完成三笔手写并提交，手机页无 console error；` +
+      `手机签名页已进入全屏完成三笔手写，确认预览后提交，手机页无 console error；` +
       `桌面端轮询到「${state}」。`,
   };
 }

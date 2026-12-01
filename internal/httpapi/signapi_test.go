@@ -150,9 +150,34 @@ func TestSignatureSessionFlow(t *testing.T) {
 
 	// LAN devices see the signing page; public addresses do not.
 	page := signRaw(t, f, http.MethodGet, "/sign/"+token, nil, "192.168.1.23:5000", nil)
-	if page.Code != http.StatusOK || !strings.Contains(page.Body.String(), "请在此处手写签名") ||
-		!strings.Contains(page.Body.String(), "张三") {
-		t.Fatalf("sign page: %d %s", page.Code, page.Body.String())
+	body := page.Body.String()
+	if page.Code != http.StatusOK || !strings.Contains(body, "请在此处手写签名") ||
+		!strings.Contains(body, "张三") {
+		t.Fatalf("sign page: %d %s", page.Code, body)
+	}
+	// 手机页默认是只读预览框；全屏签名层提供画布与确认动作，
+	// 页面层 canvas 不接收触控（滚动不产生笔画）。
+	for _, want := range []string{
+		`id="signFullscreen"`, `id="pad"`, "确认签名", "pointer-events: none",
+		"devicePixelRatio",
+	} {
+		if !strings.Contains(body, want) {
+			t.Fatalf("sign page missing %q", want)
+		}
+	}
+	// REQ-006 笔画真实感：页面脚本必须内嵌速度/压感线宽映射、起收笔渐细
+	// 与圆头平滑，避免把「画布存在」当作该需求已覆盖。
+	for _, want := range []string{
+		"function targetWidth(e, speed)",
+		"e.pressure",
+		"targetWidth(e, 0) * 0.6",
+		"curWidth * 0.45",
+		"quadraticCurveTo",
+		`ctx.lineCap = "round"`,
+	} {
+		if !strings.Contains(body, want) {
+			t.Fatalf("sign page missing stroke realism marker %q", want)
+		}
 	}
 	if csp := page.Header().Get("Content-Security-Policy"); !strings.Contains(csp, "script-src 'unsafe-inline'") {
 		t.Fatalf("sign page CSP = %q", csp)

@@ -176,9 +176,12 @@ test.describe("场景 D：局域网自助建档", () => {
       });
       expect(response?.status()).toBe(200);
       await expect(signPhone.locator("#signCard")).toBeVisible();
+      // te-gg004：页面先显示只读预览，点「手写签名」进入全屏画布。
+      await signPhone.getByRole("button", { name: "手写签名", exact: true }).click();
+      await expect(signPhone.locator("#signFullscreen")).toBeVisible();
 
       const pad = signPhone.locator("#pad");
-      await pad.scrollIntoViewIfNeeded();
+      await expect(pad).toBeVisible();
       const padBox = await pad.boundingBox();
       expect(padBox).not.toBeNull();
       if (padBox) {
@@ -194,6 +197,8 @@ test.describe("场景 D：局域网自助建档", () => {
         }
         await signPhone.mouse.up();
       }
+      await signPhone.getByRole("button", { name: "确认签名", exact: true }).click();
+      await expect(signPhone.locator("#signFullscreen")).toBeHidden();
       await expect(signPhone.locator("#submitBtn")).toBeEnabled();
       await signPhone.locator("#submitBtn").click();
       await expect(

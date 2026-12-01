@@ -14,7 +14,7 @@ import (
 	"github.com/LuSrackhall/tengshou/internal/store"
 )
 
-//go:embed web/index.html web/sign.html web/enroll.html
+//go:embed web/index.html web/sign.html web/enroll.html web/shared/*
 var webFS embed.FS
 
 var indexTemplate = template.Must(template.ParseFS(webFS, "web/index.html"))

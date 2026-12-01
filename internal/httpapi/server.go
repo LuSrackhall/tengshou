@@ -214,6 +214,12 @@ func (s *Server) routes() {
 	m.HandleFunc("GET /app/vendor/pdf.worker.min.js",
 		s.handleAppAsset("vendor/pdfjs/pdf.worker.min.js", "application/javascript; charset=utf-8"))
 	m.HandleFunc("GET /app/dist/", s.handleAppDist)
+	// Shared phone assets: the LAN signing and self-enrollment pages load the
+	// same signature pad implementation from these fixed URLs.
+	m.HandleFunc("GET /assets/sign-pad.js",
+		s.handlePhoneAsset("web/shared/signature-pad.js", "application/javascript; charset=utf-8"))
+	m.HandleFunc("GET /assets/sign-pad.css",
+		s.handlePhoneAsset("web/shared/signature-pad.css", "text/css; charset=utf-8"))
 	m.HandleFunc("GET /api/v1/health", s.handleHealth)
 	m.HandleFunc("GET /api/v1/schema", s.auth(s.handleSchema))
 	m.HandleFunc("GET /api/v1/stats", s.auth(s.handleStats))
@@ -514,12 +520,14 @@ func (s *Server) withRecover(next http.Handler) http.Handler {
 // are rejected before the token is inspected.
 func (s *Server) withSignGuard(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if isPhonePagePath(r.URL.Path) {
+		if isPhonePagePath(r.URL.Path) || isPhoneAssetPath(r.URL.Path) {
 			if !isLANRemote(r.RemoteAddr) {
 				writeError(w, http.StatusForbidden, "lan_only", "该页面只允许在同一局域网内访问")
 				return
 			}
-			w.Header().Set("Cache-Control", "no-store")
+			if isPhonePagePath(r.URL.Path) {
+				w.Header().Set("Cache-Control", "no-store")
+			}
 		}
 		next.ServeHTTP(w, r)
 	})
@@ -556,11 +564,13 @@ func (s *Server) withSecurityHeaders(next http.Handler) http.Handler {
 		w.Header().Set("Referrer-Policy", "no-referrer")
 		w.Header().Set("X-Frame-Options", "DENY")
 		if isPhonePagePath(r.URL.Path) {
-			// The phone pages are self-contained: inline styles/script, no
-			// external resources, no form posts, no framing. Enrollment reads
-			// camera/gallery files through the browser's file input only.
+			// The phone pages stay self-contained: they load the shared
+			// signature pad from same-origin /assets/ and keep inline
+			// styles/script for the page flow; no form posts, no framing.
+			// Enrollment reads camera/gallery files through the browser's file
+			// input only.
 			w.Header().Set("Content-Security-Policy",
-				"default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; "+
+				"default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; "+
 					"img-src data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
 		} else if strings.HasPrefix(r.URL.Path, "/app/") && !strings.HasPrefix(r.URL.Path, "/app/api/") {
 			// PDF.js renders template pages to canvas in a same-origin worker;

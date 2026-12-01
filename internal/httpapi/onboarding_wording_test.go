@@ -19,6 +19,7 @@ func TestOnboardingWordingBoundary(t *testing.T) {
 		"web/app/index.html",
 		"web/app/app.css",
 		"web/sign.html",
+		"web/shared/signature-pad.js",
 		"../../README.md",
 	}
 	// app.js 退役后界面文案全部在 frontend/src（Vue/SFC + TS）里。

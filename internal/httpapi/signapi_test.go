@@ -155,31 +155,50 @@ func TestSignatureSessionFlow(t *testing.T) {
 		!strings.Contains(body, "张三") {
 		t.Fatalf("sign page: %d %s", page.Code, body)
 	}
-	// 手机页默认是只读预览框；全屏签名层提供画布与确认动作，
-	// 页面层 canvas 不接收触控（滚动不产生笔画）。
+	// 页面只保留流程骨架：签名板实现与全屏层在共享资产里，两页共用。
 	for _, want := range []string{
-		`id="signFullscreen"`, `id="pad"`, "确认签名", "pointer-events: none",
-		"devicePixelRatio",
+		`/assets/sign-pad.js`, `/assets/sign-pad.css`, "TengshouSignaturePad.mount",
 	} {
 		if !strings.Contains(body, want) {
-			t.Fatalf("sign page missing %q", want)
+			t.Fatalf("sign page missing shared pad reference %q", want)
 		}
 	}
-	// REQ-006 笔画真实感：页面脚本必须内嵌速度/压感线宽映射、起收笔渐细
-	// 与圆头平滑，避免把「画布存在」当作该需求已覆盖。
+	// 共享签名板：只读预览、全屏层、指针捕获、DPR 高清与笔锋都在
+	// /assets/sign-pad.js 里，一处修改两页生效。
+	padJS := signRaw(t, f, http.MethodGet, "/assets/sign-pad.js", nil, "192.168.1.23:5000", nil)
+	if padJS.Code != http.StatusOK || !strings.HasPrefix(padJS.Header().Get("Content-Type"), "application/javascript") {
+		t.Fatalf("sign pad asset: %d %s", padJS.Code, padJS.Header().Get("Content-Type"))
+	}
+	if got := padJS.Header().Get("Cache-Control"); got != "no-cache" {
+		t.Fatalf("sign pad asset cache = %q", got)
+	}
 	for _, want := range []string{
-		"function targetWidth(e, speed)",
-		"e.pressure",
-		"targetWidth(e, 0) * 0.6",
-		"curWidth * 0.45",
-		"quadraticCurveTo",
-		`ctx.lineCap = "round"`,
+		"signFullscreen", `aria-label="手写签名区"`, "请签在中间区域", "确认签名",
+		"setPointerCapture", "devicePixelRatio", "e.pressure",
+		"function targetWidth(e, speed)", "targetWidth(e, 0) * 0.6", "curWidth * 0.45",
+		"quadraticCurveTo", `ctx.lineCap = "round"`,
 	} {
-		if !strings.Contains(body, want) {
-			t.Fatalf("sign page missing stroke realism marker %q", want)
+		if !strings.Contains(padJS.Body.String(), want) {
+			t.Fatalf("sign pad asset missing %q", want)
 		}
 	}
-	if csp := page.Header().Get("Content-Security-Policy"); !strings.Contains(csp, "script-src 'unsafe-inline'") {
+	padCSS := signRaw(t, f, http.MethodGet, "/assets/sign-pad.css", nil, "192.168.1.23:5000", nil)
+	if padCSS.Code != http.StatusOK || !strings.HasPrefix(padCSS.Header().Get("Content-Type"), "text/css") {
+		t.Fatalf("sign pad css: %d %s", padCSS.Code, padCSS.Header().Get("Content-Type"))
+	}
+	for _, want := range []string{
+		"pointer-events: none", ".ts-sign-fullscreen", "touch-action: none", "safe-area-inset-bottom",
+	} {
+		if !strings.Contains(padCSS.Body.String(), want) {
+			t.Fatalf("sign pad css missing %q", want)
+		}
+	}
+	// 共享资产与手机页同层：非局域网来源不可达。
+	publicAsset := signRaw(t, f, http.MethodGet, "/assets/sign-pad.js", nil, "203.0.113.9:4444", nil)
+	if publicAsset.Code != http.StatusForbidden || errorCode(t, publicAsset) != "lan_only" {
+		t.Fatalf("public sign pad asset: %d %s", publicAsset.Code, publicAsset.Body.String())
+	}
+	if csp := page.Header().Get("Content-Security-Policy"); !strings.Contains(csp, "script-src 'self' 'unsafe-inline'") {
 		t.Fatalf("sign page CSP = %q", csp)
 	}
 	if page.Header().Get("Cache-Control") != "no-store" {

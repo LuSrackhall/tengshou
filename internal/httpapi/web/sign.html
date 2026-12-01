@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
 <meta name="referrer" content="no-referrer">
 <title>腾手 · 手写签名</title>
+<link rel="stylesheet" href="/assets/sign-pad.css">
 <style>
   :root { color-scheme: light; }
   * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
@@ -14,8 +15,6 @@
     font: 16px/1.6 -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC", sans-serif;
     padding: env(safe-area-inset-top) 14px calc(20px + env(safe-area-inset-bottom));
   }
-  body.sign-locked { position: fixed; left: 0; right: 0; width: 100%; overflow: hidden; }
-  [hidden] { display: none !important; }
   .wrap { width: min(720px, 100%); margin: 0 auto; }
   .brand { display: flex; align-items: baseline; gap: 10px; padding: 18px 4px 12px; }
   .brand .mark { font-size: 22px; font-weight: 700; letter-spacing: .06em; color: #1f6f4a; }
@@ -25,26 +24,6 @@
   .contract .no { display: inline-block; margin-left: 8px; color: #5f6670; font-weight: 500; font-size: 13px; }
   .signer { margin: 0 0 14px; color: #5f6670; font-size: 14px; }
   .signer strong { color: #1f2328; }
-  /* 页面层只读预览：canvas 不接收触控，滚动页面绝不会产生笔画。 */
-  .preview-btn {
-    display: block; width: 100%; margin: 0; padding: 0; position: relative; overflow: hidden;
-    border: 1px dashed #d8ddda; border-radius: 12px; background: #fff;
-    color: inherit; font: inherit; cursor: pointer;
-  }
-  .preview-btn.signed { border-style: solid; border-color: #b9c9bf; }
-  .preview-btn:disabled { opacity: .55; cursor: default; }
-  .preview-btn canvas {
-    display: block; width: 100%; height: auto; aspect-ratio: 5 / 2; pointer-events: none;
-  }
-  .pad-hint {
-    position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
-    color: #b3bab5; font-size: 18px; letter-spacing: .12em; pointer-events: none;
-  }
-  .preview-cta {
-    position: absolute; right: 10px; bottom: 8px; pointer-events: none;
-    color: #1f6f4a; background: rgba(255,255,255,.94); border: 1px solid #cfe0d6;
-    border-radius: 999px; padding: 2px 10px; font-size: 12.5px; font-weight: 600; letter-spacing: .04em;
-  }
   .row { display: flex; gap: 10px; margin-top: 14px; }
   button {
     flex: 1; border: 1px solid #d8ddda; background: #fff; color: #1f2328; border-radius: 11px;
@@ -66,22 +45,6 @@
   .result.expired .icon { background: #fff4d6; color: #8a5a00; }
   .result h1 { margin: 0 0 8px; font-size: 21px; }
   .result p { margin: 0; color: #5f6670; font-size: 14.5px; }
-  /* 全屏签名层：白底覆盖视口，画布占满宽度、约 58vh 高。 */
-  .sign-fullscreen {
-    position: fixed; inset: 0; z-index: 50; display: flex; flex-direction: column;
-    background: #fff; padding-top: env(safe-area-inset-top);
-  }
-  .fs-head { padding: 10px 16px 4px; text-align: center; }
-  .fs-head h2 { margin: 0; font-size: 18px; }
-  .fs-head p { margin: 2px 0 0; color: #6b736d; font-size: 13px; }
-  .fs-pad { flex: 1; min-height: 0; display: flex; align-items: center; padding: 6px 10px; }
-  .fs-pad canvas {
-    display: block; width: 100%; height: 58vh; max-height: 100%;
-    border: 1px solid #e3e7e4; border-radius: 12px; background: #fff;
-    touch-action: none; cursor: crosshair;
-  }
-  .fs-actions { display: flex; gap: 10px; padding: 8px 14px calc(10px + env(safe-area-inset-bottom)); }
-  .fs-actions button { min-height: 52px; }
 </style>
 </head>
 <body>
@@ -102,20 +65,6 @@
     <p id="message" class="message" role="status" aria-live="polite"></p>
     <p class="expiry">链接一次性使用，有效期至 <time id="expiresAt" datetime="{{.ExpiresAt}}">{{.ExpiresAt}}</time>。</p>
   </section>
-  <div id="signFullscreen" class="sign-fullscreen" hidden>
-    <div class="fs-head">
-      <h2>手写签名</h2>
-      <p>请签在中间区域</p>
-    </div>
-    <div class="fs-pad">
-      <canvas id="pad" aria-label="手写签名区"></canvas>
-    </div>
-    <div class="fs-actions">
-      <button type="button" id="clearBtn">清除</button>
-      <button type="button" id="cancelBtn">取消</button>
-      <button type="button" id="confirmBtn" class="primary" disabled>确认签名</button>
-    </div>
-  </div>
   {{else if .Completed}}
   <section class="card result done">
     <div class="icon">✓</div>
@@ -132,259 +81,45 @@
   <p class="foot">本页面仅在与电脑同一局域网内可访问；签名只保存在电脑本机，不上传互联网。</p>
 </main>
 {{if .Active}}
+<script src="/assets/sign-pad.js"></script>
 <script>
 (function () {
   "use strict";
-  var canvas = document.getElementById("pad");
   var preview = document.getElementById("preview");
   var signBtn = document.getElementById("signBtn");
-  var fullscreen = document.getElementById("signFullscreen");
   var hint = document.getElementById("padHint");
   var signCta = document.getElementById("signCta");
-  var clearBtn = document.getElementById("clearBtn");
-  var cancelBtn = document.getElementById("cancelBtn");
-  var confirmBtn = document.getElementById("confirmBtn");
   var submitBtn = document.getElementById("submitBtn");
   var message = document.getElementById("message");
   var card = document.getElementById("signCard");
-  var ctx = canvas.getContext("2d");
-  var pctx = preview.getContext("2d");
+  var busy = false, dirty = false, expired = false;
 
-  var INK = "#0a0a0a";
-  var PREVIEW_W = preview.width, PREVIEW_H = preview.height;
-  var drawing = false, dirty = false, busy = false, expired = false;
-  var fullscreenOpen = false, savedScrollY = 0;
-  var signedCanvas = null;
-  var padScale = 2;
-  var last = null, lastMid = null, lastTime = 0, lastX = 0, lastY = 0, curWidth = 0;
-
-  function padPoint(e) {
-    var r = canvas.getBoundingClientRect();
-    return {
-      x: (e.clientX - r.left) * canvas.width / r.width,
-      y: (e.clientY - r.top) * canvas.height / r.height
-    };
-  }
-
-  function resetStroke() {
-    drawing = false;
-    last = null;
-    lastMid = null;
-  }
-
-  function clearPadSurface() {
-    ctx.clearRect(0, 0, canvas.width, canvas.height);
-    resetStroke();
-  }
-
-  // 全屏画布按 CSS 尺寸 × DPR（clamp 2–3）建立后备存储；同时保证提交 PNG
-  // 实像素宽度 ≥ 1200，并压进服务端 12MP 上限内。
-  function setupPad() {
-    var rect = canvas.getBoundingClientRect();
-    var cssW = Math.max(1, Math.round(rect.width));
-    var cssH = Math.max(1, Math.round(rect.height));
-    var dpr = window.devicePixelRatio || 1;
-    var scale = Math.min(3, Math.max(2, dpr));
-    if (cssW * scale < 1200) scale = 1200 / cssW;
-    var budget = Math.sqrt(10000000 / (cssW * cssH));
-    if (scale > budget) scale = budget;
-    padScale = scale;
-    canvas.width = Math.max(120, Math.round(cssW * scale));
-    canvas.height = Math.max(60, Math.round(cssH * scale));
-    ctx = canvas.getContext("2d");
-    ctx.lineCap = "round";
-    ctx.lineJoin = "round";
-    ctx.strokeStyle = INK;
-    ctx.fillStyle = INK;
-    clearPadSurface();
-  }
-
-  // 与电脑端归一化一致：预览只显示笔画包围盒（含少量留白）。
-  function inkBounds(src) {
-    var g = src.getContext("2d");
-    var w = src.width, h = src.height;
-    var data = g.getImageData(0, 0, w, h).data;
-    var minX = w, minY = h, maxX = -1, maxY = -1;
-    for (var y = 0; y < h; y++) {
-      var row = y * w * 4;
-      for (var x = 0; x < w; x++) {
-        if (data[row + x * 4 + 3] > 8) {
-          if (x < minX) minX = x;
-          if (x > maxX) maxX = x;
-          if (y < minY) minY = y;
-          if (y > maxY) maxY = y;
-        }
-      }
+  // 共享签名板：预览、全屏手写、笔锋与 PNG 导出都在 /assets/sign-pad.js。
+  var pad = TengshouSignaturePad.mount({
+    previewCanvas: preview,
+    previewButton: signBtn,
+    hintEl: hint,
+    ctaEl: signCta,
+    onChange: function (signed) {
+      dirty = signed;
+      submitBtn.disabled = !signed || busy || expired;
     }
-    if (maxX < minX || maxY < minY) return null;
-    return { x: minX, y: minY, w: maxX - minX + 1, h: maxY - minY + 1 };
-  }
-
-  function renderPreview() {
-    pctx.clearRect(0, 0, PREVIEW_W, PREVIEW_H);
-    var bounds = signedCanvas ? inkBounds(signedCanvas) : null;
-    if (!bounds) {
-      signBtn.classList.remove("signed");
-      hint.hidden = false;
-      signCta.textContent = "手写签名";
-      return;
-    }
-    var margin = Math.round(Math.min(bounds.w, bounds.h) * 0.08) + 2;
-    var sx = Math.max(0, bounds.x - margin), sy = Math.max(0, bounds.y - margin);
-    var sw = Math.min(signedCanvas.width, bounds.x + bounds.w + margin) - sx;
-    var sh = Math.min(signedCanvas.height, bounds.y + bounds.h + margin) - sy;
-    var scale = Math.min(PREVIEW_W / sw, PREVIEW_H / sh);
-    var dw = Math.max(1, Math.round(sw * scale)), dh = Math.max(1, Math.round(sh * scale));
-    pctx.imageSmoothingEnabled = true;
-    pctx.drawImage(signedCanvas, sx, sy, sw, sh,
-      Math.round((PREVIEW_W - dw) / 2), Math.round((PREVIEW_H - dh) / 2), dw, dh);
-    signBtn.classList.add("signed");
-    hint.hidden = true;
-    signCta.textContent = "重新签名";
-  }
+  });
 
   function setMessage(text, cls) {
     message.textContent = text || "";
     message.className = "message" + (cls ? " " + cls : "");
   }
 
-  function setDirty(value) {
-    dirty = value;
-    submitBtn.disabled = !value || busy || expired;
-    signBtn.disabled = busy || expired;
+  function setBusy(value) {
+    busy = value;
+    pad.setDisabled(busy || expired);
+    submitBtn.disabled = !dirty || busy || expired;
   }
-
-  function lockScroll() {
-    savedScrollY = window.scrollY || window.pageYOffset || 0;
-    document.body.style.top = (-savedScrollY) + "px";
-    document.body.classList.add("sign-locked");
-  }
-
-  function unlockScroll() {
-    document.body.classList.remove("sign-locked");
-    document.body.style.top = "";
-    window.scrollTo(0, savedScrollY);
-  }
-
-  function openPad() {
-    if (busy || expired || fullscreenOpen) return;
-    fullscreen.hidden = false;
-    fullscreenOpen = true;
-    lockScroll();
-    setupPad();
-    confirmBtn.disabled = true;
-    clearBtn.disabled = false;
-  }
-
-  function closePad() {
-    if (!fullscreenOpen) return;
-    fullscreenOpen = false;
-    resetStroke();
-    fullscreen.hidden = true;
-    unlockScroll();
-  }
-
-  function confirmPad() {
-    if (!fullscreenOpen || confirmBtn.disabled) return;
-    var snapshot = document.createElement("canvas");
-    snapshot.width = canvas.width;
-    snapshot.height = canvas.height;
-    snapshot.getContext("2d").drawImage(canvas, 0, 0);
-    signedCanvas = snapshot;
-    closePad();
-    setDirty(true);
-    setMessage("", "");
-    renderPreview();
-  }
-
-  function targetWidth(e, speed) {
-    // 慢粗快细：6.5 → 3.5 CSS px（5 ± 1.5），有真实压感时再按压力缩放。
-    var t = Math.min(1, Math.max(0, speed / 1.1));
-    var css = 6.5 - 3.0 * t;
-    var pressure = typeof e.pressure === "number" ? e.pressure : 0;
-    if (pressure > 0 && pressure !== 0.5) {
-      css *= 0.75 + 0.5 * pressure;
-    }
-    return Math.max(2.5, Math.min(9, css)) * padScale;
-  }
-
-  function down(e) {
-    if (busy || expired) return;
-    e.preventDefault();
-    drawing = true;
-    var p = padPoint(e);
-    last = p;
-    lastMid = p;
-    lastTime = e.timeStamp || Date.now();
-    lastX = e.clientX;
-    lastY = e.clientY;
-    // 起笔渐细：从约 60% 线宽起笔。
-    curWidth = targetWidth(e, 0) * 0.6;
-    ctx.beginPath();
-    ctx.arc(p.x, p.y, curWidth / 2, 0, Math.PI * 2);
-    ctx.fill();
-    confirmBtn.disabled = false;
-    if (canvas.setPointerCapture) {
-      try { canvas.setPointerCapture(e.pointerId); } catch (_) { /* ignore */ }
-    }
-  }
-
-  function move(e) {
-    if (!drawing) return;
-    e.preventDefault();
-    var p = padPoint(e);
-    var now = e.timeStamp || Date.now();
-    var dt = Math.max(1, now - lastTime);
-    var dx = e.clientX - lastX, dy = e.clientY - lastY;
-    var speed = Math.sqrt(dx * dx + dy * dy) / dt;
-    curWidth += (targetWidth(e, speed) - curWidth) * 0.5;
-    var mid = { x: (last.x + p.x) / 2, y: (last.y + p.y) / 2 };
-    ctx.lineWidth = curWidth;
-    ctx.beginPath();
-    ctx.moveTo(lastMid.x, lastMid.y);
-    ctx.quadraticCurveTo(last.x, last.y, mid.x, mid.y);
-    ctx.stroke();
-    last = p;
-    lastMid = mid;
-    lastTime = now;
-    lastX = e.clientX;
-    lastY = e.clientY;
-  }
-
-  function up(e) {
-    if (!drawing) return;
-    drawing = false;
-    if (last && lastMid) {
-      // 收笔渐细：最后一段收窄到约 45%。
-      ctx.lineWidth = Math.max(1.5 * padScale, curWidth * 0.45);
-      ctx.beginPath();
-      ctx.moveTo(lastMid.x, lastMid.y);
-      ctx.lineTo(last.x, last.y);
-      ctx.stroke();
-    }
-    if (e && e.pointerId !== undefined && canvas.releasePointerCapture) {
-      try { canvas.releasePointerCapture(e.pointerId); } catch (_) { /* ignore */ }
-    }
-  }
-
-  signBtn.addEventListener("click", openPad);
-  confirmBtn.addEventListener("click", confirmPad);
-  cancelBtn.addEventListener("click", closePad);
-  canvas.addEventListener("pointerdown", down);
-  canvas.addEventListener("pointermove", move);
-  canvas.addEventListener("pointerup", up);
-  canvas.addEventListener("pointercancel", up);
-  canvas.addEventListener("pointerleave", up);
-
-  clearBtn.addEventListener("click", function () {
-    if (busy) return;
-    clearPadSurface();
-    confirmBtn.disabled = true;
-    setMessage("", "");
-  });
 
   function showTerminal(title, text, cls) {
-    closePad();
+    pad.close();
+    pad.setDisabled(true);
     card.className = "card result " + cls;
     card.innerHTML = "";
     var icon = document.createElement("div");
@@ -401,9 +136,8 @@
 
   function markExpired() {
     expired = true;
-    closePad();
-    setDirty(dirty);
-    signBtn.disabled = true;
+    pad.setDisabled(true);
+    submitBtn.disabled = true;
     setMessage("签名链接已过期，请在电脑上重新生成二维码。", "error");
   }
 
@@ -422,13 +156,10 @@
   }
 
   submitBtn.addEventListener("click", async function () {
-    if (!dirty || !signedCanvas || busy || expired) return;
-    busy = true;
-    closePad();
-    submitBtn.disabled = true;
-    signBtn.disabled = true;
+    if (!dirty || !pad.hasInk() || busy || expired) return;
+    setBusy(true);
     setMessage("正在提交签名…", "");
-    var dataUrl = signedCanvas.toDataURL("image/png");
+    var dataUrl = pad.dataURL();
     var endpoint = location.pathname.replace(/\/+$/, "") + "/submit";
     try {
       var res = await fetch(endpoint, {
@@ -453,17 +184,13 @@
         showTerminal("链接已失效", msg, "expired");
         return;
       }
-      busy = false;
-      setDirty(dirty);
+      setBusy(false);
       setMessage(msg, "error");
     } catch (err) {
-      busy = false;
-      setDirty(dirty);
+      setBusy(false);
       setMessage("网络中断，签名没有提交成功。请确认手机仍连着与电脑相同的 Wi-Fi 后重试。", "error");
     }
   });
-
-  renderPreview();
 })();
 </script>
 {{end}}

@@ -16,6 +16,7 @@ func TestSealWordingBoundary(t *testing.T) {
 		"web/app/index.html",
 		"web/app/app.css",
 		"web/sign.html",
+		"web/shared/signature-pad.js",
 	}
 	// app.js 退役后界面文案全部在 frontend/src（Vue/SFC + TS）里。
 	files = append(files, frontendSourceFiles(t)...)

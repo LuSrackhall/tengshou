@@ -4,7 +4,10 @@
 // 本机回环模拟手机浏览器）填写姓名、证件号、上传证件照正反面并手写签名；
 // 提交后档案自动建立，出租方档案列表通过 SSE/轮询刷新看到新档案。
 // 全程只驱动发布形态的 tengshou-cli serve，不访问公网。
+import { readFile } from "node:fs/promises";
+import { join } from "node:path";
 import { expect, test } from "./support/business-fixture";
+import { repoRoot } from "./support/app";
 import { shot, trackConsoleErrors } from "./support/ui";
 
 // 1x1 PNG：服务端会把证件照压缩为 JPEG；尺寸只要求可解码。
@@ -78,8 +81,11 @@ test.describe("场景 D：局域网自助建档", () => {
       await expect(phone.locator("#enrollIdBackPreview")).toBeVisible();
     });
 
-    await test.step("手机页手写签名并提交", async () => {
-      const canvas = phone.locator("#enrollPad");
+    await test.step("手机页进入全屏手写、确认并提交", async () => {
+      // te-g12xq：与合同签名页共用签名板——先点只读预览进入全屏层再手写。
+      await phone.locator("#enrollSignBtn").click();
+      await expect(phone.locator("#signFullscreen")).toBeVisible();
+      const canvas = phone.locator("#pad");
       await canvas.scrollIntoViewIfNeeded();
       const box = await canvas.boundingBox();
       expect(box).not.toBeNull();
@@ -97,6 +103,9 @@ test.describe("场景 D：局域网自助建档", () => {
         await phone.mouse.move(x, y, { steps: 3 });
       }
       await phone.mouse.up();
+      await phone.getByRole("button", { name: "确认签名", exact: true }).click();
+      await expect(phone.locator("#signFullscreen")).toBeHidden();
+      await expect(phone.locator("#enrollSignBtn")).toHaveClass(/signed/);
       await expect(phone.locator("#enrollSubmitBtn")).toBeEnabled();
       await phone.locator("#enrollSubmitBtn").click();
       await expect(
@@ -221,5 +230,65 @@ test.describe("场景 D：局域网自助建档", () => {
 
     expect(phoneErrors).toEqual([]);
     expect(consoleErrors).toEqual([]);
+  });
+
+  test("上传签名章图片可不手写直接提交", async ({
+    app,
+    page,
+    context,
+  }, testInfo) => {
+    const consoleErrors = trackConsoleErrors(page);
+    const stamp = Date.now().toString(36);
+    const tenantName = `签名章租户 ${stamp}`;
+    const idNumber = `33010219800202${stamp.slice(-6).padEnd(6, "0")}`;
+
+    await page.goto(`${app.baseURL}/app/`, { waitUntil: "domcontentloaded" });
+    await page.locator('#tabs button[data-tab="parties"]').click();
+    await page.locator("#enrollQrBtn").click();
+    const enrollDialog = page.getByRole("dialog").filter({
+      has: page.getByRole("heading", { name: "租户自助建档二维码" }),
+    });
+    await expect(enrollDialog.locator("#enrollQrImg")).toBeVisible({
+      timeout: 15_000,
+    });
+    const urlText =
+      (await enrollDialog.locator(".sign-url").textContent())?.trim() ?? "";
+    const token = urlText.split("/enroll/")[1] ?? "";
+    expect(token).toHaveLength(64);
+
+    const phone = await context.newPage();
+    const phoneErrors = trackConsoleErrors(phone);
+    const response = await phone.goto(`${app.baseURL}/enroll/${token}`, {
+      waitUntil: "domcontentloaded",
+    });
+    expect(response?.status()).toBe(200);
+    await expect(phone.locator("#enrollCard")).toBeVisible();
+    await phone.locator("#enrollName").fill(tenantName);
+    await phone.locator("#enrollIDNumber").fill(idNumber);
+    await phone
+      .locator("#enrollIdFront")
+      .setInputFiles({ name: "front.png", mimeType: "image/png", buffer: ONE_PIXEL_PNG });
+    await phone
+      .locator("#enrollIdBack")
+      .setInputFiles({ name: "back.png", mimeType: "image/png", buffer: ONE_PIXEL_PNG });
+    const seal = await readFile(
+      join(repoRoot(), "e2e", "fixtures", "contracts", "出租方公章.png"),
+    );
+    await phone.locator("#enrollSignatureSeal").setInputFiles({
+      name: "signature-seal.png",
+      mimeType: "image/png",
+      buffer: seal,
+    });
+    await expect(phone.locator("#enrollSignatureSealPreview")).toBeVisible();
+    // 有签名章时不强制手写：未进入全屏签名层，提交按钮即可用。
+    await expect(phone.locator("#enrollSubmitBtn")).toBeEnabled();
+    await phone.locator("#enrollSubmitBtn").click();
+    await expect(
+      phone.getByRole("heading", { name: "档案已提交" }),
+    ).toBeVisible({ timeout: 20_000 });
+    await shot(phone, testInfo, "04-签名章直接提交成功");
+    expect(phoneErrors).toEqual([]);
+    expect(consoleErrors).toEqual([]);
+    await phone.close();
   });
 });

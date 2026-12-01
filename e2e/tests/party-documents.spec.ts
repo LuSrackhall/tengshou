@@ -125,7 +125,10 @@ async function submitEnroll(
   await phone.locator("#enrollIdBack").setInputFiles({
     name: "back.png", mimeType: "image/png", buffer: ONE_PIXEL_PNG,
   });
-  const canvas = phone.locator("#enrollPad");
+  // te-g12xq：自助录入页与合同签名页共用签名板，先进入全屏层再手写。
+  await phone.locator("#enrollSignBtn").click();
+  await expect(phone.locator("#signFullscreen")).toBeVisible();
+  const canvas = phone.locator("#pad");
   await canvas.scrollIntoViewIfNeeded();
   const box = await canvas.boundingBox();
   expect(box).not.toBeNull();
@@ -142,6 +145,9 @@ async function submitEnroll(
     }
     await phone.mouse.up();
   }
+  await phone.getByRole("button", { name: "确认签名", exact: true }).click();
+  await expect(phone.locator("#signFullscreen")).toBeHidden();
+  await expect(phone.locator("#enrollSignBtn")).toHaveClass(/signed/);
   await expect(phone.locator("#enrollSubmitBtn")).toBeEnabled();
   await phone.locator("#enrollSubmitBtn").click();
   await shot(phone, testInfo, shotName);

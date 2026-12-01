@@ -85,6 +85,9 @@ interface FormDraft {
 
 const bootstrap = ref<Bootstrap | null>(null);
 const fields = ref<FieldDefinition[]>([]);
+// 合同表单内联新建与「查看档案信息」用：与「档案 / 资产档案」页同源。
+const partyFields = ref<FieldDefinition[]>([]);
+const assetFields = ref<FieldDefinition[]>([]);
 const parties = ref<Party[]>([]);
 const assets = ref<Asset[]>([]);
 const contracts = ref<Contract[]>([]);
@@ -216,6 +219,8 @@ async function reload(includeMeta: boolean): Promise<void> {
       }
       bootstrap.value = boot;
       fields.value = (fieldData.contract ?? []).filter((field) => !field.archived);
+      partyFields.value = (fieldData.party ?? []).filter((field) => !field.archived);
+      assetFields.value = (fieldData.asset ?? []).filter((field) => !field.archived);
       parties.value = partyData.items ?? [];
       assets.value = assetData.items ?? [];
       years.value = boot.years ?? [];
@@ -542,6 +547,8 @@ onBeforeUnmount(() => {
     :renewal="formRequest.renewal"
     :party-b="formRequest.partyB"
     :fields="fields"
+    :party-fields="partyFields"
+    :asset-fields="assetFields"
     :parties="parties"
     :assets="assets"
     :current-year="currentYear"

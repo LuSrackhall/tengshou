@@ -2,10 +2,9 @@
 // 相对方新建/编辑弹窗：DOM 结构与存量 app.js openPartyForm 一致
 // （toolbar 之外的 modal-backdrop / modal / form-grid / audit-host 类名不变），
 // 含动态字段控件、删除确认、历史合同与审计历史区块、422 逐字段错误。
-import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from "vue";
-import { ApiError } from "../../api/client";
+import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from "vue";
 import { createParty, deleteParty as deletePartyRequest, updateParty } from "../../api/endpoints";
-import type { ApiFieldError, Contract, FieldDefinition, Party, PartyInput } from "../../api/types";
+import type { Contract, FieldDefinition, Party, PartyInput } from "../../api/types";
 import {
   errorMessage,
   refreshAfterWrite,
@@ -16,9 +15,10 @@ import {
 import PartyAuditHistory from "./PartyAuditHistory.vue";
 import PartyAssetsPanel from "./PartyAssetsPanel.vue";
 import DynamicFieldControl from "../../ui/DynamicFieldControl.vue";
+import { useFieldErrors } from "../../ui/useFieldErrors";
 import PartyHistoryList from "./PartyHistoryList.vue";
 import { isAgentActor } from "../../ui/format";
-import { collectPartyInput, syncControlValues } from "./form";
+import { collectPartyInput, missingPartyRequiredFields, syncControlValues } from "./form";
 
 const props = defineProps<{
   party: Party | null;
@@ -32,9 +32,8 @@ const emit = defineEmits<{
 
 const values = reactive<Record<string, string>>({});
 const saving = ref(false);
-const fieldErrors = ref<ApiFieldError[]>([]);
-const errorText = ref("");
 const bodyEl = ref<HTMLDivElement | null>(null);
+const { fieldErrors, errorText, showErrors, showError } = useFieldErrors(bodyEl);
 const localParty = ref<Party | null>(props.party ? { ...props.party } : null);
 let unsubscribe: (() => void) | null = null;
 
@@ -48,6 +47,25 @@ const displayFields = computed(() =>
     !props.party && field.key === "id_number" ? { ...field, required: true } : field,
   ),
 );
+
+/** 校验失败字段键：字段红框高亮（汇总条仍由 #partyErrors 渲染）。 */
+const invalidKeys = computed(
+  () => new Set(fieldErrors.value.map((problem) => problem.field)),
+);
+
+/** 系统级必填标注（与字段页 / 合同表单内联新建同口径）。 */
+function requiredNote(field: FieldDefinition): string {
+  if (!field.required) {
+    return "";
+  }
+  if (field.key === "name") {
+    return "系统必填·不可取消";
+  }
+  if (!props.party && field.key === "id_number") {
+    return "新建档案必填";
+  }
+  return "";
+}
 
 function onAssetsUpdated(updated: Party): void {
   localParty.value = updated;
@@ -83,23 +101,14 @@ function onChange(notice: AppChangeNotice): void {
   }
 }
 
-function showError(error: unknown): void {
-  fieldErrors.value = [];
-  errorText.value = "";
-  if (error instanceof ApiError && error.fields.length) {
-    fieldErrors.value = error.fields;
-  } else {
-    errorText.value = errorMessage(error);
-  }
-  void nextTick(() => {
-    if (bodyEl.value) {
-      bodyEl.value.scrollTop = 0;
-    }
-  });
-}
-
 async function submit(): Promise<void> {
   if (saving.value) {
+    return;
+  }
+  // 客户端必填预校验（te-oirel）：名称与建档规则证件号先在本机拦截。
+  const missing = missingPartyRequiredFields(displayFields.value, values, !props.party);
+  if (missing.length) {
+    showErrors(missing, "");
     return;
   }
   saving.value = true;
@@ -182,6 +191,8 @@ onBeforeUnmount(() => {
               :key="field.key"
               :field="field"
               id-prefix="party"
+              :invalid="invalidKeys.has(field.key)"
+              :required-note="requiredNote(field)"
               :model-value="values[field.key] ?? ''"
               @update:model-value="setValue(field.key, $event)"
             />

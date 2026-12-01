@@ -1,7 +1,9 @@
 // 场景 E/F：合同表单里的档案选择细节。
 //
 // 覆盖 te-thrth 需求中此前没有自动化验证的界面行为：
-//   - 乙方「最近使用」与租户/房产的「快速新建」入口（REQ-002 / REQ-003）；
+//   - 乙方「最近使用」与租户/房产的内联新建入口（REQ-002 / REQ-003；
+//     te-oirel 起入口文案为「新建乙方档案 / 新建房产档案」，字段与档案页
+//     同源动态渲染）；
 //   - 选中同证件号档案时的判重警告（REQ-006 界面侧）；
 //   - 保存与在租房产重叠的租期时，草稿 toast / 生效硬拦都展示冲突合同编号
 //     （REQ-003 界面侧）。
@@ -55,52 +57,51 @@ async function seedParty(
   return payload.item;
 }
 
-test.describe("场景 E：快速新建入口与最近使用", () => {
-  test("快速新建租户与房产后自动选中，刷新后最近使用列出该租户", async ({
+test.describe("场景 E：内联新建入口与最近使用", () => {
+  test("新建租户与房产后自动选中，刷新后最近使用列出该租户", async ({
     app,
     page,
   }, testInfo) => {
     const consoleErrors = trackConsoleErrors(page);
     const stamp = Date.now().toString(36);
-    const tenantName = `E2E 快速租户 ${stamp}`;
+    const tenantName = `E2E 内联租户 ${stamp}`;
     const tenantIDNumber = `Q${stamp}`;
-    const assetName = `E2E 快速房产 ${stamp}`;
-    const toast = page.locator("#toast");
+    const assetName = `E2E 内联房产 ${stamp}`;
 
     await page.goto(`${app.baseURL}/app/`, { waitUntil: "domcontentloaded" });
     const dialog = await openNewContract(page);
     const partyField = dialog.locator('.picker-field[data-key="party_b"]');
     const assetField = dialog.locator('.picker-field[data-key="asset"]');
 
-    await test.step("快速新建租户：证件号必填，缺失时提示", async () => {
+    await test.step("新建租户：证件号按建档规则必填，缺失时汇总条提示", async () => {
       await partyField.locator("#quickCreatePartyBtn").click();
-      await partyField.locator("#quickPartyName").fill(tenantName);
+      await partyField.locator("#f_partyB_name").fill(tenantName);
       await partyField.getByRole("button", { name: "建档并选中" }).click();
-      await expect(toast).toHaveClass(/show/, { timeout: 10_000 });
-      await expect(toast).toContainText("证件号必填");
-      await shot(page, testInfo, "01-快速新建租户缺少证件号");
+      await expect(partyField.locator(".form-errors")).toContainText("新建档案必须填写证件号");
+      await expect(partyField.locator(".field-invalid")).toContainText("证件号");
+      await shot(page, testInfo, "01-内联新建租户缺少证件号");
     });
 
     await test.step("补上证号后建档并自动选中", async () => {
-      await partyField.locator("#quickPartyIDNumber").fill(tenantIDNumber);
+      await partyField.locator("#f_partyB_id_number").fill(tenantIDNumber);
       await partyField.getByRole("button", { name: "建档并选中" }).click();
       const selected = partyField.locator(".picker-selected");
       await expect(selected).toContainText(tenantName);
       await expect(selected).toContainText(tenantIDNumber);
-      await shot(page, testInfo, "02-快速新建租户已选中");
+      await shot(page, testInfo, "02-内联新建租户已选中");
     });
 
-    await test.step("快速新建房产：名称必填，建档后自动选中", async () => {
+    await test.step("新建房产：名称必填，建档后自动选中", async () => {
       await assetField.locator("#quickCreateAssetBtn").click();
       await assetField.getByRole("button", { name: "建档并选中" }).click();
-      await expect(toast).toHaveClass(/show/, { timeout: 10_000 });
-      await expect(toast).toContainText("请填写房产名称");
-      await assetField.locator("#quickAssetName").fill(assetName);
+      await expect(assetField.locator(".form-errors")).toContainText("名称：不能为空");
+      await expect(assetField.locator(".field-invalid")).toContainText("名称");
+      await assetField.locator("#f_assetInline_name").fill(assetName);
       await assetField.getByRole("button", { name: "建档并选中" }).click();
       const selected = assetField.locator(".picker-selected");
       await expect(selected).toContainText(assetName);
       await expect(selected).toContainText("空置");
-      await shot(page, testInfo, "03-快速新建房产已选中");
+      await shot(page, testInfo, "03-内联新建房产已选中");
     });
 
     await test.step("刷新后「最近使用」列出刚建的租户", async () => {

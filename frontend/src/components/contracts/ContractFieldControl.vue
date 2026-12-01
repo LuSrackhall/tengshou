@@ -4,7 +4,8 @@
 // 与相对方表单的差异：合同字段额外显示模板占位（模板：{{...}}），
 // 内置字段「合同编号」在编辑时禁用。required 星号与 help 拼接顺序保持一致。
 // 金额字段（te-7c5v1）额外提供中文大写：默认随金额实时自动生成，可「改」
-// 为手填覆盖，清空覆盖恢复自动。
+// 为手填覆盖，清空覆盖恢复自动。te-oirel 起支持 invalid 红框高亮与系统
+// 必填字段的「系统必填·不可取消」标注。
 import { computed, ref, watch } from "vue";
 import type { FieldDefinition } from "../../api/types";
 import { templateHintCode } from "./format";
@@ -17,8 +18,10 @@ const props = withDefaults(
     readonly?: boolean;
     /** 手填大写覆盖值；空串表示自动大写。 */
     wordsValue?: string;
+    /** 校验失败：红框高亮（汇总条由 ContractFormModal 的 FormErrors 渲染）。 */
+    invalid?: boolean;
   }>(),
-  { readonly: false, wordsValue: "" },
+  { readonly: false, wordsValue: "", invalid: false },
 );
 
 const emit = defineEmits<{
@@ -73,6 +76,15 @@ const showHelp = computed(
   () => Boolean(props.field.note) || Boolean(hintCode.value) || !props.field.built_in,
 );
 
+/** 系统必填标注（te-oirel）：与字段页「系统必填·不可取消」同口径。 */
+const requiredNote = computed(() => {
+  if (!props.field.built_in) {
+    return "";
+  }
+  const locked = ["contract_no", "year", "title"];
+  return locked.includes(props.field.key) ? "系统必填·不可取消" : "";
+});
+
 const inputType = computed(() => {
   switch (props.field.type) {
     case "number":
@@ -111,14 +123,18 @@ function onInput(event: Event): void {
 </script>
 
 <template>
-  <div class="field" :class="{ full: isFull }" :data-key="field.key">
-    <label :for="id">{{ field.label }}<span v-if="field.required" class="req">*</span></label>
+  <div class="field" :class="{ full: isFull, 'field-invalid': invalid }" :data-key="field.key">
+    <label :for="id">
+      {{ field.label }}<span v-if="field.required" class="req">*</span>
+      <span v-if="requiredNote" class="req-note">{{ requiredNote }}</span>
+    </label>
 
     <textarea
       v-if="field.type === 'longtext'"
       :id="id"
       :value="modelValue"
       :disabled="readonly"
+      :aria-invalid="invalid || undefined"
       @input="onInput"
     ></textarea>
 
@@ -127,6 +143,7 @@ function onInput(event: Event): void {
       :id="id"
       :value="modelValue"
       :disabled="readonly"
+      :aria-invalid="invalid || undefined"
       @change="onInput"
     >
       <option value="">{{ field.required ? "请选择" : "（空）" }}</option>
@@ -138,6 +155,7 @@ function onInput(event: Event): void {
       :id="id"
       :value="boolValue"
       :disabled="readonly"
+      :aria-invalid="invalid || undefined"
       @change="onInput"
     >
       <option value="">（空）</option>
@@ -153,6 +171,7 @@ function onInput(event: Event): void {
       list="partyNameList"
       placeholder="输入或选择相对方名称"
       :disabled="readonly"
+      :aria-invalid="invalid || undefined"
       @input="onInput"
     >
 
@@ -164,6 +183,7 @@ function onInput(event: Event): void {
       :min="minAttr"
       :value="modelValue"
       :disabled="readonly"
+      :aria-invalid="invalid || undefined"
       @input="onInput"
     >
 

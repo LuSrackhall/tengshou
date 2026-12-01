@@ -1,8 +1,10 @@
 <script setup lang="ts">
-// 合同新建/编辑弹窗（阶段 1 迁移 + v0.2 三方选择）：甲方档案默认带出、
-// 乙方从租户档案选择（搜索/最近使用/快速新建）、租赁房产从资产档案选择，
-// 租期默认一年；其余字段仍由动态字段定义驱动，422 逐字段错误与续签草稿
-// 语义不变。
+// 合同新建/编辑弹窗（阶段 1 迁移 + v0.2 三方选择 + te-oirel 内联建档）：
+// 甲方档案默认带出、乙方从租户档案选择（搜索/最近使用/内联新建）、租赁
+// 房产从资产档案选择，三方内联新建与档案页同款动态字段（必填直出、非必填
+// 折叠、查看档案信息）；租期默认一年；其余字段仍由动态字段定义驱动，422
+// 逐字段错误与续签草稿语义不变。校验失败统一为顶部汇总条 + 字段红框 +
+// 滚动定位第一个错误（客户端预校验与服务端 422 同一路径）。
 //
 // 跨域：扫码签名与签名摘要已迁到 Vue——摘要由 components/signatures 的
 // SignatureSummary 在本组件内渲染，扫码签名对话框由合同台账岛打开。
@@ -17,7 +19,6 @@ import {
   updateContract,
 } from "../../api/endpoints";
 import type {
-  ApiFieldError,
   Asset,
   Contract,
   ContractDetail,
@@ -36,7 +37,9 @@ import {
 import SealSummary from "../seals/SealSummary.vue";
 import SignatureSummary from "../signatures/SignatureSummary.vue";
 import FormErrors from "../../ui/FormErrors.vue";
+import { useFieldErrors } from "../../ui/useFieldErrors";
 import AssetPicker from "./AssetPicker.vue";
+import { dedupeByID } from "./archiveOptions";
 import ContractArchiveReusePair from "./ContractArchiveReusePair.vue";
 import ContractAuditHistory from "./ContractAuditHistory.vue";
 import ContractFieldControl from "./ContractFieldControl.vue";
@@ -46,6 +49,7 @@ import ContractRenewalBanners from "./ContractRenewalBanners.vue";
 import PartyAPicker from "./PartyAPicker.vue";
 import PartyBPicker from "./PartyBPicker.vue";
 import TerminationFields from "./TerminationFields.vue";
+import { missingContractRequiredFields } from "./contractFormValidation";
 import {
   CONTRACT_GROUP_BASIC,
   contractFormEntryKey,
@@ -77,6 +81,9 @@ const props = defineProps<{
   renewal: RenewalDraft | null;
   partyB: PartyRef | null;
   fields: FieldDefinition[];
+  /** 相对方 / 资产字段定义：内联新建与「查看档案信息」与档案页同源。 */
+  partyFields: FieldDefinition[];
+  assetFields: FieldDefinition[];
   parties: Party[];
   assets: Asset[];
   currentYear: number | null;
@@ -92,9 +99,11 @@ const emit = defineEmits<{
 
 const values = reactive<Record<string, string>>({});
 const saving = ref(false);
-const fieldErrors = ref<ApiFieldError[]>([]);
-const errorText = ref("");
 const bodyEl = ref<HTMLDivElement | null>(null);
+// 汇总条 + 字段红框 + 滚动定位（合同自身的错误不滚进内联新建块）。
+const { fieldErrors, errorText, showErrors, showError } = useFieldErrors(bodyEl, {
+  exclude: ".picker-create",
+});
 let unsubscribe: (() => void) | null = null;
 
 const contractId = computed(() => props.contract?.id ?? "");
@@ -123,18 +132,6 @@ const seed = computed<ContractSeed | null>(() => {
 
 const createdParties = ref<Party[]>([]);
 const createdAssets = ref<Asset[]>([]);
-
-function dedupeByID<T extends { id: string }>(items: Array<T | null | undefined>): T[] {
-  const seen = new Set<string>();
-  const out: T[] = [];
-  for (const item of items) {
-    if (item && !seen.has(item.id)) {
-      seen.add(item.id);
-      out.push(item);
-    }
-  }
-  return out;
-}
 
 const allParties = computed(() =>
   dedupeByID([...props.parties, ...createdParties.value, props.detail?.party_b, props.detail?.party_a]),
@@ -257,6 +254,11 @@ const reusedCount = computed(() => props.renewal?.reused?.length ?? 0);
 /** 表单分组（te-bzqhx）：内置字段固定归组，动态字段按 group 归位。 */
 const formGroups = computed(() => groupContractFields(props.fields));
 
+/** 校验失败字段键：字段红框与甲方/乙方/房产选择器高亮共用。 */
+const invalidKeys = computed(
+  () => new Set(fieldErrors.value.map((problem) => problem.field)),
+);
+
 syncContractValues(values, props.fields, seed.value, partyBName.value, props.currentYear);
 syncWordsValues(values, props.fields, seed.value);
 
@@ -315,23 +317,16 @@ function onChange(notice: AppChangeNotice): void {
   }
 }
 
-function showError(error: unknown): void {
-  fieldErrors.value = [];
-  errorText.value = "";
-  if (error instanceof ApiError && error.fields.length) {
-    fieldErrors.value = error.fields;
-  } else {
-    errorText.value = errorMessage(error);
-  }
-  void nextTick(() => {
-    if (bodyEl.value) {
-      bodyEl.value.scrollTop = 0;
-    }
-  });
-}
-
 async function submit(confirmRenewal = false): Promise<void> {
   if (saving.value) {
+    return;
+  }
+  // 客户端必填预校验（te-oirel）：与服务端 422 同一套汇总条 + 红框 + 定位。
+  const missing = missingContractRequiredFields(props.fields, values, {
+    create: props.mode === "create",
+  });
+  if (missing.length) {
+    showErrors(missing, "");
     return;
   }
   // 续签起租日早于原合同到期日：先在本地确认，避免一次注定失败的请求；
@@ -516,21 +511,27 @@ onBeforeUnmount(() => {
                 v-if="entry.kind === 'party_a'"
                 v-model="partyAID"
                 :parties="allParties"
+                :fields="partyFields"
                 :fallback="detail?.party_a ?? null"
+                :invalid="invalidKeys.has('party_a')"
                 @created="onPartyCreated"
               />
               <PartyBPicker
                 v-else-if="entry.kind === 'party_b'"
                 v-model="partyBID"
                 :parties="allParties"
+                :fields="partyFields"
                 :fallback="detail?.party_b ?? null"
+                :invalid="invalidKeys.has('party_b')"
                 @created="onPartyCreated"
               />
               <AssetPicker
                 v-else-if="entry.kind === 'asset'"
                 v-model="assetID"
                 :assets="allAssets"
+                :fields="assetFields"
                 :fallback="detail?.asset ?? null"
+                :invalid="invalidKeys.has('asset')"
                 @created="onAssetCreated"
               />
               <ContractFieldControl
@@ -539,6 +540,7 @@ onBeforeUnmount(() => {
                 :model-value="values[entry.field.key] ?? ''"
                 :words-value="values[moneyWordsKey(entry.field.key)] ?? ''"
                 :readonly="mode === 'edit' && entry.field.key === 'contract_no'"
+                :invalid="invalidKeys.has(entry.field.key)"
                 @update:model-value="setFieldValue(entry.field.key, $event)"
                 @update:words-value="values[moneyWordsKey(entry.field.key)] = $event"
               />
@@ -548,6 +550,7 @@ onBeforeUnmount(() => {
               v-model:terminated-on="terminatedOn"
               v-model:reason="terminationReason"
               v-model:note="terminationNote"
+              :invalid-keys="invalidKeys"
             />
           </ContractFormSection>
 

@@ -13,6 +13,19 @@ import type {
 
 export type AssetFormValues = Record<string, string>;
 
+/**
+ * 「适用资产类型」过滤：空/缺省 = 全部类型，具体值只给该类型渲染。
+ * 目前只有 house；合同表单内联新建房产也用同一规则（te-oirel）。
+ */
+export function applicableAssetFields(
+  fields: FieldDefinition[],
+  assetType: string,
+): FieldDefinition[] {
+  return fields.filter(
+    (field) => !field.applies_to || field.applies_to === assetType,
+  );
+}
+
 /** 单个字段的控件初始值（新建时取字段默认值）。 */
 export function assetControlValue(
   field: FieldDefinition,

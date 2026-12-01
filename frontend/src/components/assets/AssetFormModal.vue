@@ -4,13 +4,14 @@
 // 一样是普通字段，值存 data，必填由用户在「字段」页配置，前端先校验、
 // 服务端 422 复核。在租/空置由合同派生，不在表单里维护；停用/启用是列表
 // 行上的独立动作。
-import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from "vue";
-import { ApiError } from "../../api/client";
+import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from "vue";
 import { createAsset, updateAsset } from "../../api/endpoints";
-import type { ApiFieldError, Asset, AssetInput, FieldDefinition } from "../../api/types";
-import { errorMessage, refreshAfterWrite, toast } from "../../bridge/app";
+import type { Asset, AssetInput, FieldDefinition } from "../../api/types";
+import { refreshAfterWrite, toast } from "../../bridge/app";
 import DynamicFieldControl from "../../ui/DynamicFieldControl.vue";
+import { useFieldErrors } from "../../ui/useFieldErrors";
 import {
+  applicableAssetFields,
   collectAssetInput,
   missingRequiredFields,
   syncAssetControlValues,
@@ -28,11 +29,15 @@ const emit = defineEmits<{ close: [] }>();
 
 const assetType = props.asset?.asset_type ?? "house";
 // 「适用资产类型」为空 = 全部类型；目前只有房产。
-const applicableFields = computed(() =>
-  props.fields.filter(
-    (field) => !field.applies_to || field.applies_to === assetType,
-  ),
-);
+const applicableFields = computed(() => applicableAssetFields(props.fields, assetType));
+
+/** 系统级必填标注（与字段页 / 合同表单内联新建同口径）。 */
+function requiredNote(field: FieldDefinition): string {
+  if (!field.required) {
+    return "";
+  }
+  return field.key === "name" ? "系统必填·不可取消" : "必填";
+}
 
 const values = reactive<AssetFormValues>({});
 syncAssetControlValues(values, applicableFields.value, props.asset);
@@ -42,9 +47,13 @@ watch(
 );
 
 const saving = ref(false);
-const fieldErrors = ref<ApiFieldError[]>([]);
-const errorText = ref("");
 const bodyEl = ref<HTMLDivElement | null>(null);
+const { fieldErrors, errorText, showErrors, showError } = useFieldErrors(bodyEl);
+
+/** 校验失败字段键：字段红框高亮（汇总条仍由 #assetErrors 渲染）。 */
+const invalidKeys = computed(
+  () => new Set(fieldErrors.value.map((problem) => problem.field)),
+);
 
 const title = computed(() => formTitle(props.asset));
 
@@ -58,21 +67,6 @@ function onKeydown(event: KeyboardEvent): void {
   }
 }
 
-function showError(error: unknown): void {
-  fieldErrors.value = [];
-  errorText.value = "";
-  if (error instanceof ApiError && error.fields.length) {
-    fieldErrors.value = error.fields;
-  } else {
-    errorText.value = errorMessage(error);
-  }
-  void nextTick(() => {
-    if (bodyEl.value) {
-      bodyEl.value.scrollTop = 0;
-    }
-  });
-}
-
 async function submit(): Promise<void> {
   if (saving.value) {
     return;
@@ -80,13 +74,7 @@ async function submit(): Promise<void> {
   // 必填前端先拦截：名称与后端同文案「不能为空」，自定义必填字段「必填」。
   const missing = missingRequiredFields(applicableFields.value, values);
   if (missing.length) {
-    fieldErrors.value = missing;
-    errorText.value = "";
-    void nextTick(() => {
-      if (bodyEl.value) {
-        bodyEl.value.scrollTop = 0;
-      }
-    });
+    showErrors(missing, "");
     return;
   }
   saving.value = true;
@@ -144,6 +132,8 @@ onBeforeUnmount(() => {
               :key="field.key"
               :field="field"
               id-prefix="asset"
+              :invalid="invalidKeys.has(field.key)"
+              :required-note="requiredNote(field)"
               :placeholders="{
                 name: '如：幸福里 3 号院 2 单元 501',
                 address: '如：幸福路 3 号',

@@ -6,7 +6,7 @@
 //     字段（电话、地址、备注等）进 data，空串照旧提交（服务端负责裁剪与
 //     校验，行为与迁移前一致）。
 
-import type { FieldDefinition, Party, PartyInput, PartyKind } from "../../api/types";
+import type { ApiFieldError, FieldDefinition, Party, PartyInput, PartyKind } from "../../api/types";
 import { kindLabel } from "./format";
 
 /** 编辑/新建时的控件初始值。 */
@@ -91,4 +91,36 @@ export function syncControlValues(
       values[field.key] = partyControlValue(field, party);
     }
   }
+}
+
+/**
+ * 必填前端预校验（te-oirel，服务端仍会 422 复核）：
+ *   - 字段定义 required=true 的字段缺失 →「必填」；
+ *   - 新建档案时证件号按建档规则必填（与 service.RequireIDNumber 一致）；
+ *   - 名称沿用后端「不能为空」文案。
+ * fields 应传入已按「新建档案」规则抬高 required 的展示字段。
+ */
+export function missingPartyRequiredFields(
+  fields: FieldDefinition[],
+  values: Record<string, string>,
+  isNew: boolean,
+): ApiFieldError[] {
+  const errors: ApiFieldError[] = [];
+  for (const field of fields) {
+    const idNumberRule = isNew && field.key === "id_number";
+    if (!field.required && !idNumberRule) {
+      continue;
+    }
+    if (String(values[field.key] ?? "").trim() !== "") {
+      continue;
+    }
+    let message = "必填";
+    if (field.key === "name") {
+      message = "不能为空";
+    } else if (idNumberRule) {
+      message = "新建档案必须填写证件号";
+    }
+    errors.push({ field: field.key, label: field.label, message });
+  }
+  return errors;
 }

@@ -173,10 +173,19 @@ func TestAppEnrollSelfServiceFlow(t *testing.T) {
 	if page.Code != http.StatusOK || !strings.Contains(page.Body.String(), "租户自助建档") {
 		t.Fatalf("enroll page = %d %s", page.Code, page.Body.String())
 	}
-	// The enrollment page must be as locked down as the signing page: inline
-	// script/style only, images from data URLs, no form posts, no framing.
+	// 自助建档页与合同签名页共用同一个签名板实现，页面本身不再内联绘制。
+	for _, want := range []string{
+		`/assets/sign-pad.js`, `/assets/sign-pad.css`, "TengshouSignaturePad.mount",
+	} {
+		if !strings.Contains(page.Body.String(), want) {
+			t.Fatalf("enroll page missing shared pad reference %q", want)
+		}
+	}
+	// The enrollment page must be as locked down as the signing page: it loads
+	// the shared pad from same-origin /assets/, keeps inline script/style for the
+	// page flow, images from data URLs, no form posts, no framing.
 	csp := page.Header().Get("Content-Security-Policy")
-	for _, want := range []string{"default-src 'none'", "script-src 'unsafe-inline'", "img-src data:", "form-action 'none'", "frame-ancestors 'none'"} {
+	for _, want := range []string{"default-src 'none'", "script-src 'self' 'unsafe-inline'", "style-src 'self' 'unsafe-inline'", "img-src data:", "form-action 'none'", "frame-ancestors 'none'"} {
 		if !strings.Contains(csp, want) {
 			t.Fatalf("enroll page CSP = %q, missing %q", csp, want)
 		}

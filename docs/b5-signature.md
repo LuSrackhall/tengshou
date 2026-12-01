@@ -13,6 +13,8 @@
    - 点「手写签名」进入全屏签名层（白底，画布约 58vh 高），可「清除」重写；
    - 点「取消」返回且不改动已有预览；点「确认签名」回填缩略图后「提交签名」才可用；
    - 不需要安装 App，不经过任何公网服务器。
+   档案「扫码录入」页 `/enroll/<token>` 使用同一个签名板（见下文共享组件），
+   租户同样先点预览进入全屏手写，确认后回填缩略图再提交建档。
 4. 手机提交后，电脑弹窗自动轮询到「签名已保存」，签名图片落到
    `<data>/assets/signatures/<sig_id>.png`，元数据写入 `signature_assets`。
 5. 生成 PDF 时，模板用 `signaturePath` 取签名路径，例如：
@@ -38,6 +40,20 @@
 - **笔锋**：`pointermove` 依据移动速度调线宽（慢粗快细，5±1.5 CSS px），
   支持时叠加 `pressure`；起笔/收笔渐细，中点二次曲线平滑、圆头圆角。
 
+### 共享签名板（te-g12xq）
+
+合同扫码签名页与档案扫码录入页共用 `internal/httpapi/web/shared/signature-pad.js`
+（样式 `signature-pad.css`），由 `go:embed` 打进单二进制，经无鉴权但仅限局域网的
+`/assets/sign-pad.js`、`/assets/sign-pad.css` 提供。页面只保留流程与文案骨架，
+通过 `TengshouSignaturePad.mount({...})` 拿到 `hasInk()` / `dataURL()` /
+`setDisabled()`，不再各自内联画布绘制。全屏层、滚动锁定、DPR 高清采集与笔锋
+只维护这一份，改一处两页同时生效。
+
+Go 测试 `TestHandwritingCanvasEntryPoints` 静态扫描全仓 HTML：手写 `<canvas>`
+入口必须恰好是 `sign.html` 与 `enroll.html`，且两页都引用共享资产、不得复制
+`quadraticCurveTo` / `setPointerCapture` / `devicePixelRatio` / `toDataURL` 等
+绘制实现标记，防止再出现「只改了一个页面」的漏点。
+
 ## 端点
 
 | 方法 | 路径 | 访问范围 | 说明 |
@@ -49,6 +65,8 @@
 | GET | `/sign/{token}` | 局域网 | 手机签名页（自包含 HTML/JS） |
 | GET | `/sign/{token}/status` | 局域网 | 手机侧状态轮询 |
 | POST | `/sign/{token}/submit` | 局域网 | 提交手写 PNG |
+| GET | `/assets/sign-pad.js` | 局域网 | 共享签名板脚本（sign 与 enroll 两页共用） |
+| GET | `/assets/sign-pad.css` | 局域网 | 共享签名板样式（预览框与全屏层） |
 
 创建请求：
 

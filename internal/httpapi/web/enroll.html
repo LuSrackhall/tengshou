@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
 <meta name="referrer" content="no-referrer">
 <title>腾手 · 自助建档</title>
+<link rel="stylesheet" href="/assets/sign-pad.css">
 <style>
   :root { color-scheme: light; }
   * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
@@ -34,12 +35,6 @@
   .photo-box .title { font-weight: 600; font-size: 14px; margin-bottom: 6px; }
   .photo-box img { display: none; width: 100%; margin-top: 8px; border-radius: 8px; }
   .photo-box img.ready { display: block; }
-  .pad-wrap { position: relative; border: 1px solid #d8ddda; border-radius: 12px; background: #fff; overflow: hidden; }
-  canvas { display: block; width: 100%; height: auto; aspect-ratio: 1200 / 420; touch-action: none; cursor: crosshair; }
-  .pad-hint {
-    position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
-    color: #b3bab5; font-size: 17px; letter-spacing: .1em; pointer-events: none;
-  }
   .row { display: flex; gap: 10px; margin-top: 14px; }
   button {
     flex: 1; border: 1px solid #d8ddda; background: #fff; color: #1f2328; border-radius: 11px;
@@ -130,12 +125,12 @@
     </div>
     <div class="field">
       <label>手写签名<span class="req">*</span>（与签名章图片二选一）</label>
-      <div class="pad-wrap">
-        <canvas id="enrollPad" width="1200" height="420" aria-label="手写签名区"></canvas>
-        <div id="enrollPadHint" class="pad-hint">请在此处手写签名</div>
-      </div>
+      <button type="button" id="enrollSignBtn" class="preview-btn" aria-label="手写签名">
+        <canvas id="enrollPad" width="900" height="360" aria-hidden="true"></canvas>
+        <span id="enrollPadHint" class="pad-hint">请在此处手写签名</span>
+        <span id="enrollSignCta" class="preview-cta">手写签名</span>
+      </button>
       <div class="row">
-        <button type="button" id="enrollClearBtn">清除重写</button>
         <button type="button" id="enrollSubmitBtn" class="primary" disabled>提交建档</button>
       </div>
     </div>
@@ -162,6 +157,7 @@
   <p class="foot">本页面仅在与电脑同一局域网内可访问；证件照与签名只保存在电脑本机。</p>
 </main>
 {{if .Active}}
+<script src="/assets/sign-pad.js"></script>
 <script>
 (function () {
   "use strict";
@@ -178,90 +174,34 @@
   var sealPreview = document.getElementById("enrollSealPreview");
   var sigSealInput = document.getElementById("enrollSignatureSeal");
   var sigSealPreview = document.getElementById("enrollSignatureSealPreview");
-  var canvas = document.getElementById("enrollPad");
-  var hint = document.getElementById("enrollPadHint");
-  var clearBtn = document.getElementById("enrollClearBtn");
+  var signBtn = document.getElementById("enrollSignBtn");
+  var padHint = document.getElementById("enrollPadHint");
+  var signCta = document.getElementById("enrollSignCta");
   var submitBtn = document.getElementById("enrollSubmitBtn");
   var message = document.getElementById("enrollMessage");
   var card = document.getElementById("enrollCard");
   var fixedEntry = {{if .Fixed}}true{{else}}false{{end}};
-  var ctx = canvas.getContext("2d");
-  var drawing = false, dirty = false, last = null, lastMid = null, busy = false, expired = false;
+  var busy = false, expired = false;
   var frontData = "", backData = "", sealData = "", sigSealData = "";
   var MAX_PHOTO_BYTES = 15 * 1024 * 1024;
 
-  ctx.lineWidth = 5;
-  ctx.lineCap = "round";
-  ctx.lineJoin = "round";
-  ctx.strokeStyle = "#000";
-  ctx.fillStyle = "#000";
+  // 共享签名板：只读预览 + 全屏手写 + 笔锋，与合同扫码签名页同一实现。
+  var pad = TengshouSignaturePad.mount({
+    previewCanvas: document.getElementById("enrollPad"),
+    previewButton: signBtn,
+    hintEl: padHint,
+    ctaEl: signCta,
+    onChange: function () { refreshSubmit(); }
+  });
 
-  function pos(e) {
-    var r = canvas.getBoundingClientRect();
-    return {
-      x: (e.clientX - r.left) * canvas.width / r.width,
-      y: (e.clientY - r.top) * canvas.height / r.height
-    };
-  }
   function setMessage(text, cls) {
     message.textContent = text || "";
     message.className = "message" + (cls ? " " + cls : "");
   }
   function refreshSubmit() {
-    submitBtn.disabled = !((dirty || sigSealData) && frontData && backData && !busy && !expired);
+    submitBtn.disabled = !((pad.hasInk() || sigSealData) && frontData && backData && !busy && !expired);
+    pad.setDisabled(busy || expired);
   }
-  function setDirty(value) {
-    dirty = value;
-    hint.style.display = value ? "none" : "flex";
-    refreshSubmit();
-  }
-  function down(e) {
-    if (busy || expired) return;
-    e.preventDefault();
-    drawing = true;
-    var p = pos(e);
-    last = p;
-    lastMid = p;
-    ctx.beginPath();
-    ctx.arc(p.x, p.y, ctx.lineWidth / 2, 0, Math.PI * 2);
-    ctx.fill();
-    setDirty(true);
-    if (canvas.setPointerCapture) {
-      try { canvas.setPointerCapture(e.pointerId); } catch (_) { /* ignore */ }
-    }
-  }
-  function move(e) {
-    if (!drawing) return;
-    e.preventDefault();
-    var p = pos(e);
-    var mid = { x: (last.x + p.x) / 2, y: (last.y + p.y) / 2 };
-    ctx.beginPath();
-    ctx.moveTo(lastMid.x, lastMid.y);
-    ctx.quadraticCurveTo(last.x, last.y, mid.x, mid.y);
-    ctx.stroke();
-    last = p;
-    lastMid = mid;
-  }
-  function up(e) {
-    if (!drawing) return;
-    drawing = false;
-    if (e && e.pointerId !== undefined && canvas.releasePointerCapture) {
-      try { canvas.releasePointerCapture(e.pointerId); } catch (_) { /* ignore */ }
-    }
-  }
-  canvas.addEventListener("pointerdown", down);
-  canvas.addEventListener("pointermove", move);
-  canvas.addEventListener("pointerup", up);
-  canvas.addEventListener("pointercancel", up);
-  canvas.addEventListener("pointerleave", up);
-
-  clearBtn.addEventListener("click", function () {
-    if (busy) return;
-    ctx.clearRect(0, 0, canvas.width, canvas.height);
-    setDirty(false);
-    setMessage("", "");
-  });
-
   function readPhoto(input, preview, setter) {
     input.addEventListener("change", function () {
       var file = input.files && input.files[0];
@@ -303,6 +243,8 @@
   });
 
   function showTerminal(title, text, cls, allowAgain) {
+    pad.close();
+    pad.setDisabled(true);
     card.className = "card result " + cls;
     card.innerHTML = "";
     var icon = document.createElement("div");
@@ -376,10 +318,9 @@
     }
     if (!idNumber) { setMessage("请填写证件号。", "error"); return; }
     if (!frontData || !backData) { setMessage("请上传证件照正反面。", "error"); return; }
-    if (!dirty && !sigSealData) { setMessage("请手写签名或上传签名章图片。", "error"); return; }
+    if (!pad.hasInk() && !sigSealData) { setMessage("请手写签名或上传签名章图片。", "error"); return; }
     busy = true;
     refreshSubmit();
-    clearBtn.disabled = true;
     setMessage("正在提交档案…", "");
     var endpoint = location.pathname.replace(/\/+$/, "") + "/submit";
     try {
@@ -393,7 +334,7 @@
           id_number: idNumber,
           id_front: frontData,
           id_back: backData,
-          signature: dirty ? canvas.toDataURL("image/png") : "",
+          signature: pad.hasInk() ? pad.dataURL() : "",
           signature_seal: sigSealData,
           seal: sealData
         })
@@ -417,12 +358,10 @@
       // Duplicate ID and validation errors stay recoverable: the tenant can
       // correct the form and submit again with the same link.
       busy = false;
-      clearBtn.disabled = false;
       refreshSubmit();
       setMessage(msg, "error");
     } catch (err) {
       busy = false;
-      clearBtn.disabled = false;
       refreshSubmit();
       setMessage("网络中断，档案没有提交成功。请确认手机仍连着与电脑相同的 Wi-Fi 后重试。", "error");
     }

@@ -83,7 +83,7 @@ test.describe("场景 E：内联新建入口与最近使用", () => {
     });
 
     await test.step("补上证号后建档并自动选中", async () => {
-      await partyField.locator("#f_partyB_id_number").fill(tenantIDNumber);
+      await partyField.locator("#f_partyB_doc_number_0").fill(tenantIDNumber);
       await partyField.getByRole("button", { name: "建档并选中" }).click();
       const selected = partyField.locator(".picker-selected");
       await expect(selected).toContainText(tenantName);
@@ -130,8 +130,11 @@ test.describe("场景 E：内联新建入口与最近使用", () => {
   });
 });
 
-test.describe("场景 F：证件号判重与租期重叠的界面提示", () => {
-  test("选中同证件号档案时界面给出判重警告", async ({ app, page }, testInfo) => {
+test.describe("场景 F：证件判重与租期重叠的界面提示", () => {
+  test("同证件类型与号码的新建档案被拒绝并指明已有档案", async ({
+    app,
+    page,
+  }, testInfo) => {
     const consoleErrors = trackConsoleErrors(page);
     const stamp = Date.now().toString(36);
     const dupIDNumber = `DUP${stamp}`;
@@ -139,20 +142,42 @@ test.describe("场景 F：证件号判重与租期重叠的界面提示", () => 
     const secondName = `E2E 判重乙 ${stamp}`;
 
     await seedParty(page, app, firstName, dupIDNumber);
-    await seedParty(page, app, secondName, dupIDNumber);
+    // te-x3jvk：判重以（证件类型, 证件号）为准，重复时是硬错误，不再是警告。
+    const duplicate = await page.request.post(`${app.baseURL}/app/api/v1/parties`, {
+      headers: { "X-Tengshou-App": "1" },
+      data: { kind: "person", name: secondName, id_number: dupIDNumber },
+    });
+    expect(duplicate.status()).toBe(409);
+    const duplicateBody = (await duplicate.json()) as {
+      error: { code: string; message: string };
+    };
+    expect(duplicateBody.error.code).toBe("duplicate_document");
+    expect(duplicateBody.error.message).toContain(firstName);
 
     await page.goto(`${app.baseURL}/app/`, { waitUntil: "domcontentloaded" });
-    const dialog = await openNewContract(page);
-    await choosePartyB(dialog, firstName);
+    await page.locator('#tabs button[data-tab="parties"]').click();
+    await expect(page.locator("#view-parties")).toHaveClass(/active/);
+    await page.locator("#newPartyBtn").click();
+    const dialog = page
+      .getByRole("dialog")
+      .filter({ has: page.getByRole("heading", { name: "新建相对方", exact: true }) });
+    await expect(dialog).toBeVisible();
+    await dialog.locator("#f_party_name").fill(secondName);
+    await dialog.locator("#f_party_doc_number_0").fill(dupIDNumber);
+    await dialog.getByRole("button", { name: "保存", exact: true }).click();
+    await expect(dialog.locator("#partyErrors")).toContainText("已有档案");
+    await expect(dialog.locator("#partyErrors")).toContainText(firstName);
+    await expect(dialog).toBeVisible();
+    await shot(page, testInfo, "01-同证件判重被拒绝");
 
-    const warning = dialog.locator('.picker-field[data-key="party_b"] .help.warn');
-    await expect(warning).toContainText("判重以证件号为准");
-    await expect(warning).toContainText(secondName);
-    await shot(page, testInfo, "01-同证件号判重警告");
-
+    // 两次判重都按设计返回 409，浏览器会把它记成资源加载失败；业务上已通过
+    // 接口错误码与页面提示核对。
+    const unexpectedErrors = consoleErrors.filter(
+      (line) => !line.includes("409") && !line.includes("Conflict"),
+    );
     expect(
-      consoleErrors,
-      `浏览器控制台出现错误：\n${consoleErrors.join("\n")}`,
+      unexpectedErrors,
+      `浏览器控制台出现错误：\n${unexpectedErrors.join("\n")}`,
     ).toEqual([]);
   });
 

@@ -520,6 +520,7 @@ func (s *Service) generateContractDocument(ctx context.Context, tpl model.Templa
 	}
 	warnings := append([]overlay.Warning{}, built.Warnings...)
 	warnings = append(warnings, staleSignatureWarnings(rc)...)
+	warnings = append(warnings, rc.repBindingWarnings()...)
 	usage, err := s.rd.TemplateUsage(ctx, tpl.ID)
 	if err != nil {
 		return TemplateRenderResult{}, err
@@ -682,6 +683,7 @@ func (s *Service) preflightRenderContext(rc *templateRenderContext) (*generation
 	}
 
 	pf.warnings = append(pf.warnings, staleSignatureWarnings(rc)...)
+	pf.warnings = append(pf.warnings, rc.repBindingWarnings()...)
 	return pf, nil
 }
 

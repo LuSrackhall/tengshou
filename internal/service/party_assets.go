@@ -235,9 +235,12 @@ type EnrollPartyInput struct {
 	// Kind selects the archive type. Empty means a natural person, which keeps
 	// the historical behavior of the phone page; organization tenants pass
 	// person/organization values or the Chinese labels (normalizeKind).
-	Kind            string
-	Name            string
-	IDNumber        string
+	Kind string `json:"kind"`
+	Name string `json:"name"`
+	// DocType is the submitted document type; empty falls back to the kind's
+	// default (person → id_card, organization → credit_code).
+	DocType         string `json:"doc_type"`
+	IDNumber        string `json:"id_number"`
 	IDFront         []byte
 	IDBack          []byte
 	SignaturePNG    []byte
@@ -249,11 +252,11 @@ type EnrollPartyInput struct {
 }
 
 // EnrollParty creates a complete archive from a self-enrollment submission.
-// A duplicate ID number is a hard error: the tenant is told to contact the
-// landlord instead of silently creating a second archive.
+// A duplicate document (same type and number) is a hard error: the tenant is
+// told to contact the landlord instead of silently creating a second archive.
 func (s *Service) EnrollParty(ctx context.Context, in EnrollPartyInput) (model.Party, error) {
 	// Serialize the duplicate check with archive creation: two phones must not
-	// create two archives for the same ID number.
+	// create two archives for the same document.
 	unlock := s.writeLock()
 	defer unlock()
 
@@ -263,6 +266,13 @@ func (s *Service) EnrollParty(ctx context.Context, in EnrollPartyInput) (model.P
 	kind, kindOK := normalizeKind(in.Kind)
 	if !kindOK {
 		validation.add(model.FieldPartyKind, "类型", "只能是 个人 / 单位")
+	}
+	docType := strings.TrimSpace(in.DocType)
+	if docType == "" {
+		docType = model.DefaultPartyDocType(kind)
+	}
+	if !model.IsPartyDocType(docType) {
+		validation.add("doc_type", "证件类型", "证件类型不在内置枚举内")
 	}
 	if name == "" {
 		validation.add(model.FieldPartyName, "姓名", "不能为空")
@@ -305,13 +315,14 @@ func (s *Service) EnrollParty(ctx context.Context, in EnrollPartyInput) (model.P
 		}
 		sealSignature = normalized
 	}
-	matches, err := s.rd.FindPartiesByIDNumber(ctx, idNumber)
+	matches, err := s.rd.FindPartiesByDocument(ctx, docType, idNumber)
 	if err != nil {
 		return model.Party{}, err
 	}
 	if len(matches) > 0 {
-		return model.Party{}, business("duplicate_id_number",
-			"证件号 %s 已有档案（%s）；请联系出租方处理，不能重复建档", MaskIDNumber(idNumber), matches[0].Name)
+		return model.Party{}, business("duplicate_document",
+			"%s %s 已有档案（%s）；请联系出租方处理，不能重复建档",
+			model.PartyDocTypeLabel(docType), MaskIDNumber(idNumber), matches[0].Name)
 	}
 	front, err := NormalizeIDPhoto(in.IDFront)
 	if err != nil {
@@ -326,6 +337,7 @@ func (s *Service) EnrollParty(ctx context.Context, in EnrollPartyInput) (model.P
 		Kind:            kind,
 		Name:            name,
 		IDNumber:        idNumber,
+		Documents:       []PartyDocumentInput{{Type: docType, Number: idNumber, Primary: true}},
 		RequireIDNumber: true,
 		Source:          "self_enroll",
 	})

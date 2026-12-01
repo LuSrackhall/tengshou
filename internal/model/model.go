@@ -155,10 +155,18 @@ const (
 // keeps identity (name / kind / ID number) and archive assets; contact fields
 // such as phone, address and note are ordinary dynamic fields stored in Data.
 type Party struct {
-	ID       string `json:"id"`
-	Kind     string `json:"kind"`
-	Name     string `json:"name"`
+	ID   string `json:"id"`
+	Kind string `json:"kind"`
+	Name string `json:"name"`
+	// IDNumber is the primary document number derived from Documents and kept
+	// in the legacy column so old callers keep reading one identifier.
 	IDNumber string `json:"id_number,omitempty"`
+	// Documents holds the typed identity documents (居民身份证 /
+	// 统一社会信用代码 / …). Template bindings address them by type.
+	Documents []PartyDocument `json:"documents,omitempty"`
+	// RepPartyID points at the person archive serving as this organization's
+	// legal representative (法定代表人 / 个体工商户经营者). Empty when unset.
+	RepPartyID string `json:"rep_party_id,omitempty"`
 	// IsSelf marks our own side (landlord / 我方主体), which is normally used as
 	// the contract's party A. Both sides share the one archive entity; existing
 	// archives default to false after the v19 migration.

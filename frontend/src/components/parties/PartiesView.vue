@@ -209,6 +209,7 @@ onBeforeUnmount(() => {
     v-if="formOpen"
     :party="editingParty"
     :fields="fields"
+    :parties="parties"
     @close="closeForm"
     @open-contract="onOpenContract"
   />

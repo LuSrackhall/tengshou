@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"fmt"
 	"strconv"
@@ -11,7 +12,9 @@ import (
 	"github.com/LuSrackhall/tengshou/internal/model"
 )
 
-// PutParty inserts or updates a party.
+// PutParty inserts or updates a party together with its typed documents. The
+// documents slice is authoritative: rows missing from it are deleted, and the
+// primary document's number is mirrored into the derived id_number column.
 func (s *Store) PutParty(ctx context.Context, p *model.Party) error {
 	if p == nil {
 		return fmt.Errorf("party is nil")
@@ -32,6 +35,30 @@ func (s *Store) PutParty(ctx context.Context, p *model.Party) error {
 	if p.Name == "" {
 		return fmt.Errorf("party name is required")
 	}
+	// Direct store callers (demo data, bulk import) may still set only the
+	// legacy id_number; materialize it as the kind's default primary document
+	// so the typed list is the single source of truth.
+	if len(p.Documents) == 0 && strings.TrimSpace(p.IDNumber) != "" {
+		p.Documents = []model.PartyDocument{{
+			Type: model.DefaultPartyDocType(p.Kind), Number: strings.TrimSpace(p.IDNumber), Primary: true,
+		}}
+	}
+	for i := range p.Documents {
+		doc := &p.Documents[i]
+		doc.Type = strings.TrimSpace(doc.Type)
+		doc.Number = strings.TrimSpace(doc.Number)
+		if doc.Type == "" {
+			doc.Type = model.DefaultPartyDocType(p.Kind)
+		}
+		if doc.Number == "" {
+			return fmt.Errorf("party document number is required")
+		}
+		if doc.Primary {
+			p.IDNumber = doc.Number
+		}
+	}
+	p.IDNumber = strings.TrimSpace(p.IDNumber)
+	p.RepPartyID = strings.TrimSpace(p.RepPartyID)
 	now := model.Now()
 	if p.CreatedAt.IsZero() {
 		p.CreatedAt = now
@@ -41,32 +68,61 @@ func (s *Store) PutParty(ctx context.Context, p *model.Party) error {
 	if err != nil {
 		return err
 	}
-	_, err = s.db.ExecContext(ctx, `
-		INSERT INTO parties (id, kind, name, id_number, is_self, data_json,
-			id_front_path, id_front_sha256, id_back_path, id_back_sha256,
-			signature_asset_id, seal_asset_id, seal_source, signature_seal_asset_id,
-			signature_seal_source, created_at, updated_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-		ON CONFLICT (id) DO UPDATE SET
-			kind = excluded.kind, name = excluded.name, id_number = excluded.id_number,
-			is_self = excluded.is_self,
-			data_json = excluded.data_json,
-			id_front_path = excluded.id_front_path,
-			id_front_sha256 = excluded.id_front_sha256,
-			id_back_path = excluded.id_back_path,
-			id_back_sha256 = excluded.id_back_sha256,
-			signature_asset_id = excluded.signature_asset_id,
-			seal_asset_id = excluded.seal_asset_id,
-			seal_source = excluded.seal_source,
-			signature_seal_asset_id = excluded.signature_seal_asset_id,
-			signature_seal_source = excluded.signature_seal_source,
-			updated_at = excluded.updated_at`,
-		p.ID, p.Kind, p.Name, p.IDNumber, boolInt(p.IsSelf), string(data),
-		p.IDFrontPath, p.IDFrontSHA256, p.IDBackPath, p.IDBackSHA256,
-		p.SignatureID, p.SealAssetID, p.SealSource, p.SignatureSealID,
-		p.SignatureSealSource, formatTime(p.CreatedAt), formatTime(p.UpdatedAt))
+	err = s.tx(ctx, func(tx *sql.Tx) error {
+		_, err := tx.ExecContext(ctx, `
+			INSERT INTO parties (id, kind, name, id_number, is_self, data_json,
+				id_front_path, id_front_sha256, id_back_path, id_back_sha256,
+				signature_asset_id, seal_asset_id, seal_source, signature_seal_asset_id,
+				signature_seal_source, rep_party_id, created_at, updated_at)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+			ON CONFLICT (id) DO UPDATE SET
+				kind = excluded.kind, name = excluded.name, id_number = excluded.id_number,
+				is_self = excluded.is_self,
+				data_json = excluded.data_json,
+				id_front_path = excluded.id_front_path,
+				id_front_sha256 = excluded.id_front_sha256,
+				id_back_path = excluded.id_back_path,
+				id_back_sha256 = excluded.id_back_sha256,
+				signature_asset_id = excluded.signature_asset_id,
+				seal_asset_id = excluded.seal_asset_id,
+				seal_source = excluded.seal_source,
+				signature_seal_asset_id = excluded.signature_seal_asset_id,
+				signature_seal_source = excluded.signature_seal_source,
+				rep_party_id = excluded.rep_party_id,
+				updated_at = excluded.updated_at`,
+			p.ID, p.Kind, p.Name, p.IDNumber, boolInt(p.IsSelf), string(data),
+			p.IDFrontPath, p.IDFrontSHA256, p.IDBackPath, p.IDBackSHA256,
+			p.SignatureID, p.SealAssetID, p.SealSource, p.SignatureSealID,
+			p.SignatureSealSource, p.RepPartyID, formatTime(p.CreatedAt), formatTime(p.UpdatedAt))
+		if err != nil {
+			return fmt.Errorf("put party: %w", err)
+		}
+		// Replace the document list atomically with the party row.
+		if _, err := tx.ExecContext(ctx, `DELETE FROM party_documents WHERE party_id = ?`, p.ID); err != nil {
+			return fmt.Errorf("clear party documents: %w", err)
+		}
+		for i := range p.Documents {
+			doc := &p.Documents[i]
+			if doc.ID == "" {
+				id, err := model.NewID("pdoc")
+				if err != nil {
+					return err
+				}
+				doc.ID = id
+			}
+			if _, err := tx.ExecContext(ctx, `
+				INSERT INTO party_documents
+					(id, party_id, doc_type, doc_number, is_primary, created_at, updated_at)
+				VALUES (?, ?, ?, ?, ?, ?, ?)`,
+				doc.ID, p.ID, doc.Type, doc.Number, boolInt(doc.Primary),
+				formatTime(now), formatTime(now)); err != nil {
+				return fmt.Errorf("put party document: %w", err)
+			}
+		}
+		return nil
+	})
 	if err != nil {
-		return fmt.Errorf("put party: %w", err)
+		return err
 	}
 	return nil
 }

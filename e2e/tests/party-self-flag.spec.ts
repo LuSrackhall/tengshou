@@ -28,7 +28,7 @@ async function createOrganization(
   await expect(dialog.locator("#f_party_is_self")).not.toBeChecked();
   await dialog.locator("#f_party_kind").selectOption("单位");
   await dialog.locator("#f_party_name").fill(name);
-  await dialog.locator("#f_party_id_number").fill(idNumber);
+  await dialog.locator("#f_party_doc_number_0").fill(idNumber);
   if (self) {
     await dialog.locator("#f_party_is_self").check();
     await expect(dialog.locator("#f_party_is_self")).toBeChecked();

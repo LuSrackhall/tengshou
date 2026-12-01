@@ -253,7 +253,7 @@ func TestAppEnrollRejectsDuplicateIDThenAcceptsCorrection(t *testing.T) {
 	}
 
 	rec := submit("330102198001010022")
-	if rec.Code != http.StatusConflict || errorCode(t, rec) != "duplicate_id_number" {
+	if rec.Code != http.StatusConflict || errorCode(t, rec) != "duplicate_document" {
 		t.Fatalf("duplicate submit = %d %s", rec.Code, rec.Body.String())
 	}
 	// Duplicate ID is a recoverable error: the same one-time link stays usable.

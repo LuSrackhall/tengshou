@@ -15,12 +15,35 @@ import type { OutputDocument, Signature } from "./documents";
 
 export type PartyKind = "person" | "organization";
 
+/** 证件类型：内置枚举（对应 Go model.PartyDoc* 常量）。 */
+export type PartyDocType =
+  | "id_card"
+  | "credit_code"
+  | "passport"
+  | "hk_mo_permit"
+  | "tw_permit"
+  | "residence_permit"
+  | "military_id"
+  | "other";
+
+/** 主体的一张带类型证件；每主体至多一条 primary。 */
+export interface PartyDocument {
+  id: string;
+  type: PartyDocType;
+  number: string;
+  primary: boolean;
+}
+
 export interface Party {
   id: string;
   kind: PartyKind;
   name: string;
-  /** 证件号：新建档案时由服务层规则要求必填（字段定义本身非必填）。 */
+  /** 主证件号码的派生列（证件列表中 primary 的号码）；旧调用方兼容用。 */
   id_number?: string;
+  /** 带类型证件列表（居民身份证 / 统一社会信用代码 / …）。 */
+  documents?: PartyDocument[];
+  /** 单位负责人：指向 kind=person 的档案；个人档案为空。 */
+  rep_party_id?: string;
   /** 本方档案（我方主体，通常作为合同甲方）；存量档案迁移后为 false。 */
   is_self?: boolean;
   /** 用户自定义字段的值，键为字段定义的 key（电话、地址、备注等普通字段也在这里）。 */

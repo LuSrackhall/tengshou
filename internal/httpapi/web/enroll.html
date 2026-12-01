@@ -69,7 +69,7 @@
   {{if .Active}}
   <section class="card" id="enrollCard">
     <h2>填写您的档案</h2>
-    <p class="help">请先选择个人或单位类型，再如实填写姓名（单位填单位名称）与证件号，并拍摄证件照正反面；签名方式为手写签名或上传签名章（私章）图片二选一。企业租户可加传公章图片。提交后由出租方电脑保存，不会上传互联网。</p>
+    <p class="help">请先选择个人或单位类型，再如实填写姓名（单位填单位名称）、证件类型与证件号，并拍摄证件照正反面；签名方式为手写签名或上传签名章（私章）图片二选一。企业租户可加传公章图片。提交后由出租方电脑保存，不会上传互联网。</p>
     <div class="field">
       <label for="enrollKind">类型<span class="req">*</span></label>
       <select id="enrollKind">
@@ -80,6 +80,19 @@
     <div class="field">
       <label for="enrollName"><span id="enrollNameLabel">姓名</span><span class="req">*</span></label>
       <input id="enrollName" type="text" autocomplete="name" maxlength="120" placeholder="请输入姓名">
+    </div>
+    <div class="field">
+      <label for="enrollDocType">证件类型<span class="req">*</span></label>
+      <select id="enrollDocType">
+        <option value="id_card" selected>居民身份证</option>
+        <option value="credit_code">统一社会信用代码</option>
+        <option value="passport">护照</option>
+        <option value="hk_mo_permit">港澳居民来往内地通行证</option>
+        <option value="tw_permit">台湾居民来往大陆通行证</option>
+        <option value="residence_permit">外国人永久居留身份证</option>
+        <option value="military_id">军官证 / 士兵证</option>
+        <option value="other">其他证件</option>
+      </select>
     </div>
     <div class="field">
       <label for="enrollIDNumber">证件号<span class="req">*</span></label>
@@ -155,6 +168,7 @@
   var kindEl = document.getElementById("enrollKind");
   var nameLabelEl = document.getElementById("enrollNameLabel");
   var nameEl = document.getElementById("enrollName");
+  var docTypeEl = document.getElementById("enrollDocType");
   var idNumberEl = document.getElementById("enrollIDNumber");
   var frontInput = document.getElementById("enrollIdFront");
   var backInput = document.getElementById("enrollIdBack");
@@ -335,12 +349,21 @@
     }
   }
 
+  var docTypeTouched = false;
   function refreshKind() {
     var organization = kindEl.value === "organization";
     nameLabelEl.textContent = organization ? "单位名称" : "姓名";
     nameEl.placeholder = organization ? "请输入单位名称" : "请输入姓名";
+    // 证件类型默认跟随档案类型，用户手动切换后不再覆盖。
+    if (!docTypeTouched) {
+      docTypeEl.value = organization ? "credit_code" : "id_card";
+    }
+    idNumberEl.placeholder = organization
+      ? "统一社会信用代码 / 证件号"
+      : "身份证号 / 证件号";
   }
   kindEl.addEventListener("change", refreshKind);
+  docTypeEl.addEventListener("change", function () { docTypeTouched = true; });
   refreshKind();
 
   submitBtn.addEventListener("click", async function () {
@@ -366,6 +389,7 @@
         body: JSON.stringify({
           kind: kindEl.value,
           name: name,
+          doc_type: docTypeEl.value,
           id_number: idNumber,
           id_front: frontData,
           id_back: backData,

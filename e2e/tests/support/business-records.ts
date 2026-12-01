@@ -124,6 +124,9 @@ export async function createParty(
   for (const [key, value] of Object.entries(values)) {
     if (key === "kind") {
       await dialog.locator("#f_party_kind").selectOption(value);
+    } else if (key === "id_number") {
+      // te-x3jvk：证件号单值输入由证件列表编辑器取代（第一行默认类型）。
+      await dialog.locator("#f_party_doc_number_0").fill(value);
     } else {
       await dialog.locator(`#f_party_${key}`).fill(value);
     }
@@ -135,7 +138,7 @@ export async function createParty(
       region: dialog,
       targets: [
         dialog.locator("#f_party_name"),
-        dialog.locator("#f_party_id_number"),
+        dialog.locator("#f_party_doc_number_0"),
         dialog.locator("#f_party_address"),
         dialog.locator("#f_party_phone"),
         dialog.locator("#f_party_is_self"),
@@ -147,7 +150,7 @@ export async function createParty(
       targets: [
         dialog.locator("#f_party_name"),
         dialog.locator("#f_party_kind"),
-        dialog.locator("#f_party_id_number"),
+        dialog.locator("#f_party_doc_number_0"),
       ],
     });
   }

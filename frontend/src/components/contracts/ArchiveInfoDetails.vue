@@ -7,6 +7,7 @@ import type { Asset, FieldDefinition, Party } from "../../api/types";
 import { formatDynamic, kindLabel } from "../../ui/format";
 import { applicableAssetFields } from "../assets/form";
 import { leaseStatusLabel } from "../assets/format";
+import { partyDocTypeLabel, partyPrimaryDocumentText } from "../parties/documents";
 
 const props = defineProps<{
   entity: "party" | "asset";
@@ -34,7 +35,7 @@ function partyValue(field: FieldDefinition): string {
     case "kind":
       return kindLabel(party.kind);
     case "id_number":
-      return party.id_number || "—";
+      return partyPrimaryDocumentText(party) || "—";
     default:
       return formatDynamic(field, party.data ? party.data[field.key] : undefined);
   }
@@ -61,6 +62,18 @@ const rows = computed<InfoRow[]>(() => {
     label: field.label,
     value: props.entity === "party" ? partyValue(field) : assetValue(field),
   }));
+  if (props.entity === "party" && props.party) {
+    const docs = props.party.documents ?? [];
+    if (docs.length) {
+      base.push({
+        key: "documents",
+        label: "证件列表",
+        value: docs
+          .map((doc) => `${partyDocTypeLabel(doc.type)} ${doc.number}${doc.primary ? "（主）" : ""}`)
+          .join("；"),
+      });
+    }
+  }
   if (props.entity === "asset" && props.asset) {
     base.push(
       { key: "lease_status", label: "在租状态", value: leaseStatusLabel(props.asset.lease_status) },

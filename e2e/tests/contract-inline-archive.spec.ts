@@ -162,8 +162,9 @@ async function runScenario(baseURL: string, page: Page, testInfo: TestInfo): Pro
     await partyAField.locator("#quickCreatePartyABtn").click();
     const nameLabel = partyAField.locator('label[for="f_partyA_name"]');
     await expect(nameLabel).toContainText("系统必填·不可取消");
-    const idLabel = partyAField.locator('label[for="f_partyA_id_number"]');
-    await expect(idLabel).toContainText("新建档案必填");
+    const docLabel = partyAField.locator(".doc-editor > label").first();
+    await expect(docLabel).toContainText("证件列表");
+    await expect(docLabel.locator(".req")).toBeVisible();
     const reqLabel = partyAField.locator(`label[for="f_partyA_${partyReqKey}"]`);
     await expect(reqLabel).toContainText(partyReqLabel);
     await expect(reqLabel).toContainText("必填");
@@ -187,7 +188,7 @@ async function runScenario(baseURL: string, page: Page, testInfo: TestInfo): Pro
     );
 
     // 补齐名称/证件号后只剩自定义必填：验证自动滚动定位。
-    await partyAField.locator("#f_partyA_id_number").fill(`A${stamp}`);
+    await partyAField.locator("#f_partyA_doc_number_0").fill(`A${stamp}`);
     await partyAField.getByRole("button", { name: "建档并选中" }).click();
     await expect(partyAField.locator(".form-errors")).toContainText(
       `${partyReqLabel}：必填`,
@@ -215,7 +216,7 @@ async function runScenario(baseURL: string, page: Page, testInfo: TestInfo): Pro
       partyBField.locator(`label[for="f_partyB_${partyReqKey}"]`),
     ).toContainText("必填");
     await partyBField.locator("#f_partyB_name").fill(partyBName);
-    await partyBField.locator("#f_partyB_id_number").fill(`B${stamp}`);
+    await partyBField.locator("#f_partyB_doc_number_0").fill(`B${stamp}`);
     await partyBField.locator(`#f_partyB_${partyReqKey}`).fill("乙方必填值");
     await partyBField.locator("#partyBMoreFields > summary").click();
     await partyBField.locator(`#f_partyB_${partyOptKey}`).fill("乙方可选值");
@@ -282,7 +283,7 @@ async function runScenario(baseURL: string, page: Page, testInfo: TestInfo): Pro
       partyDialog.locator(`label[for="f_party_${partyReqKey}"] .req-note`),
     ).toHaveText("必填");
     await partyDialog.locator("#f_party_name").fill(`E2E 档案相对方 ${stamp}`);
-    await partyDialog.locator("#f_party_id_number").fill(`P${stamp}`);
+    await partyDialog.locator("#f_party_doc_number_0").fill(`P${stamp}`);
     await partyDialog.getByRole("button", { name: "保存", exact: true }).click();
     await expect(partyDialog.locator("#partyErrors")).toContainText(`${partyReqLabel}：必填`);
     await expect(partyDialog.locator(`[data-key="${partyReqKey}"]`)).toHaveClass(/field-invalid/);

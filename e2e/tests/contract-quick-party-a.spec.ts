@@ -77,7 +77,7 @@ async function runScenario(baseURL: string, page: Page, testInfo: TestInfo): Pro
     );
     await expect(partyAField.locator(".field-invalid")).toContainText("证件号");
 
-    await partyAField.locator("#f_partyA_id_number").fill(partyAIDNumber);
+    await partyAField.locator("#f_partyA_doc_number_0").fill(partyAIDNumber);
     await moreFields.locator("summary").click();
     await expect(moreFields).toHaveJSProperty("open", true);
     await partyAField.locator("#f_partyA_kind").selectOption("单位");
@@ -97,7 +97,7 @@ async function runScenario(baseURL: string, page: Page, testInfo: TestInfo): Pro
   await test.step("新建乙方（个人）与房产，建档后均自动选中", async () => {
     await partyBField.locator("#quickCreatePartyBtn").click();
     await partyBField.locator("#f_partyB_name").fill(tenantName);
-    await partyBField.locator("#f_partyB_id_number").fill(tenantIDNumber);
+    await partyBField.locator("#f_partyB_doc_number_0").fill(tenantIDNumber);
     await partyBField.getByRole("button", { name: "建档并选中" }).click();
     await expect(partyBField.locator(".picker-selected")).toContainText(tenantName);
     await expect(toast).toContainText("档案已新建并选中");

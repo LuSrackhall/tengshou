@@ -7,6 +7,7 @@
 import { computed, ref } from "vue";
 import type { FieldDefinition, Party } from "../../api/types";
 import { kindLabel } from "../../ui/format";
+import { partyPrimaryDocumentText } from "../parties/documents";
 import ArchiveInfoDetails from "./ArchiveInfoDetails.vue";
 import InlineArchiveForm from "./InlineArchiveForm.vue";
 
@@ -88,21 +89,46 @@ const filtered = computed(() => {
   }
   return allParties.value
     .filter((party) =>
-      [party.name, party.id_number ?? "", String(party.data.phone ?? "")]
-        .some((value) => value.toLowerCase().includes(keyword)),
+      [
+        party.name,
+        ...(party.documents ?? []).map((doc) => doc.number),
+        party.id_number ?? "",
+        String(party.data.phone ?? ""),
+      ].some((value) => value.toLowerCase().includes(keyword)),
     )
     .slice(0, 20);
 });
 
+/** 选中档案还没有任何证件（类型化列表与派生单值都为空）。 */
+const missingDocument = computed(() => {
+  const party = selected.value;
+  if (!party) {
+    return false;
+  }
+  return (party.documents ?? []).length === 0 && (party.id_number ?? "").trim() === "";
+});
+
 const duplicate = computed(() => {
   const party = selected.value;
-  const idNumber = (party?.id_number ?? "").trim();
-  if (!party || !idNumber) {
+  if (!party) {
     return null;
   }
-  const other = allParties.value.find(
-    (item) => item.id !== party.id && (item.id_number ?? "").trim() === idNumber,
-  );
+  const docs = (party.documents ?? []).filter((doc) => doc.number.trim() !== "");
+  const ownKeys = new Set(docs.map((doc) => `${doc.type}\u0000${doc.number.trim()}`));
+  const legacyNumber = (party.id_number ?? "").trim();
+  if (!ownKeys.size && !legacyNumber) {
+    return null;
+  }
+  const other = allParties.value.find((item) => {
+    if (item.id === party.id) {
+      return false;
+    }
+    const itemDocs = (item.documents ?? []).filter((doc) => doc.number.trim() !== "");
+    if (ownKeys.size && itemDocs.length) {
+      return itemDocs.some((doc) => ownKeys.has(`${doc.type}\u0000${doc.number.trim()}`));
+    }
+    return legacyNumber !== "" && (item.id_number ?? "").trim() === legacyNumber;
+  });
   return other ?? null;
 });
 
@@ -143,7 +169,7 @@ function onCreated(party: Party): void {
           <button type="button" class="link" @click="clear">更换</button>
         </div>
         <span class="help">
-          证件号：{{ selected.id_number || "未补录" }}
+          证件号：{{ partyPrimaryDocumentText(selected) || "未补录" }}
           <template v-if="selected.data.phone"> · 电话：{{ selected.data.phone }}</template>
         </span>
         <ArchiveInfoDetails
@@ -152,15 +178,15 @@ function onCreated(party: Party): void {
           :fields="fields"
           :party="selected"
         />
-        <span v-if="!selected.id_number" class="help warn">
+        <span v-if="missingDocument" class="help warn">
           该档案还没有证件号，请在「档案」页补录一次，补录后长期有效。
         </span>
         <span v-if="quickCreatedSelected" id="partyBArchiveHint" class="help">
           可稍后到「档案」补充证件照/签名。
         </span>
         <span v-if="duplicate" class="help warn">
-          证件号 {{ selected.id_number }} 同时存在于档案「{{ duplicate.name }}」，
-          判重以证件号为准，请确认选择正确。
+          证件 {{ partyPrimaryDocumentText(selected) }} 同时存在于档案「{{ duplicate.name }}」，
+          判重以证件类型与号码为准，请确认选择正确。
         </span>
       </div>
     </template>
@@ -180,7 +206,7 @@ function onCreated(party: Party): void {
           <li v-for="party in recentParties" :key="`recent-${party.id}`">
             <button type="button" :data-party-id="party.id" @click="choose(party)">
               <span>{{ party.name }}<span v-if="party.is_self" class="badge self">本方</span></span>
-              <span class="picker-meta">{{ kindLabel(party.kind) }} · {{ party.id_number || "无证件号" }}</span>
+              <span class="picker-meta">{{ kindLabel(party.kind) }} · {{ partyPrimaryDocumentText(party) || "无证件号" }}</span>
             </button>
           </li>
           <li class="picker-caption">全部档案</li>

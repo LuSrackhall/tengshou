@@ -497,6 +497,7 @@ func (s *Service) PreviewTemplate(ctx context.Context, id string, in TemplatePre
 	}
 	warnings := append([]overlay.Warning{}, built.Warnings...)
 	warnings = append(warnings, staleSignatureWarnings(rc)...)
+	warnings = append(warnings, rc.repBindingWarnings()...)
 	return TemplatePreviewResult{
 		PDF:           composed,
 		Warnings:      warnings,
@@ -752,6 +753,23 @@ func validateBinding(key string, contractFields, partyFields map[string]model.Fi
 		}
 		return nil
 	}
+	if prefix == "party_a" || prefix == "party_b" {
+		if docType, ok := strings.CutPrefix(rest, "doc."); ok {
+			if !model.IsPartyDocType(docType) {
+				return fmt.Errorf("未知的证件类型「%s」；可用：%s", docType, strings.Join(model.PartyDocTypes(), " / "))
+			}
+			return nil
+		}
+		if rest == "rep.name" {
+			return nil
+		}
+		if docType, ok := strings.CutPrefix(rest, "rep.doc."); ok {
+			if !model.IsPartyDocType(docType) {
+				return fmt.Errorf("未知的负责人证件类型「%s」；可用：%s", docType, strings.Join(model.PartyDocTypes(), " / "))
+			}
+			return nil
+		}
+	}
 	if _, exists := builtins[rest]; !exists {
 		return fmt.Errorf("未知的%s字段「%s」", label, rest)
 	}
@@ -778,12 +796,16 @@ func clampPt(v, min, max float64) float64 {
 // templateRenderContext bundles the data used to fill one template preview or
 // generated PDF.
 type templateRenderContext struct {
-	svc            *Service
-	ctx            context.Context
-	template       model.Template
-	contract       model.Contract
-	partyA         *model.Party
-	partyB         *model.Party
+	svc      *Service
+	ctx      context.Context
+	template model.Template
+	contract model.Contract
+	partyA   *model.Party
+	partyB   *model.Party
+	// repA / repB are the party archives' legal representatives (rep_party_id
+	// pointing at a person archive); nil when unset or unreadable.
+	repA           *model.Party
+	repB           *model.Party
 	asset          *model.Asset
 	signatures     []model.Signature
 	seals          []model.Seal
@@ -818,6 +840,7 @@ func (s *Service) loadTemplateContext(ctx context.Context, tpl model.Template, c
 		}
 		rc.contract = contract
 		rc.partyA, rc.partyB = s.sampleParties(ctx)
+		rc.repA = sampleRepresentative()
 		rc.asset = sampleAsset()
 		sig, ok, err := s.sampleSignature(ctx)
 		if err != nil {
@@ -845,6 +868,8 @@ func (s *Service) loadTemplateContext(ctx context.Context, tpl model.Template, c
 	}
 	rc.contract = detail.Contract
 	rc.partyA, rc.partyB = detail.PartyA, detail.PartyB
+	rc.repA = s.partyRepresentative(ctx, rc.partyA)
+	rc.repB = s.partyRepresentative(ctx, rc.partyB)
 	rc.asset = detail.Asset
 	rc.signatures = detail.Signatures
 	allSeals, attached, err := s.SealsForContract(ctx, detail.Contract)
@@ -991,7 +1016,23 @@ func (rc *templateRenderContext) partyValue(party *model.Party, rest string) str
 	case "kind":
 		return KindLabel(party.Kind)
 	case "id_number":
+		// Legacy alias: the primary document number (kept in the derived
+		// column for old templates and old data).
 		return party.IDNumber
+	case "rep.name":
+		if rep := rc.representativeFor(party); rep != nil {
+			return rep.Name
+		}
+		return ""
+	}
+	if docType, ok := strings.CutPrefix(rest, "doc."); ok {
+		return partyDocumentNumber(party, docType)
+	}
+	if docType, ok := strings.CutPrefix(rest, "rep.doc."); ok {
+		if rep := rc.representativeFor(party); rep != nil {
+			return partyDocumentNumber(rep, docType)
+		}
+		return ""
 	}
 	if dataKey, ok := strings.CutPrefix(rest, "data."); ok {
 		field, exists := rc.partyFields[dataKey]
@@ -1001,6 +1042,100 @@ func (rc *templateRenderContext) partyValue(party *model.Party, rest string) str
 		return formatDynamicValue(field, party.Data[dataKey])
 	}
 	return ""
+}
+
+// partyDocumentNumber resolves one document number by type. The primary
+// document of that type wins; otherwise the first one is used. Before the
+// typed documents migration an archive may only carry the derived id_number,
+// which still answers for the kind's default type.
+func partyDocumentNumber(party *model.Party, docType string) string {
+	if party == nil {
+		return ""
+	}
+	for _, doc := range party.Documents {
+		if doc.Type == docType && doc.Primary {
+			return doc.Number
+		}
+	}
+	for _, doc := range party.Documents {
+		if doc.Type == docType {
+			return doc.Number
+		}
+	}
+	if docType == model.DefaultPartyDocType(party.Kind) {
+		return party.IDNumber
+	}
+	return ""
+}
+
+// representativeFor returns the loaded representative archive of one party.
+func (rc *templateRenderContext) representativeFor(party *model.Party) *model.Party {
+	if party == nil {
+		return nil
+	}
+	if rc.partyA != nil && party.ID == rc.partyA.ID {
+		return rc.repA
+	}
+	if rc.partyB != nil && party.ID == rc.partyB.ID {
+		return rc.repB
+	}
+	return nil
+}
+
+// partyRepresentative loads the organization's representative archive; unset
+// or unreadable links render nothing (the overlay reports a missing value).
+func (s *Service) partyRepresentative(ctx context.Context, party *model.Party) *model.Party {
+	if party == nil || strings.TrimSpace(party.RepPartyID) == "" {
+		return nil
+	}
+	rep, err := s.rd.GetParty(ctx, party.RepPartyID)
+	if err != nil {
+		return nil
+	}
+	return &rep
+}
+
+// repBindingWarnings reports missing representatives or representative
+// documents for party_a.rep.* / party_b.rep.* bindings. These are warnings,
+// not blockers: the archive can be completed later.
+func (rc *templateRenderContext) repBindingWarnings() []overlay.Warning {
+	warnings := []overlay.Warning{}
+	for _, p := range rc.template.Placements {
+		if p.Type != model.PlacementField {
+			continue
+		}
+		role, rest, ok := strings.Cut(strings.TrimSpace(p.Field), ".")
+		if !ok || (role != model.PlacementPartyA && role != model.PlacementPartyB) {
+			continue
+		}
+		if rest != "rep.name" && !strings.HasPrefix(rest, "rep.doc.") {
+			continue
+		}
+		party := rc.partyA
+		if role == model.PlacementPartyB {
+			party = rc.partyB
+		}
+		rep := rc.representativeFor(party)
+		message := ""
+		switch {
+		case party == nil:
+			message = fmt.Sprintf("位置 %s 绑定了负责人信息，但合同没有%s档案", p.ID, partyRoleLabel(role))
+		case rep == nil:
+			message = fmt.Sprintf("位置 %s 绑定了%s负责人信息，但档案没有设置负责人，已跳过", p.ID, partyRoleLabel(role))
+		case rest != "rep.name":
+			docType := strings.TrimPrefix(rest, "rep.doc.")
+			if partyDocumentNumber(rep, docType) == "" {
+				message = fmt.Sprintf("位置 %s 绑定了负责人证件（%s），但负责人档案没有该证件，已跳过",
+					p.ID, model.PartyDocTypeLabel(docType))
+			}
+		}
+		if message != "" {
+			warnings = append(warnings, overlay.Warning{
+				Code: "missing_representative", PlacementID: p.ID, Message: message,
+			})
+		}
+	}
+	return warnings
 }
 
 func (rc *templateRenderContext) signatureImage(p model.Placement) (image.Image, bool, error) {
@@ -1331,12 +1466,21 @@ func (s *Service) sampleParties(ctx context.Context) (*model.Party, *model.Party
 	partyA := &model.Party{
 		ID: "sample-party-a", Kind: model.PartyOrganization, Name: "示例甲方单位",
 		IDNumber: "91110000MA00000000",
-		Data:     map[string]any{},
+		Documents: []model.PartyDocument{{
+			ID: "sample-doc-a-credit", Type: model.PartyDocCreditCode,
+			Number: "91110000MA00000000", Primary: true,
+		}},
+		RepPartyID: "sample-party-a-rep",
+		Data:       map[string]any{},
 	}
 	partyB := &model.Party{
 		ID: "sample-party-b", Kind: model.PartyPerson, Name: "示例乙方",
 		IDNumber: "11010119900101001X",
-		Data:     map[string]any{},
+		Documents: []model.PartyDocument{{
+			ID: "sample-doc-b-id", Type: model.PartyDocIDCard,
+			Number: "11010119900101001X", Primary: true,
+		}},
+		Data: map[string]any{},
 	}
 	if fields, err := s.rd.ListFieldDefinitions(ctx, model.FieldEntityParty, false); err == nil {
 		for _, field := range fields {
@@ -1350,6 +1494,20 @@ func (s *Service) sampleParties(ctx context.Context) (*model.Party, *model.Party
 		}
 	}
 	return partyA, partyB
+}
+
+// sampleRepresentative is the sample preview's party A representative, with an
+// ID-card document so party_a.rep.* bindings render in sample mode.
+func sampleRepresentative() *model.Party {
+	return &model.Party{
+		ID: "sample-party-a-rep", Kind: model.PartyPerson, Name: "示例法定代表人",
+		IDNumber: "110101198001010011",
+		Documents: []model.PartyDocument{{
+			ID: "sample-doc-rep-id", Type: model.PartyDocIDCard,
+			Number: "110101198001010011", Primary: true,
+		}},
+		Data: map[string]any{},
+	}
 }
 
 // sampleSignature returns the newest retained signature of any party, so a

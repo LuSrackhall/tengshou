@@ -285,7 +285,7 @@ func describeServiceError(err error) (int, map[string]any) {
 			status = http.StatusNotFound
 		case "conflict", "immutable", "in_use", "duplicate", "ambiguous_party",
 			"preview_required", "missing_asset", "invalid_template", "content_changed",
-			"duplicate_id_number", "lease_conflict", "renewal_termination_confirm":
+			"duplicate_document", "lease_conflict", "renewal_termination_confirm":
 			status = http.StatusConflict
 		case "import_errors", "converter_unavailable", "convert_failed",
 			"converter_selection_required",

@@ -61,7 +61,7 @@
 
 | 表 | 作用 |
 | --- | --- |
-| `parties` | 档案（个人 / 组织），`data_json` 存动态字段 |
+| `parties` | 档案（个人 / 组织），`data_json` 存动态字段；带类型证件在 `party_documents`，单位负责人在 `rep_party_id` |
 | `contracts` | 合同台账（内核列 `contract_no` 唯一不可变、`year`、名称、金额、双方、状态、租期与签订日期；合同类型等普通字段存 `data_json`；`source_contract_id` 记录续签来源，仅创建时写入且不进入内容指纹） |
 | `assets` | 资产档案（v0.2 仅房产 `asset_type=house`）：只有名称是内核列；地址 / 房号 / 面积 / 备注是普通字段，值与自定义字段一起存 `data_json`；在租 / 空置由合同派生，不落库 |
 | `field_definitions` | 可配置字段定义（实体 contract / party / asset、键、类型、必填、默认值、台账/模板开关、内置、归档、排序、适用资产类型） |

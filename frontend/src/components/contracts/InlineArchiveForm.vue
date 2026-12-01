@@ -10,12 +10,20 @@
 import { computed, nextTick, reactive, ref, watch } from "vue";
 import { ApiError } from "../../api/client";
 import { createAsset, createParty } from "../../api/endpoints";
-import type { ApiFieldError, Asset, FieldDefinition, Party } from "../../api/types";
+import type { ApiFieldError, Asset, FieldDefinition, Party, PartyKind } from "../../api/types";
 import { errorMessage, refreshAfterWrite, toast } from "../../bridge/app";
 import { partyFieldRequiredForCreate, requiredNoteFor } from "../../ui/fieldNotes";
 import { scrollToFirstFieldError } from "../../ui/fieldFocus";
 import FormErrors from "../../ui/FormErrors.vue";
 import DynamicFieldControl from "../../ui/DynamicFieldControl.vue";
+import PartyDocumentsEditor from "../parties/PartyDocumentsEditor.vue";
+import {
+  collectPartyDocuments,
+  defaultPartyDocType,
+  missingPartyDocumentErrors,
+  primaryDocumentNumber,
+  type PartyDocumentRow,
+} from "../parties/documents";
 import {
   applicableAssetFields,
   collectAssetInput,
@@ -47,10 +55,33 @@ const values = reactive<Record<string, string>>({});
 const saving = ref(false);
 // 本方标记（te-piwjf）：仅甲方内联表单展示；新建默认不勾选。
 const isSelf = ref(false);
+// 证件列表（te-x3jvk）：新建给一条默认类型的主证件行。
+const documentRows = ref<PartyDocumentRow[]>([
+  { id: "", type: "id_card", number: "", primary: true },
+]);
 const fieldErrors = ref<ApiFieldError[]>([]);
 const errorText = ref("");
 const optionalOpen = ref(false);
 const formEl = ref<HTMLDivElement | null>(null);
+
+/** 当前档案类型（内联新建只可能是档案）。 */
+const currentKind = computed<PartyKind>(() =>
+  (values["kind"] ?? "").trim() === "单位" ? "organization" : "person",
+);
+
+// 类型切换时证件默认类型跟随（仅当只有一行、尚未填号码、且仍是旧默认类型）。
+watch(currentKind, (kind, previous) => {
+  const rows = documentRows.value;
+  const first = rows[0];
+  if (
+    rows.length === 1 &&
+    first !== undefined &&
+    first.number.trim() === "" &&
+    first.type === defaultPartyDocType(previous)
+  ) {
+    documentRows.value = [{ ...first, type: defaultPartyDocType(kind) }];
+  }
+});
 
 /** 档案页同款取值：新建时类型默认「个人」、其余取字段默认值。 */
 function initialFields(): FieldDefinition[] {
@@ -78,11 +109,12 @@ function isRequired(field: FieldDefinition): boolean {
   return partyFieldRequiredForCreate(field);
 }
 
-/** 展示用字段定义：把建档规则必填的字段 required 抬高，星号随之为必填。 */
+/** 展示用字段定义：把建档规则必填的字段 required 抬高，星号随之为必填。
+ *  相对方的「证件号」内核字段由证件列表取代（te-x3jvk），不再渲染单值输入。 */
 const displayFields = computed(() =>
-  initialFields().map((field) =>
-    isRequired(field) ? { ...field, required: true } : field,
-  ),
+  initialFields()
+    .filter((field) => props.entity !== "party" || field.key !== "id_number")
+    .map((field) => (isRequired(field) ? { ...field, required: true } : field)),
 );
 const requiredFields = computed(() => displayFields.value.filter(isRequired));
 const optionalFields = computed(() => displayFields.value.filter((field) => !isRequired(field)));
@@ -97,7 +129,10 @@ function requiredNote(field: FieldDefinition): string {
 
 function missingRequired(): ApiFieldError[] {
   if (props.entity === "party") {
-    return missingPartyRequiredFields(displayFields.value, values, true);
+    return [
+      ...missingPartyRequiredFields(displayFields.value, values, true),
+      ...missingPartyDocumentErrors(documentRows.value, true),
+    ];
   }
   return missingRequiredFields(displayFields.value, values);
 }
@@ -146,7 +181,10 @@ async function submit(): Promise<void> {
   try {
     if (props.entity === "party") {
       const input = collectPartyInput(displayFields.value, values);
+      input.documents = collectPartyDocuments(documentRows.value);
+      input.id_number = primaryDocumentNumber(documentRows.value);
       input.is_self = isSelf.value;
+      input.rep_party_id = "";
       const result = await createParty(input);
       toast("档案已新建并选中");
       emit("created-party", result.item);
@@ -189,6 +227,14 @@ function onOptionalToggle(event: Event): void {
         :required-note="requiredNote(field)"
         :model-value="values[field.key] ?? ''"
         @update:model-value="values[field.key] = $event"
+      />
+    </div>
+    <div v-if="entity === 'party'">
+      <PartyDocumentsEditor
+        v-model="documentRows"
+        :kind="currentKind"
+        :id-prefix="idPrefix"
+        :invalid="invalidKeys.has('documents')"
       />
     </div>
     <div v-if="entity === 'party' && showSelfFlag" class="field check-field">

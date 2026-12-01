@@ -57,7 +57,7 @@ func TestSavePartyRequiresIDNumberWhenRequested(t *testing.T) {
 	}
 }
 
-func TestSavePartyWarnsOnDuplicateIDNumber(t *testing.T) {
+func TestSavePartyRejectsDuplicateDocument(t *testing.T) {
 	svc, _, _ := openService(t)
 	ctx := context.Background()
 	if _, _, err := svc.SaveParty(ctx, service.PartyInput{
@@ -65,15 +65,14 @@ func TestSavePartyWarnsOnDuplicateIDNumber(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("create first: %v", err)
 	}
-	_, warnings, err := svc.SaveParty(ctx, service.PartyInput{
+	_, _, err := svc.SaveParty(ctx, service.PartyInput{
 		Kind: model.PartyPerson, Name: "乙", IDNumber: "110101199001011234",
 	})
-	if err != nil {
-		t.Fatalf("duplicate id should warn, not block: %v", err)
+	if code := businessCode(t, err); code != "duplicate_document" {
+		t.Fatalf("duplicate document code = %q, want duplicate_document", code)
 	}
-	joined := strings.Join(warnings, "；")
-	if !strings.Contains(joined, "证件号") || !strings.Contains(joined, "甲") {
-		t.Fatalf("warnings = %v", warnings)
+	if err == nil || !strings.Contains(err.Error(), "居民身份证") || !strings.Contains(err.Error(), "甲") {
+		t.Fatalf("duplicate error should name the type and archive: %v", err)
 	}
 }
 
@@ -262,8 +261,8 @@ func TestEnrollPartyCreatesArchiveWithAssets(t *testing.T) {
 		SignatureWidth:  30,
 		SignatureHeight: 10,
 	})
-	if code := businessCode(t, err); code != "duplicate_id_number" {
-		t.Fatalf("duplicate code = %q, want duplicate_id_number", code)
+	if code := businessCode(t, err); code != "duplicate_document" {
+		t.Fatalf("duplicate code = %q, want duplicate_document", code)
 	}
 }
 

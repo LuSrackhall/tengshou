@@ -165,6 +165,20 @@ func TestSignatureSessionFlow(t *testing.T) {
 			t.Fatalf("sign page missing %q", want)
 		}
 	}
+	// REQ-006 笔画真实感：页面脚本必须内嵌速度/压感线宽映射、起收笔渐细
+	// 与圆头平滑，避免把「画布存在」当作该需求已覆盖。
+	for _, want := range []string{
+		"function targetWidth(e, speed)",
+		"e.pressure",
+		"targetWidth(e, 0) * 0.6",
+		"curWidth * 0.45",
+		"quadraticCurveTo",
+		`ctx.lineCap = "round"`,
+	} {
+		if !strings.Contains(body, want) {
+			t.Fatalf("sign page missing stroke realism marker %q", want)
+		}
+	}
 	if csp := page.Header().Get("Content-Security-Policy"); !strings.Contains(csp, "script-src 'unsafe-inline'") {
 		t.Fatalf("sign page CSP = %q", csp)
 	}

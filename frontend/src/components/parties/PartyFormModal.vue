@@ -15,6 +15,7 @@ import {
 import PartyAuditHistory from "./PartyAuditHistory.vue";
 import PartyAssetsPanel from "./PartyAssetsPanel.vue";
 import DynamicFieldControl from "../../ui/DynamicFieldControl.vue";
+import { partyFieldRequiredForCreate, requiredNoteFor } from "../../ui/fieldNotes";
 import { useFieldErrors } from "../../ui/useFieldErrors";
 import PartyHistoryList from "./PartyHistoryList.vue";
 import { isAgentActor } from "../../ui/format";
@@ -42,9 +43,12 @@ const title = computed(() =>
 );
 
 // v0.2：新建档案时证件号必填（服务端同样校验）；存量档案允许为空、可稍后补录。
+// 建档规则与内联新建共用 ui/fieldNotes，避免两处行为漂移。
 const displayFields = computed(() =>
   props.fields.map((field) =>
-    !props.party && field.key === "id_number" ? { ...field, required: true } : field,
+    !props.party && partyFieldRequiredForCreate(field)
+      ? { ...field, required: true }
+      : field,
   ),
 );
 
@@ -53,18 +57,9 @@ const invalidKeys = computed(
   () => new Set(fieldErrors.value.map((problem) => problem.field)),
 );
 
-/** 系统级必填标注（与字段页 / 合同表单内联新建同口径）。 */
+/** 系统级必填标注（与字段页 / 合同表单内联新建同一套规则）。 */
 function requiredNote(field: FieldDefinition): string {
-  if (!field.required) {
-    return "";
-  }
-  if (field.key === "name") {
-    return "系统必填·不可取消";
-  }
-  if (!props.party && field.key === "id_number") {
-    return "新建档案必填";
-  }
-  return "";
+  return requiredNoteFor(field, { isNew: !props.party });
 }
 
 function onAssetsUpdated(updated: Party): void {

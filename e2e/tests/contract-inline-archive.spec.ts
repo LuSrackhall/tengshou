@@ -224,6 +224,7 @@ async function runScenario(baseURL: string, page: Page, testInfo: TestInfo): Pro
     await partyBField.locator("#partyBInfo > summary").click();
     await expect(partyBField.locator("#partyBInfo")).toContainText("乙方可选值");
 
+    await expect(assetField.locator("#quickCreateAssetBtn")).toHaveText("新建房产档案");
     await assetField.locator("#quickCreateAssetBtn").click();
     await expect(
       assetField.locator(`label[for="f_assetInline_${assetReqKey}"]`),
@@ -246,6 +247,9 @@ async function runScenario(baseURL: string, page: Page, testInfo: TestInfo): Pro
   });
 
   await test.step("合同自身必填字段：汇总条+红框+滚动，补填后保存", async () => {
+    await expect(
+      dialog.locator(`label[for="f_contract_${contractReqKey}"] .req-note`),
+    ).toHaveText("必填");
     await dialog.locator("#f_contract_title").fill(`E2E 内联合同 ${stamp}`);
     await dialog.getByRole("button", { name: "保存", exact: true }).click();
     await expect(dialog.locator("#contractErrors")).toContainText(
@@ -273,6 +277,10 @@ async function runScenario(baseURL: string, page: Page, testInfo: TestInfo): Pro
     await expect(partyDialog.locator(`label[for="f_party_${partyReqKey}"]`)).toContainText(
       partyReqLabel,
     );
+    // 相对方档案页的自定义必填字段同样标注「必填」（与内联新建对齐）。
+    await expect(
+      partyDialog.locator(`label[for="f_party_${partyReqKey}"] .req-note`),
+    ).toHaveText("必填");
     await partyDialog.locator("#f_party_name").fill(`E2E 档案相对方 ${stamp}`);
     await partyDialog.locator("#f_party_id_number").fill(`P${stamp}`);
     await partyDialog.getByRole("button", { name: "保存", exact: true }).click();

@@ -7,6 +7,7 @@
 //     校验，行为与迁移前一致）。
 
 import type { ApiFieldError, FieldDefinition, Party, PartyInput, PartyKind } from "../../api/types";
+import { partyFieldRequiredForCreate } from "../../ui/fieldNotes";
 import { kindLabel } from "./format";
 
 /** 编辑/新建时的控件初始值。 */
@@ -96,7 +97,8 @@ export function syncControlValues(
 /**
  * 必填前端预校验（te-oirel，服务端仍会 422 复核）：
  *   - 字段定义 required=true 的字段缺失 →「必填」；
- *   - 新建档案时证件号按建档规则必填（与 service.RequireIDNumber 一致）；
+ *   - 新建档案时证件号按建档规则必填（ui/fieldNotes 的同一规则，
+ *     与服务端 service.RequireIDNumber 一致）；
  *   - 名称沿用后端「不能为空」文案。
  * fields 应传入已按「新建档案」规则抬高 required 的展示字段。
  */
@@ -107,7 +109,7 @@ export function missingPartyRequiredFields(
 ): ApiFieldError[] {
   const errors: ApiFieldError[] = [];
   for (const field of fields) {
-    const idNumberRule = isNew && field.key === "id_number";
+    const idNumberRule = isNew && partyFieldRequiredForCreate(field);
     if (!field.required && !idNumberRule) {
       continue;
     }

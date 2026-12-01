@@ -39,5 +39,5 @@ export function useFieldErrors<T extends HTMLElement>(
     showErrors([], errorMessage(error));
   }
 
-  return { fieldErrors, errorText, scrollToErrors, showErrors, showError };
+  return { fieldErrors, errorText, showErrors, showError };
 }

@@ -9,6 +9,7 @@ import { createAsset, updateAsset } from "../../api/endpoints";
 import type { Asset, AssetInput, FieldDefinition } from "../../api/types";
 import { refreshAfterWrite, toast } from "../../bridge/app";
 import DynamicFieldControl from "../../ui/DynamicFieldControl.vue";
+import { requiredNoteFor } from "../../ui/fieldNotes";
 import { useFieldErrors } from "../../ui/useFieldErrors";
 import {
   applicableAssetFields,
@@ -31,12 +32,9 @@ const assetType = props.asset?.asset_type ?? "house";
 // 「适用资产类型」为空 = 全部类型；目前只有房产。
 const applicableFields = computed(() => applicableAssetFields(props.fields, assetType));
 
-/** 系统级必填标注（与字段页 / 合同表单内联新建同口径）。 */
+/** 系统级必填标注（与字段页 / 合同表单内联新建同一套规则）。 */
 function requiredNote(field: FieldDefinition): string {
-  if (!field.required) {
-    return "";
-  }
-  return field.key === "name" ? "系统必填·不可取消" : "必填";
+  return requiredNoteFor(field, { isNew: !props.asset });
 }
 
 const values = reactive<AssetFormValues>({});

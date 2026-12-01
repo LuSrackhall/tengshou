@@ -12,6 +12,7 @@ import { ApiError } from "../../api/client";
 import { createAsset, createParty } from "../../api/endpoints";
 import type { ApiFieldError, Asset, FieldDefinition, Party } from "../../api/types";
 import { errorMessage, refreshAfterWrite, toast } from "../../bridge/app";
+import { partyFieldRequiredForCreate, requiredNoteFor } from "../../ui/fieldNotes";
 import { scrollToFirstFieldError } from "../../ui/fieldFocus";
 import FormErrors from "../../ui/FormErrors.vue";
 import DynamicFieldControl from "../../ui/DynamicFieldControl.vue";
@@ -70,7 +71,7 @@ function isRequired(field: FieldDefinition): boolean {
   if (field.required || field.key === "name") {
     return true;
   }
-  return props.entity === "party" && field.key === "id_number";
+  return partyFieldRequiredForCreate(field);
 }
 
 /** 展示用字段定义：把建档规则必填的字段 required 抬高，星号随之为必填。 */
@@ -85,15 +86,9 @@ const invalidKeys = computed(
   () => new Set(fieldErrors.value.map((problem) => problem.field)),
 );
 
-/** 必填说明：系统必填 / 新建档案必填优先于普通「必填」。 */
+/** 必填说明：与档案页 / 合同表单同一套规则（ui/fieldNotes）。 */
 function requiredNote(field: FieldDefinition): string {
-  if (field.key === "name") {
-    return "系统必填·不可取消";
-  }
-  if (props.entity === "party" && field.key === "id_number") {
-    return "新建档案必填";
-  }
-  return "必填";
+  return requiredNoteFor(field, { isNew: true });
 }
 
 function missingRequired(): ApiFieldError[] {

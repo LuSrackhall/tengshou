@@ -8,6 +8,7 @@
 // 必填字段的「系统必填·不可取消」标注。
 import { computed, ref, watch } from "vue";
 import type { FieldDefinition } from "../../api/types";
+import { requiredNoteFor } from "../../ui/fieldNotes";
 import { templateHintCode } from "./format";
 import { moneyWords } from "./moneyWords";
 
@@ -76,14 +77,10 @@ const showHelp = computed(
   () => Boolean(props.field.note) || Boolean(hintCode.value) || !props.field.built_in,
 );
 
-/** 系统必填标注（te-oirel）：与字段页「系统必填·不可取消」同口径。 */
-const requiredNote = computed(() => {
-  if (!props.field.built_in) {
-    return "";
-  }
-  const locked = ["contract_no", "year", "title"];
-  return locked.includes(props.field.key) ? "系统必填·不可取消" : "";
-});
+/** 必填标注（te-oirel）：与字段页 / 档案表单同一套规则（ui/fieldNotes）。 */
+const requiredNote = computed(() =>
+  requiredNoteFor(props.field, { isNew: false }),
+);
 
 const inputType = computed(() => {
   switch (props.field.type) {

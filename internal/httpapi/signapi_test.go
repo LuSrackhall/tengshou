@@ -179,6 +179,10 @@ func TestSignatureSessionFlow(t *testing.T) {
 		"getCoalescedEvents", "SPEED_EMA_ALPHA = 0.25", "WIDTH_EMA_ALPHA = 0.2",
 		"TAPER_START_CSS = 10", "TAPER_END_CSS = 16",
 		"function stampSegment(", "function redrawStroke()",
+		// te-08cs6 笔刷样式层：样式注册表（中性笔/钢笔/毛笔）、全屏选择器与
+		// 毛笔多笔毫印章；样式只替换线宽映射与印章形制，采样管线不变。
+		"ts-fs-styles", "data-style", `"中性笔"`, `"钢笔"`, `"毛笔"`,
+		"function stampBristle", "stampStepCss",
 	} {
 		if !strings.Contains(padJS.Body.String(), want) {
 			t.Fatalf("sign pad asset missing %q", want)
@@ -194,6 +198,7 @@ func TestSignatureSessionFlow(t *testing.T) {
 	}
 	for _, want := range []string{
 		"pointer-events: none", ".ts-sign-fullscreen", "touch-action: none", "safe-area-inset-bottom",
+		".ts-fs-styles", "button.active",
 	} {
 		if !strings.Contains(padCSS.Body.String(), want) {
 			t.Fatalf("sign pad css missing %q", want)

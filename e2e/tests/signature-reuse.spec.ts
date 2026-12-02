@@ -70,6 +70,26 @@ async function signOnPhone(page: import("@playwright/test").Page, padSelector: s
       return count;
     });
 
+  // te-08cs6 补证：打开全屏层即处于默认中性笔，另两款不处于按下态。
+  const defaultStyleBtn = layer.getByRole("button", { name: "中性笔", exact: true });
+  const fountainStyleBtn = layer.getByRole("button", { name: "钢笔", exact: true });
+  const brushStyleBtn = layer.getByRole("button", { name: "毛笔", exact: true });
+  await expect(defaultStyleBtn).toHaveAttribute("aria-pressed", "true");
+  await expect(fountainStyleBtn).toHaveAttribute("aria-pressed", "false");
+  await expect(brushStyleBtn).toHaveAttribute("aria-pressed", "false");
+
+  // 重置回归：选「钢笔」→ 取消关闭 → 重新打开，必须回到默认中性笔。
+  await fountainStyleBtn.click();
+  await expect(fountainStyleBtn).toHaveAttribute("aria-pressed", "true");
+  await layer.getByRole("button", { name: "取消", exact: true }).click();
+  await expect(layer).toBeHidden();
+  await page.getByRole("button", { name: "手写签名", exact: true }).click();
+  await expect(layer).toBeVisible();
+  await expect(pad).toBeVisible();
+  await expect(defaultStyleBtn).toHaveAttribute("aria-pressed", "true");
+  await expect(fountainStyleBtn).toHaveAttribute("aria-pressed", "false");
+  await expect(brushStyleBtn).toHaveAttribute("aria-pressed", "false");
+
   const styleNames = ["中性笔", "钢笔", "毛笔"];
   for (let s = 0; s < styleNames.length; s += 1) {
     const styleBtn = layer.getByRole("button", { name: styleNames[s], exact: true });

@@ -85,6 +85,14 @@ test.describe("场景 D：局域网自助建档", () => {
       // te-g12xq：与合同签名页共用签名板——先点只读预览进入全屏层再手写。
       await phone.locator("#enrollSignBtn").click();
       await expect(phone.locator("#signFullscreen")).toBeVisible();
+      // te-08cs6 补证：建档手机页同样提供三款笔刷样式按钮。
+      const styleGroup = phone.locator("#signFullscreen .ts-fs-styles");
+      await expect(styleGroup).toBeVisible();
+      for (const styleName of ["中性笔", "钢笔", "毛笔"]) {
+        await expect(
+          styleGroup.getByRole("button", { name: styleName, exact: true }),
+        ).toBeVisible();
+      }
       const canvas = phone.locator("#pad");
       await canvas.scrollIntoViewIfNeeded();
       const box = await canvas.boundingBox();

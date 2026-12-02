@@ -37,8 +37,12 @@
   画布接收 pointer 事件，滚动页面不会留下笔画。
 - **高清采集**：画布后备存储 = CSS 尺寸 × `devicePixelRatio`（clamp 2–3），
   并保证实像素宽度 ≥1200；提交 PNG 仍是透明底黑墨，服务端归一化后裁到笔画。
-- **笔锋**：`pointermove` 依据移动速度调线宽（慢粗快细，5±1.5 CSS px），
-  支持时叠加 `pressure`；起笔/收笔渐细，中点二次曲线平滑、圆头圆角。
+- **笔锋**：`pointerdown/move/up` 先经 `getCoalescedEvents()` 展开为完整采样点，
+  逐段速度与线宽各做 EMA 平滑后映射线宽（慢粗快细，6.5→3.5 CSS px，clamp
+  2.5–9），有真实压感时叠加 `pressure`；每段按固定步长等距重采样并逐点圆点
+  盖章，起笔 10 CSS px、收笔 16 CSS px 距离内平滑渐细，抬笔时补上抬起位置并
+  整笔重绘收笔（无台阶、无粗细断层）；新笔落笔前先把已完成笔画快照到离屏
+  画布，整笔重绘只收当前笔，多笔签名逐笔累积、互不覆盖。
 
 ### 共享签名板（te-g12xq）
 
@@ -51,8 +55,9 @@
 
 Go 测试 `TestHandwritingCanvasEntryPoints` 静态扫描全仓 HTML：手写 `<canvas>`
 入口必须恰好是 `sign.html` 与 `enroll.html`，且两页都引用共享资产、不得复制
-`quadraticCurveTo` / `setPointerCapture` / `devicePixelRatio` / `toDataURL` 等
-绘制实现标记，防止再出现「只改了一个页面」的漏点。
+`getCoalescedEvents` / `quadraticCurveTo` / `setPointerCapture` /
+`devicePixelRatio` / `toDataURL` 等绘制实现标记，防止再出现「只改了一个页面」
+的漏点。
 
 ## 端点
 

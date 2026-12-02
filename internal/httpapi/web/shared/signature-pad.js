@@ -23,6 +23,14 @@
   var CTA_AGAIN = "重新签名";
   var MIN_REAL_WIDTH = 1200;
   var MAX_PIXELS = 10000000;
+  // 笔锋参数（CSS px / ms）。速度与线宽各做 EMA 平滑，采样点等距盖章；
+  // 起笔/收笔按路径距离渐细，抬笔时整笔重绘收笔，避免快划末端的粗细断层。
+  var SPEED_REF = 1.1;
+  var SPEED_EMA_ALPHA = 0.25;
+  var WIDTH_EMA_ALPHA = 0.2;
+  var TAPER_START_CSS = 10;
+  var TAPER_END_CSS = 16;
+  var STAMP_STEP_CSS = 0.6;
 
   function mount(options) {
     options = options || {};
@@ -68,12 +76,15 @@
     var savedScrollY = 0;
     var signedCanvas = null;
     var padScale = 2;
-    var last = null;
-    var lastMid = null;
+    // 笔锋状态：整笔采样点（设备 px + CSS 线宽 + 累计路径距离）与平滑量。
+    var stroke = null;
+    var lastPoint = null;
     var lastTime = 0;
-    var lastX = 0;
-    var lastY = 0;
-    var curWidth = 0;
+    var speedEMA = 0;
+    var widthEMA = 0;
+    // 已完成笔画的离屏快照：新笔落笔前把画布内容存下，抬笔整笔重绘时先
+    // 贴回快照再收当前笔；多笔签名逐笔累积，第二笔不会抹掉第一笔。
+    var bgCanvas = null;
 
     function padPoint(e) {
       var r = canvas.getBoundingClientRect();
@@ -85,12 +96,15 @@
 
     function resetStroke() {
       drawing = false;
-      last = null;
-      lastMid = null;
+      stroke = null;
+      lastPoint = null;
+      speedEMA = 0;
+      widthEMA = 0;
     }
 
     function clearPadSurface() {
       ctx.clearRect(0, 0, canvas.width, canvas.height);
+      bgCanvas = null;
       resetStroke();
     }
 
@@ -109,9 +123,7 @@
       canvas.width = Math.max(120, Math.round(cssW * scale));
       canvas.height = Math.max(60, Math.round(cssH * scale));
       ctx = canvas.getContext("2d");
-      ctx.lineCap = "round";
-      ctx.lineJoin = "round";
-      ctx.strokeStyle = INK;
+      // 笔迹全部由圆点盖章组成，只需填充色。
       ctx.fillStyle = INK;
       clearPadSurface();
     }
@@ -213,32 +225,163 @@
       onChange(true);
     }
 
-    function targetWidth(e, speed) {
-      // 慢粗快细：6.5 → 3.5 CSS px（5 ± 1.5），有真实压感时再按压力缩放。
-      var t = Math.min(1, Math.max(0, speed / 1.1));
-      var css = 6.5 - 3.0 * t;
-      var pressure = typeof e.pressure === "number" ? e.pressure : 0;
-      if (pressure > 0 && pressure !== 0.5) {
-        css *= 0.75 + 0.5 * pressure;
+    function smoothstep(t) {
+      if (t <= 0) return 0;
+      if (t >= 1) return 1;
+      return t * t * (3 - 2 * t);
+    }
+
+    // 真实压感（笔/触控，且不是鼠标默认的 0.5）时按压力缩放线宽。
+    function pressureFactor(e) {
+      var pressure = e && typeof e.pressure === "number" ? e.pressure : 0;
+      if (pressure > 0 && pressure !== 0.5) return 0.75 + 0.5 * pressure;
+      return 1;
+    }
+
+    // 速度 → 线宽（CSS px）：慢粗快细 6.5 → 3.5，clamp 2.5–9。
+    function widthForSpeed(speed, e) {
+      var t = smoothstep(speed / SPEED_REF);
+      var css = (6.5 - 3.0 * t) * pressureFactor(e);
+      return Math.max(2.5, Math.min(9, css));
+    }
+
+    // 起笔前 TAPER_START_CSS 距离内从 35% 平滑渐入。
+    function taperStart(distCss) {
+      return 0.35 + 0.65 * smoothstep(distCss / TAPER_START_CSS);
+    }
+
+    // 收笔剩余 TAPER_END_CSS 距离内平滑收到 ~30%，末端是圆头。
+    function taperEnd(remainingCss) {
+      return 0.3 + 0.7 * smoothstep(remainingCss / TAPER_END_CSS);
+    }
+
+    // 圆点盖章：相邻圆重叠成连续笔迹，段与段之间没有台阶与方向折角。
+    function stampDot(x, y, wCss, startFactor, endFactor) {
+      var r = wCss * padScale * startFactor * endFactor / 2;
+      if (r < 0.25) return;
+      ctx.beginPath();
+      ctx.arc(x, y, r, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // 等距重采样一段：固定设备步长插值采样，线宽在两端平滑值之间线性过渡。
+    function stampSegment(a, b, withStartTaper, withEndTaper) {
+      var dx = b.x - a.x;
+      var dy = b.y - a.y;
+      var len = Math.sqrt(dx * dx + dy * dy);
+      var step = Math.max(1, padScale * STAMP_STEP_CSS);
+      var count = Math.max(1, Math.ceil(len / step));
+      var totalDist = stroke ? stroke.dist : b.dist;
+      for (var i = 1; i <= count; i++) {
+        var t = i / count;
+        var w = a.w + (b.w - a.w) * t;
+        var dist = a.dist + (b.dist - a.dist) * t;
+        var sf = withStartTaper ? taperStart(dist) : 1;
+        var ef = withEndTaper ? taperEnd(totalDist - dist) : 1;
+        stampDot(a.x + dx * t, a.y + dy * t, w, sf, ef);
       }
-      return Math.max(2.5, Math.min(9, css)) * padScale;
+    }
+
+    function pointInCanvas(p) {
+      if (!isFinite(p.x) || !isFinite(p.y)) return false;
+      var margin = padScale * 2;
+      return p.x >= -margin && p.y >= -margin &&
+        p.x <= canvas.width + margin && p.y <= canvas.height + margin;
+    }
+
+    function coalescedOf(e) {
+      if (e && typeof e.getCoalescedEvents === "function") {
+        try {
+          var list = e.getCoalescedEvents();
+          if (list && list.length) return list;
+        } catch (_) { /* 旧 WebView 不支持时退回单个事件 */ }
+      }
+      return [e];
+    }
+
+    // 新笔落笔前快照当前画布：此后实时盖章与抬笔整笔重绘都只作用于当前笔，
+    // 已完成笔画保留在离屏快照里。
+    function snapshotBackground() {
+      if (!bgCanvas) bgCanvas = document.createElement("canvas");
+      if (bgCanvas.width !== canvas.width || bgCanvas.height !== canvas.height) {
+        bgCanvas.width = canvas.width;
+        bgCanvas.height = canvas.height;
+      }
+      var g = bgCanvas.getContext("2d");
+      g.clearRect(0, 0, bgCanvas.width, bgCanvas.height);
+      g.drawImage(canvas, 0, 0);
+    }
+
+    function startStroke(e) {
+      var p = padPoint(e);
+      var t = e.timeStamp || Date.now();
+      speedEMA = 0;
+      widthEMA = widthForSpeed(0, e);
+      lastTime = t;
+      snapshotBackground();
+      stroke = { points: [], dist: 0 };
+      lastPoint = { x: p.x, y: p.y, t: t, w: widthEMA, dist: 0 };
+      stroke.points.push(lastPoint);
+      stampDot(p.x, p.y, widthEMA, taperStart(0), 1);
+      drawing = true;
+    }
+
+    function appendSample(e) {
+      if (!drawing || !stroke) return;
+      if (!e || typeof e.clientX !== "number" || typeof e.clientY !== "number") return;
+      var p = padPoint(e);
+      if (!pointInCanvas(p)) return;
+      var dx = p.x - lastPoint.x;
+      var dy = p.y - lastPoint.y;
+      var dist = Math.sqrt(dx * dx + dy * dy);
+      var t = e.timeStamp || Date.now();
+      var dt = t - lastTime;
+      if (dt < 1) dt = 1;
+      // 同一位置的重复事件（含无位移的合并采样）不产生新笔画点。
+      if (dist < 0.01 && dt < 8) return;
+      var speed = (dist / padScale) / dt;
+      speedEMA += (speed - speedEMA) * SPEED_EMA_ALPHA;
+      widthEMA += (widthForSpeed(speedEMA, e) - widthEMA) * WIDTH_EMA_ALPHA;
+      stroke.dist += dist / padScale;
+      var point = { x: p.x, y: p.y, t: t, w: widthEMA, dist: stroke.dist };
+      stroke.points.push(point);
+      stampSegment(lastPoint, point, true, false);
+      lastPoint = point;
+      lastTime = t;
+    }
+
+    function appendEvent(e) {
+      var list = coalescedOf(e);
+      for (var i = 0; i < list.length; i++) appendSample(list[i]);
+      var last = list[list.length - 1];
+      if (!last || last.clientX !== e.clientX || last.clientY !== e.clientY) {
+        appendSample(e);
+      }
+    }
+
+    // 抬笔后整笔重绘：先贴回新笔落笔前的画布快照，再让当前笔的采样点单帧
+    // 重画，对路径最后 TAPER_END_CSS 距离按剩余距离平滑收细；实时绘制仍走
+    // 增量盖章。多笔签名只收当前笔的笔锋，之前完成的笔画原样保留。
+    function redrawStroke() {
+      if (!stroke || !stroke.points.length) return;
+      var pts = stroke.points;
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      if (bgCanvas) ctx.drawImage(bgCanvas, 0, 0);
+      if (pts.length === 1) {
+        // 单击落点：约 60% 线宽的小圆点。
+        stampDot(pts[0].x, pts[0].y, pts[0].w, 0.6, 1);
+        return;
+      }
+      stampDot(pts[0].x, pts[0].y, pts[0].w, taperStart(0), taperEnd(stroke.dist));
+      for (var i = 1; i < pts.length; i++) {
+        stampSegment(pts[i - 1], pts[i], true, true);
+      }
     }
 
     function down(e) {
-      if (disabled) return;
+      if (disabled || drawing) return;
       e.preventDefault();
-      drawing = true;
-      var p = padPoint(e);
-      last = p;
-      lastMid = p;
-      lastTime = e.timeStamp || Date.now();
-      lastX = e.clientX;
-      lastY = e.clientY;
-      // 起笔渐细：从约 60% 线宽起笔。
-      curWidth = targetWidth(e, 0) * 0.6;
-      ctx.beginPath();
-      ctx.arc(p.x, p.y, curWidth / 2, 0, Math.PI * 2);
-      ctx.fill();
+      startStroke(e);
       confirmBtn.disabled = false;
       if (canvas.setPointerCapture) {
         try { canvas.setPointerCapture(e.pointerId); } catch (_) { /* ignore */ }
@@ -248,37 +391,15 @@
     function move(e) {
       if (!drawing) return;
       e.preventDefault();
-      var p = padPoint(e);
-      var now = e.timeStamp || Date.now();
-      var dt = Math.max(1, now - lastTime);
-      var dx = e.clientX - lastX;
-      var dy = e.clientY - lastY;
-      var speed = Math.sqrt(dx * dx + dy * dy) / dt;
-      curWidth += (targetWidth(e, speed) - curWidth) * 0.5;
-      var mid = { x: (last.x + p.x) / 2, y: (last.y + p.y) / 2 };
-      ctx.lineWidth = curWidth;
-      ctx.beginPath();
-      ctx.moveTo(lastMid.x, lastMid.y);
-      ctx.quadraticCurveTo(last.x, last.y, mid.x, mid.y);
-      ctx.stroke();
-      last = p;
-      lastMid = mid;
-      lastTime = now;
-      lastX = e.clientX;
-      lastY = e.clientY;
+      appendEvent(e);
     }
 
     function up(e) {
       if (!drawing) return;
+      // 快划时 pointerup 位置常与最后一个 move 不同：先补上这一段再收笔。
+      appendEvent(e);
       drawing = false;
-      if (last && lastMid) {
-        // 收笔渐细：最后一段收窄到约 45%。
-        ctx.lineWidth = Math.max(1.5 * padScale, curWidth * 0.45);
-        ctx.beginPath();
-        ctx.moveTo(lastMid.x, lastMid.y);
-        ctx.lineTo(last.x, last.y);
-        ctx.stroke();
-      }
+      redrawStroke();
       if (e && e.pointerId !== undefined && canvas.releasePointerCapture) {
         try { canvas.releasePointerCapture(e.pointerId); } catch (_) { /* ignore */ }
       }

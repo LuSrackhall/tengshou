@@ -164,7 +164,8 @@ func TestSignatureSessionFlow(t *testing.T) {
 		}
 	}
 	// 共享签名板：只读预览、全屏层、指针捕获、DPR 高清与笔锋都在
-	// /assets/sign-pad.js 里，一处修改两页生效。
+	// /assets/sign-pad.js 里，一处修改两页生效。te-yo57c 重做笔锋核心：
+	// 合并采样展开、速度/线宽 EMA、等距重采样盖章、起收笔 taper 与抬笔整笔重绘。
 	padJS := signRaw(t, f, http.MethodGet, "/assets/sign-pad.js", nil, "192.168.1.23:5000", nil)
 	if padJS.Code != http.StatusOK || !strings.HasPrefix(padJS.Header().Get("Content-Type"), "application/javascript") {
 		t.Fatalf("sign pad asset: %d %s", padJS.Code, padJS.Header().Get("Content-Type"))
@@ -175,12 +176,17 @@ func TestSignatureSessionFlow(t *testing.T) {
 	for _, want := range []string{
 		"signFullscreen", `aria-label="手写签名区"`, "请签在中间区域", "确认签名",
 		"setPointerCapture", "devicePixelRatio", "e.pressure",
-		"function targetWidth(e, speed)", "targetWidth(e, 0) * 0.6", "curWidth * 0.45",
-		"quadraticCurveTo", `ctx.lineCap = "round"`,
+		"getCoalescedEvents", "SPEED_EMA_ALPHA = 0.25", "WIDTH_EMA_ALPHA = 0.2",
+		"TAPER_START_CSS = 10", "TAPER_END_CSS = 16",
+		"function stampSegment(", "function redrawStroke()",
 	} {
 		if !strings.Contains(padJS.Body.String(), want) {
 			t.Fatalf("sign pad asset missing %q", want)
 		}
+	}
+	// 旧笔锋（逐段 quadratic 曲线 + 收笔 lineTo 骤降）已整体退役，防止回退。
+	if strings.Contains(padJS.Body.String(), "quadraticCurveTo") {
+		t.Fatalf("sign pad asset still contains quadraticCurveTo; stroke core must use even resampling")
 	}
 	padCSS := signRaw(t, f, http.MethodGet, "/assets/sign-pad.css", nil, "192.168.1.23:5000", nil)
 	if padCSS.Code != http.StatusOK || !strings.HasPrefix(padCSS.Header().Get("Content-Type"), "text/css") {

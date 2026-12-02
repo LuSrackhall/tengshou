@@ -71,7 +71,7 @@ func TestHandwritingCanvasEntryPoints(t *testing.T) {
 		}
 		// 页面不得复制绘制实现：笔锋、DPR 采集与 PNG 导出只能出现在共享资产里。
 		for _, duplicated := range []string{
-			"quadraticCurveTo", "setPointerCapture", "devicePixelRatio", "toDataURL",
+			"getCoalescedEvents", "quadraticCurveTo", "setPointerCapture", "devicePixelRatio", "toDataURL",
 		} {
 			if bytes.Contains(raw, []byte(duplicated)) {
 				t.Errorf("%s duplicates signature pad implementation marker %q; keep it in web/shared/signature-pad.js", page, duplicated)

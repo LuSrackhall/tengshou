@@ -19,6 +19,8 @@ const APP_HEADERS = { "X-Tengshou-App": "1" };
  *
  * 同时核对 te-gg004 验收：手机视口下全屏画布 ≥50vh；页面层预览不接收
  * 触控（滚动不会产生笔画，提交按钮保持禁用）；提交 PNG 实像素宽 ≥1200。
+ * te-08cs6 起依次切换中性笔 / 钢笔 / 毛笔各写一笔并检查画布实际落墨，
+ * 最后以毛笔笔迹确认提交（三款样式共用同一条采样与回绘管线）。
  */
 async function signOnPhone(page: import("@playwright/test").Page, padSelector: string, submitName: string): Promise<void> {
   await page.setViewportSize({ width: 390, height: 844 });
@@ -51,14 +53,62 @@ async function signOnPhone(page: import("@playwright/test").Page, padSelector: s
   const startX = box.x + 40;
   const endX = box.x + box.width - 40;
   const midY = box.y + box.height / 2;
-  await page.mouse.move(startX, midY);
-  await page.mouse.down();
-  for (let i = 1; i <= 24; i += 1) {
-    const x = startX + ((endX - startX) * i) / 24;
-    const y = midY + Math.sin(i / 1.7) * (box.height / 5);
-    await page.mouse.move(x, y, { steps: 3 });
+  const inkPixels = () =>
+    pad.evaluate((el) => {
+      const canvas = el as HTMLCanvasElement;
+      const ctx = canvas.getContext("2d");
+      if (!ctx) {
+        return 0;
+      }
+      const data = ctx.getImageData(0, 0, canvas.width, canvas.height).data;
+      let count = 0;
+      for (let i = 3; i < data.length; i += 4) {
+        if (data[i] > 8) {
+          count += 1;
+        }
+      }
+      return count;
+    });
+
+  // te-08cs6 补证：打开全屏层即处于默认中性笔，另两款不处于按下态。
+  const defaultStyleBtn = layer.getByRole("button", { name: "中性笔", exact: true });
+  const fountainStyleBtn = layer.getByRole("button", { name: "钢笔", exact: true });
+  const brushStyleBtn = layer.getByRole("button", { name: "毛笔", exact: true });
+  await expect(defaultStyleBtn).toHaveAttribute("aria-pressed", "true");
+  await expect(fountainStyleBtn).toHaveAttribute("aria-pressed", "false");
+  await expect(brushStyleBtn).toHaveAttribute("aria-pressed", "false");
+
+  // 重置回归：选「钢笔」→ 取消关闭 → 重新打开，必须回到默认中性笔。
+  await fountainStyleBtn.click();
+  await expect(fountainStyleBtn).toHaveAttribute("aria-pressed", "true");
+  await layer.getByRole("button", { name: "取消", exact: true }).click();
+  await expect(layer).toBeHidden();
+  await page.getByRole("button", { name: "手写签名", exact: true }).click();
+  await expect(layer).toBeVisible();
+  await expect(pad).toBeVisible();
+  await expect(defaultStyleBtn).toHaveAttribute("aria-pressed", "true");
+  await expect(fountainStyleBtn).toHaveAttribute("aria-pressed", "false");
+  await expect(brushStyleBtn).toHaveAttribute("aria-pressed", "false");
+
+  const styleNames = ["中性笔", "钢笔", "毛笔"];
+  for (let s = 0; s < styleNames.length; s += 1) {
+    const styleBtn = layer.getByRole("button", { name: styleNames[s], exact: true });
+    await styleBtn.click();
+    await expect(styleBtn).toHaveAttribute("aria-pressed", "true");
+    await page.mouse.move(startX, midY);
+    await page.mouse.down();
+    for (let i = 1; i <= 24; i += 1) {
+      const x = startX + ((endX - startX) * i) / 24;
+      const y = midY + Math.sin(i / 1.7) * (box.height / 5);
+      await page.mouse.move(x, y, { steps: 3 });
+    }
+    await page.mouse.up();
+    expect(await inkPixels(), `${styleNames[s]} 应在画布上落墨`).toBeGreaterThan(1000);
+    if (s < styleNames.length - 1) {
+      await layer.getByRole("button", { name: "清除", exact: true }).click();
+      expect(await inkPixels(), "清除后画布应无墨").toBe(0);
+    }
   }
-  await page.mouse.up();
   await page.getByRole("button", { name: "确认签名", exact: true }).click();
   await expect(layer).toBeHidden();
   await expect(page.locator("#signBtn")).toHaveClass(/signed/);

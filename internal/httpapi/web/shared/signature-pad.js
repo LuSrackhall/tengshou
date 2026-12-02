@@ -23,14 +23,38 @@
   var CTA_AGAIN = "重新签名";
   var MIN_REAL_WIDTH = 1200;
   var MAX_PIXELS = 10000000;
-  // 笔锋参数（CSS px / ms）。速度与线宽各做 EMA 平滑，采样点等距盖章；
+  // 采样与回绘参数（CSS px / ms）。速度与线宽各做 EMA 平滑，采样点等距盖章；
   // 起笔/收笔按路径距离渐细，抬笔时整笔重绘收笔，避免快划末端的粗细断层。
-  var SPEED_REF = 1.1;
+  // 三款笔刷只替换「线宽映射 + 印章形制」，不改变采样与回绘管线。
   var SPEED_EMA_ALPHA = 0.25;
   var WIDTH_EMA_ALPHA = 0.2;
   var TAPER_START_CSS = 10;
   var TAPER_END_CSS = 16;
   var STAMP_STEP_CSS = 0.6;
+  // 笔刷样式表（参数与样张 v2 一致）：pen 为现状中性笔；fountain 是固定
+  // 角度椭圆笔尖；brush 为多笔毫 + 速度飞白 + 慢笔墨芯与淡墨晕。
+  var STYLES = [
+    { id: "pen", name: "中性笔",
+      slowW: 6.5, fastW: 3.5, minW: 2.5, maxW: 9, speedRef: 1.1,
+      taperStartCss: TAPER_START_CSS, taperStartMin: 0.35,
+      taperEndCss: TAPER_END_CSS, taperEndMin: 0.3,
+      pressureBase: 0.75, pressureSpan: 0.5,
+      stamp: "circle", stampStepCss: STAMP_STEP_CSS },
+    { id: "fountain", name: "钢笔",
+      slowW: 7.0, fastW: 5.6, minW: 3.5, maxW: 8.5, speedRef: 1.5,
+      taperStartCss: 6, taperStartMin: 0.5,
+      taperEndCss: 10, taperEndMin: 0.18,
+      pressureBase: 0.85, pressureSpan: 0.3,
+      stamp: "nib", nibAngle: -0.6, nibRatio: 0.22, stampStepCss: 0.6 },
+    { id: "brush", name: "毛笔",
+      slowW: 14, fastW: 6, minW: 3.5, maxW: 18, speedRef: 1.8,
+      taperStartCss: 18, taperStartMin: 0.15,
+      taperEndCss: 30, taperEndMin: 0.08,
+      pressureBase: 0.8, pressureSpan: 0.45,
+      stamp: "bristle", bristles: 13, spread: 1.05,
+      dryStart: 0.75, dryEnd: 2.0, stampStepCss: 1.1 }
+  ];
+  var DEFAULT_STYLE = STYLES[0];
 
   function mount(options) {
     options = options || {};
@@ -50,6 +74,11 @@
     layer.hidden = true;
     layer.innerHTML =
       '<div class="ts-fs-head"><h2>手写签名</h2><p>请签在中间区域</p></div>' +
+      '<div class="ts-fs-styles" role="group" aria-label="笔刷样式">' +
+      '<button type="button" data-style="pen" class="active" aria-pressed="true">中性笔</button>' +
+      '<button type="button" data-style="fountain" aria-pressed="false">钢笔</button>' +
+      '<button type="button" data-style="brush" aria-pressed="false">毛笔</button>' +
+      "</div>" +
       '<div class="ts-fs-pad"><canvas id="' + (options.padId || "pad") +
       '" aria-label="手写签名区"></canvas></div>' +
       '<div class="ts-fs-actions">' +
@@ -63,6 +92,8 @@
     var clearBtn = layer.querySelector('[data-role="clear"]');
     var cancelBtn = layer.querySelector('[data-role="cancel"]');
     var confirmBtn = layer.querySelector('[data-role="confirm"]');
+    var styleBtns = layer.querySelectorAll(".ts-fs-styles button");
+    var currentStyle = DEFAULT_STYLE;
     var ctx = canvas.getContext("2d");
     var pctx = previewCanvas.getContext("2d");
     var PREVIEW_W = previewCanvas.width || 900;
@@ -123,7 +154,7 @@
       canvas.width = Math.max(120, Math.round(cssW * scale));
       canvas.height = Math.max(60, Math.round(cssH * scale));
       ctx = canvas.getContext("2d");
-      // 笔迹全部由圆点盖章组成，只需填充色。
+      // 笔迹全部由填充盖章组成（圆点 / 椭圆笔尖 / 笔毫），只需填充色。
       ctx.fillStyle = INK;
       clearPadSurface();
     }
@@ -195,8 +226,22 @@
       window.scrollTo(0, savedScrollY);
     }
 
+    // 笔刷选择：只影响之后落下的笔画；绘制中忽略切换，已落笔画按自身
+    // style/seed 整笔重绘，不受切换影响。
+    function setStyle(style) {
+      currentStyle = style || DEFAULT_STYLE;
+      for (var i = 0; i < styleBtns.length; i++) {
+        var active = styleBtns[i].getAttribute("data-style") === currentStyle.id;
+        if (active) styleBtns[i].classList.add("active");
+        else styleBtns[i].classList.remove("active");
+        styleBtns[i].setAttribute("aria-pressed", active ? "true" : "false");
+      }
+    }
+
     function openPad() {
       if (disabled || fullscreenOpen) return;
+      // 每次打开都回到默认中性笔，选择不跨次记忆。
+      setStyle(DEFAULT_STYLE);
       layer.hidden = false;
       fullscreenOpen = true;
       lockScroll();
@@ -232,53 +277,113 @@
     }
 
     // 真实压感（笔/触控，且不是鼠标默认的 0.5）时按压力缩放线宽。
-    function pressureFactor(e) {
+    function pressureFactor(style, e) {
       var pressure = e && typeof e.pressure === "number" ? e.pressure : 0;
-      if (pressure > 0 && pressure !== 0.5) return 0.75 + 0.5 * pressure;
+      if (pressure > 0 && pressure !== 0.5) {
+        return style.pressureBase + style.pressureSpan * pressure;
+      }
       return 1;
     }
 
-    // 速度 → 线宽（CSS px）：慢粗快细 6.5 → 3.5，clamp 2.5–9。
-    function widthForSpeed(speed, e) {
-      var t = smoothstep(speed / SPEED_REF);
-      var css = (6.5 - 3.0 * t) * pressureFactor(e);
-      return Math.max(2.5, Math.min(9, css));
+    // 速度 → 线宽（CSS px）：慢粗快细，按样式参数 clamp。
+    function widthForSpeed(style, speed, e) {
+      var t = smoothstep(speed / style.speedRef);
+      var css = (style.slowW - (style.slowW - style.fastW) * t) * pressureFactor(style, e);
+      return Math.max(style.minW, Math.min(style.maxW, css));
     }
 
-    // 起笔前 TAPER_START_CSS 距离内从 35% 平滑渐入。
-    function taperStart(distCss) {
-      return 0.35 + 0.65 * smoothstep(distCss / TAPER_START_CSS);
+    // 起笔约定距离内从 taperStartMin 平滑渐入。
+    function taperStart(style, distCss) {
+      return style.taperStartMin + (1 - style.taperStartMin) * smoothstep(distCss / style.taperStartCss);
     }
 
-    // 收笔剩余 TAPER_END_CSS 距离内平滑收到 ~30%，末端是圆头。
-    function taperEnd(remainingCss) {
-      return 0.3 + 0.7 * smoothstep(remainingCss / TAPER_END_CSS);
+    // 收笔剩余约定距离内平滑收到 taperEndMin，末端是圆头。
+    function taperEnd(style, remainingCss) {
+      return style.taperEndMin + (1 - style.taperEndMin) * smoothstep(remainingCss / style.taperEndCss);
     }
 
-    // 圆点盖章：相邻圆重叠成连续笔迹，段与段之间没有台阶与方向折角。
-    function stampDot(x, y, wCss, startFactor, endFactor) {
+    // 按样式盖章：circle 圆点 / nib 固定角度椭圆笔尖 / bristle 多笔毫。
+    function stampOne(style, seed, x, y, wCss, startFactor, endFactor, ux, uy, dry, dist) {
       var r = wCss * padScale * startFactor * endFactor / 2;
       if (r < 0.25) return;
+      if (style.stamp === "nib") {
+        ctx.beginPath();
+        ctx.ellipse(x, y, r, Math.max(0.4, r * style.nibRatio), style.nibAngle, 0, Math.PI * 2);
+        ctx.fill();
+        return;
+      }
+      if (style.stamp === "bristle") {
+        stampBristle(style, seed, x, y, r, ux, uy, dry, dist);
+        return;
+      }
       ctx.beginPath();
       ctx.arc(x, y, r, 0, Math.PI * 2);
       ctx.fill();
     }
 
+    // 毛笔印章（样张 v2）：多根沿运笔方向拉长的笔毫，笔毫墨量按长波起伏，
+    // 快笔飞白、慢笔墨芯与淡墨晕。笔毫抖动限制在笔画宽度内，不产生散点。
+    function stampBristle(style, seed, x, y, r, ux, uy, dry, dist) {
+      var px = -uy;
+      var py = ux;
+      var count = style.bristles;
+      var spread = r * style.spread * (1 + 0.3 * dry);
+      var br = Math.max(0.3, (2 * r / count) * 0.85);
+      var angle = Math.atan2(uy, ux);
+      for (var k = 0; k < count; k++) {
+        var t = (k / (count - 1) - 0.5) * 2;
+        var edge = Math.abs(t);
+        var load = 0.55 + 0.45 * Math.sin(dist * 0.045 + k * 1.7 + seed);
+        var alpha = 1 - dry * (0.35 + 0.5 * edge * edge) * load;
+        if (alpha < 0.3) alpha = 0.3;
+        var n = Math.sin(dist * 0.10 + k * 2.1 + seed) * 0.6 +
+                Math.sin(dist * 0.27 + k * 4.7 + seed * 1.7) * 0.4;
+        var off = t * spread + n * (r / count) * (0.5 + 3.0 * dry);
+        ctx.globalAlpha = alpha;
+        ctx.beginPath();
+        ctx.ellipse(x + px * off, y + py * off,
+          br * 1.8, br * 0.75, angle, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      if (dry < 0.35) {
+        ctx.globalAlpha = 0.12 * (1 - dry / 0.35);
+        ctx.beginPath();
+        ctx.ellipse(x, y, r * 1.08, r * 0.9, angle, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.globalAlpha = 1;
+        ctx.beginPath();
+        ctx.ellipse(x, y, r * 0.6, r * 0.5, angle, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.globalAlpha = 1;
+    }
+
     // 等距重采样一段：固定设备步长插值采样，线宽在两端平滑值之间线性过渡。
+    // 笔画样式由落笔时的 stroke.style 决定，一笔内不混用；毛笔的干湿程度按
+    // 采样点的速度 EMA 平滑插值，重绘时可复现同一段飞白。
     function stampSegment(a, b, withStartTaper, withEndTaper) {
+      var style = stroke ? stroke.style : DEFAULT_STYLE;
+      var seed = stroke ? stroke.seed : 0;
       var dx = b.x - a.x;
       var dy = b.y - a.y;
       var len = Math.sqrt(dx * dx + dy * dy);
-      var step = Math.max(1, padScale * STAMP_STEP_CSS);
+      var ux = len > 0 ? dx / len : 1;
+      var uy = len > 0 ? dy / len : 0;
+      var step = Math.max(1, padScale * style.stampStepCss);
       var count = Math.max(1, Math.ceil(len / step));
       var totalDist = stroke ? stroke.dist : b.dist;
       for (var i = 1; i <= count; i++) {
         var t = i / count;
         var w = a.w + (b.w - a.w) * t;
         var dist = a.dist + (b.dist - a.dist) * t;
-        var sf = withStartTaper ? taperStart(dist) : 1;
-        var ef = withEndTaper ? taperEnd(totalDist - dist) : 1;
-        stampDot(a.x + dx * t, a.y + dy * t, w, sf, ef);
+        var speed = (a.s || 0) + ((b.s || 0) - (a.s || 0)) * t;
+        var dry = 0;
+        if (style.stamp === "bristle") {
+          dry = smoothstep((speed - style.dryStart) / (style.dryEnd - style.dryStart));
+        }
+        var sf = withStartTaper ? taperStart(style, dist) : 1;
+        var ef = withEndTaper ? taperEnd(style, totalDist - dist) : 1;
+        stampOne(style, seed, a.x + dx * t, a.y + dy * t, w, sf, ef, ux, uy, dry, dist);
       }
     }
 
@@ -313,16 +418,17 @@
     }
 
     function startStroke(e) {
+      var style = currentStyle;
       var p = padPoint(e);
       var t = e.timeStamp || Date.now();
       speedEMA = 0;
-      widthEMA = widthForSpeed(0, e);
+      widthEMA = widthForSpeed(style, 0, e);
       lastTime = t;
       snapshotBackground();
-      stroke = { points: [], dist: 0 };
-      lastPoint = { x: p.x, y: p.y, t: t, w: widthEMA, dist: 0 };
+      stroke = { points: [], dist: 0, style: style, seed: Math.random() * 1000 };
+      lastPoint = { x: p.x, y: p.y, t: t, w: widthEMA, dist: 0, s: 0 };
       stroke.points.push(lastPoint);
-      stampDot(p.x, p.y, widthEMA, taperStart(0), 1);
+      stampOne(style, stroke.seed, p.x, p.y, widthEMA, taperStart(style, 0), 1, 1, 0, 0, 0);
       drawing = true;
     }
 
@@ -341,9 +447,9 @@
       if (dist < 0.01 && dt < 8) return;
       var speed = (dist / padScale) / dt;
       speedEMA += (speed - speedEMA) * SPEED_EMA_ALPHA;
-      widthEMA += (widthForSpeed(speedEMA, e) - widthEMA) * WIDTH_EMA_ALPHA;
+      widthEMA += (widthForSpeed(stroke.style, speedEMA, e) - widthEMA) * WIDTH_EMA_ALPHA;
       stroke.dist += dist / padScale;
-      var point = { x: p.x, y: p.y, t: t, w: widthEMA, dist: stroke.dist };
+      var point = { x: p.x, y: p.y, t: t, w: widthEMA, dist: stroke.dist, s: speedEMA };
       stroke.points.push(point);
       stampSegment(lastPoint, point, true, false);
       lastPoint = point;
@@ -360,19 +466,25 @@
     }
 
     // 抬笔后整笔重绘：先贴回新笔落笔前的画布快照，再让当前笔的采样点单帧
-    // 重画，对路径最后 TAPER_END_CSS 距离按剩余距离平滑收细；实时绘制仍走
-    // 增量盖章。多笔签名只收当前笔的笔锋，之前完成的笔画原样保留。
+    // 重画，对路径末尾按样式的收笔距离平滑收细；实时绘制仍走增量盖章。
+    // 多笔签名只收当前笔的笔锋，之前完成的笔画原样保留。
     function redrawStroke() {
       if (!stroke || !stroke.points.length) return;
+      var style = stroke.style;
+      var seed = stroke.seed;
       var pts = stroke.points;
       ctx.clearRect(0, 0, canvas.width, canvas.height);
       if (bgCanvas) ctx.drawImage(bgCanvas, 0, 0);
       if (pts.length === 1) {
         // 单击落点：约 60% 线宽的小圆点。
-        stampDot(pts[0].x, pts[0].y, pts[0].w, 0.6, 1);
+        stampOne(style, seed, pts[0].x, pts[0].y, pts[0].w, 0.6, 1, 1, 0, 0, 0);
         return;
       }
-      stampDot(pts[0].x, pts[0].y, pts[0].w, taperStart(0), taperEnd(stroke.dist));
+      var hx = pts[1].x - pts[0].x;
+      var hy = pts[1].y - pts[0].y;
+      var hl = Math.sqrt(hx * hx + hy * hy) || 1;
+      stampOne(style, seed, pts[0].x, pts[0].y, pts[0].w,
+        taperStart(style, 0), taperEnd(style, stroke.dist), hx / hl, hy / hl, 0, 0);
       for (var i = 1; i < pts.length; i++) {
         stampSegment(pts[i - 1], pts[i], true, true);
       }
@@ -405,6 +517,17 @@
       }
     }
 
+    for (var sb = 0; sb < styleBtns.length; sb++) {
+      styleBtns[sb].addEventListener("click", function () {
+        if (drawing || disabled) return;
+        for (var j = 0; j < STYLES.length; j++) {
+          if (STYLES[j].id === this.getAttribute("data-style")) {
+            setStyle(STYLES[j]);
+            return;
+          }
+        }
+      });
+    }
     previewButton.addEventListener("click", openPad);
     confirmBtn.addEventListener("click", confirmPad);
     cancelBtn.addEventListener("click", closePad);

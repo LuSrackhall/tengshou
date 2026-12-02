@@ -41,7 +41,7 @@
   同一局域网浏览器点「手写签名」进入全屏手写、确认预览后提交，无需装 App、
   不经过公网；档案「扫码录入」页复用同一全屏签名板；签名透明底黑墨、按屏幕 DPR
   高清采集（`getCoalescedEvents` 采样、速度/压感 EMA 平滑、起收笔按距离渐细，
-  抬笔整笔重绘收笔），
+  多笔逐笔累积、抬笔整笔重绘收笔），
   落盘后关联合同与内容版本（`content_sha256`），模板用
   `{{with signaturePath .Signatures .PartyB}}` 定位到 PDF；令牌复用 / 过期被拒绝，
   非局域网来源不可达。细节见 [docs/b5-signature.md](docs/b5-signature.md)。

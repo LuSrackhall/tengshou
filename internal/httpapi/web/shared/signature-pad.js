@@ -82,6 +82,9 @@
     var lastTime = 0;
     var speedEMA = 0;
     var widthEMA = 0;
+    // 已完成笔画的离屏快照：新笔落笔前把画布内容存下，抬笔整笔重绘时先
+    // 贴回快照再收当前笔；多笔签名逐笔累积，第二笔不会抹掉第一笔。
+    var bgCanvas = null;
 
     function padPoint(e) {
       var r = canvas.getBoundingClientRect();
@@ -101,6 +104,7 @@
 
     function clearPadSurface() {
       ctx.clearRect(0, 0, canvas.width, canvas.height);
+      bgCanvas = null;
       resetStroke();
     }
 
@@ -295,12 +299,26 @@
       return [e];
     }
 
+    // 新笔落笔前快照当前画布：此后实时盖章与抬笔整笔重绘都只作用于当前笔，
+    // 已完成笔画保留在离屏快照里。
+    function snapshotBackground() {
+      if (!bgCanvas) bgCanvas = document.createElement("canvas");
+      if (bgCanvas.width !== canvas.width || bgCanvas.height !== canvas.height) {
+        bgCanvas.width = canvas.width;
+        bgCanvas.height = canvas.height;
+      }
+      var g = bgCanvas.getContext("2d");
+      g.clearRect(0, 0, bgCanvas.width, bgCanvas.height);
+      g.drawImage(canvas, 0, 0);
+    }
+
     function startStroke(e) {
       var p = padPoint(e);
       var t = e.timeStamp || Date.now();
       speedEMA = 0;
       widthEMA = widthForSpeed(0, e);
       lastTime = t;
+      snapshotBackground();
       stroke = { points: [], dist: 0 };
       lastPoint = { x: p.x, y: p.y, t: t, w: widthEMA, dist: 0 };
       stroke.points.push(lastPoint);
@@ -341,12 +359,14 @@
       }
     }
 
-    // 抬笔后整笔重绘：采样点都在内存里，单帧清屏重画，对路径最后
-    // TAPER_END_CSS 距离按剩余距离平滑收细；实时绘制仍走增量盖章。
+    // 抬笔后整笔重绘：先贴回新笔落笔前的画布快照，再让当前笔的采样点单帧
+    // 重画，对路径最后 TAPER_END_CSS 距离按剩余距离平滑收细；实时绘制仍走
+    // 增量盖章。多笔签名只收当前笔的笔锋，之前完成的笔画原样保留。
     function redrawStroke() {
       if (!stroke || !stroke.points.length) return;
       var pts = stroke.points;
       ctx.clearRect(0, 0, canvas.width, canvas.height);
+      if (bgCanvas) ctx.drawImage(bgCanvas, 0, 0);
       if (pts.length === 1) {
         // 单击落点：约 60% 线宽的小圆点。
         stampDot(pts[0].x, pts[0].y, pts[0].w, 0.6, 1);

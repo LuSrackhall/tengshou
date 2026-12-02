@@ -92,17 +92,47 @@ test.describe("场景 D：局域网自助建档", () => {
       if (!box) {
         return;
       }
-      const startX = box.x + 40;
-      const endX = box.x + box.width - 40;
-      const midY = box.y + box.height / 2;
-      await phone.mouse.move(startX, midY);
-      await phone.mouse.down();
-      for (let i = 1; i <= 24; i += 1) {
-        const x = startX + ((endX - startX) * i) / 24;
-        const y = midY + Math.sin(i / 1.7) * (box.height / 5);
-        await phone.mouse.move(x, y, { steps: 3 });
-      }
-      await phone.mouse.up();
+      // te-yo57c 多笔回归：上下分离画两笔（每次 down→moves→up 算一笔），
+      // 第二笔抬笔不得抹掉第一笔。
+      const drawStroke = async (y: number, direction: 1 | -1) => {
+        const left = box.x + 40;
+        const right = box.x + box.width - 40;
+        const fromX = direction === 1 ? left : right;
+        const toX = direction === 1 ? right : left;
+        await phone.mouse.move(fromX, y);
+        await phone.mouse.down();
+        for (let i = 1; i <= 24; i += 1) {
+          const x = fromX + ((toX - fromX) * i) / 24;
+          const yOffset = Math.sin(i / 1.7) * (box.height / 16);
+          await phone.mouse.move(x, y + yOffset, { steps: 3 });
+        }
+        await phone.mouse.up();
+      };
+      await drawStroke(box.y + box.height * 0.3, 1);
+      await drawStroke(box.y + box.height * 0.7, -1);
+      // 确认前读回画布像素：上下两半都必须有墨迹。抬笔只重绘当前笔时，
+      // 第二笔抬手会把上半清空，这里直接看住那条回归。
+      const ink = await canvas.evaluate((el) => {
+        const pad = el as HTMLCanvasElement;
+        const context = pad.getContext("2d");
+        if (!context) {
+          return { top: 0, bottom: 0 };
+        }
+        const half = Math.floor(pad.height / 2);
+        const countInk = (top: number, bottom: number) => {
+          const data = context.getImageData(0, top, pad.width, bottom - top).data;
+          let count = 0;
+          for (let i = 3; i < data.length; i += 4) {
+            if (data[i] > 8) {
+              count += 1;
+            }
+          }
+          return count;
+        };
+        return { top: countInk(0, half), bottom: countInk(half, pad.height) };
+      });
+      expect(ink.top).toBeGreaterThan(0);
+      expect(ink.bottom).toBeGreaterThan(0);
       await phone.getByRole("button", { name: "确认签名", exact: true }).click();
       await expect(phone.locator("#signFullscreen")).toBeHidden();
       await expect(phone.locator("#enrollSignBtn")).toHaveClass(/signed/);

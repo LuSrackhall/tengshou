@@ -183,8 +183,9 @@ func TestSignatureSessionFlow(t *testing.T) {
 		// 毛笔多笔毫印章；样式只替换线宽映射与印章形制，采样管线不变。
 		"ts-fs-styles", "data-style", `"中性笔"`, `"钢笔"`, `"毛笔"`,
 		"function stampBristle", "stampStepCss",
-		// te-3gaf1 v4 手感参数锚点：钢笔近等宽圆头、毛笔慢写 8px。
-		"nibRatio: 0.85", "slowW: 8.0",
+		// te-sv6pe v5 真实感参数锚点：钢笔方向性椭圆笔尖、毛笔慢写 10.5px 与
+		// 墨量随长度衰减。
+		"nibRatio: 0.62", "slowW: 10.5", "inkWearCss: 520",
 	} {
 		if !strings.Contains(padJS.Body.String(), want) {
 			t.Fatalf("sign pad asset missing %q", want)

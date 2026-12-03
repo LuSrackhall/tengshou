@@ -328,12 +328,15 @@
     // 毛笔印章（v7）：多根沿运笔方向拉长的笔毫，笔毫墨量按长波起伏并随笔画
     // 长度衰减（inkWearCss），快笔轻微飞白、墨芯常驻与湿墨晕。笔毫抖动限制在
     // 笔画宽度内，不产生散点。
+    // v8：笔毫长度随盖章步长兜底，纵向连续成纤维；快写时不再退化成横向虚线。
     function stampBristle(style, seed, x, y, r, ux, uy, dry, dist) {
       var px = -uy;
       var py = ux;
       var count = style.bristles;
       var spread = r * style.spread * (1 + 0.12 * dry);
       var br = Math.max(0.3, (2 * r / count) * 0.85);
+      var stepDev = padScale * (style.stampStepCss || 1);
+      var hairLen = Math.max(br * 1.8, stepDev * 0.7);
       var angle = Math.atan2(uy, ux);
       // 墨量随笔画长度衰减：越写越干，长波起伏保留，确定性不变。
       var wear = Math.max(0.45, 1 - dist / (style.inkWearCss || 1e9));
@@ -349,7 +352,7 @@
         ctx.globalAlpha = alpha;
         ctx.beginPath();
         ctx.ellipse(x + px * off, y + py * off,
-          br * 1.8, br * 0.75, angle, 0, Math.PI * 2);
+          hairLen, br * 0.75, angle, 0, Math.PI * 2);
         ctx.fill();
       }
       // v7 墨芯常驻：干度只让墨芯变淡（最低约 0.82 alpha），不再整段消失。

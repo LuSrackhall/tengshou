@@ -31,8 +31,9 @@
   var TAPER_START_CSS = 10;
   var TAPER_END_CSS = 16;
   var STAMP_STEP_CSS = 0.6;
-  // 笔刷样式表（参数与样张 v2 一致）：pen 为现状中性笔；fountain 是固定
-  // 角度椭圆笔尖；brush 为多笔毫 + 速度飞白 + 慢笔墨芯与淡墨晕。
+  // 笔刷样式表（参数与样张 v4 一致）：pen 为现状中性笔；fountain 为近等宽
+  // 圆头笔尖（1:0.85，横竖粗细差 <6%）；brush 为多笔毫 + 速度飞白 + 慢笔墨芯
+  // 与淡墨晕，慢写 8px、抬笔仅收 3px 小笔尖。
   var STYLES = [
     { id: "pen", name: "中性笔",
       slowW: 6.5, fastW: 3.5, minW: 2.5, maxW: 9, speedRef: 1.1,
@@ -41,18 +42,18 @@
       pressureBase: 0.75, pressureSpan: 0.5,
       stamp: "circle", stampStepCss: STAMP_STEP_CSS },
     { id: "fountain", name: "钢笔",
-      slowW: 7.0, fastW: 5.6, minW: 3.5, maxW: 8.5, speedRef: 1.5,
-      taperStartCss: 6, taperStartMin: 0.5,
-      taperEndCss: 10, taperEndMin: 0.18,
-      pressureBase: 0.85, pressureSpan: 0.3,
-      stamp: "nib", nibAngle: -0.6, nibRatio: 0.22, stampStepCss: 0.6 },
+      slowW: 6.2, fastW: 5.6, minW: 4.0, maxW: 7.5, speedRef: 2.0,
+      taperStartCss: 4, taperStartMin: 0.8,
+      taperEndCss: 5, taperEndMin: 0.55,
+      pressureBase: 0.9, pressureSpan: 0.2,
+      stamp: "nib", nibAngle: -0.6, nibRatio: 0.85, stampStepCss: 0.6 },
     { id: "brush", name: "毛笔",
-      slowW: 14, fastW: 6, minW: 3.5, maxW: 18, speedRef: 1.8,
-      taperStartCss: 18, taperStartMin: 0.15,
-      taperEndCss: 30, taperEndMin: 0.08,
+      slowW: 8.0, fastW: 4.5, minW: 2.8, maxW: 11, speedRef: 1.8,
+      taperStartCss: 6, taperStartMin: 0.45,
+      taperEndCss: 3, taperEndMin: 0.55,
       pressureBase: 0.8, pressureSpan: 0.45,
-      stamp: "bristle", bristles: 13, spread: 1.05,
-      dryStart: 0.75, dryEnd: 2.0, stampStepCss: 1.1 }
+      stamp: "bristle", bristles: 13, spread: 0.9,
+      dryStart: 0.9, dryEnd: 2.2, stampStepCss: 1.1 }
   ];
   var DEFAULT_STYLE = STYLES[0];
 

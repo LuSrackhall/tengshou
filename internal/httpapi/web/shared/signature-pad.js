@@ -31,10 +31,11 @@
   var TAPER_START_CSS = 10;
   var TAPER_END_CSS = 16;
   var STAMP_STEP_CSS = 0.6;
-  // 笔刷样式表（v5 真实感参数）：pen 为现状中性笔；fountain 为方向性椭圆笔尖
+  // 笔刷样式表（v6 细毛笔参数）：pen 为现状中性笔；fountain 为方向性椭圆笔尖
   // （1:0.62，横竖粗细差约 30%），起笔 7px 渐入、收笔 9px 收至 30%，加密盖章
   // 让线条更干净；brush 为 18 根笔毫 + 速度飞白 + 慢笔墨芯，起笔 9px、收笔
-  // 8px 出锋，慢写 10.5px，墨量随笔画长度衰减（inkWearCss）形成墨色层次。
+  // 8px 出锋，慢写 6.6px，对齐中性笔/钢笔的细毛笔形态，墨量随笔画长度衰减
+  // （inkWearCss）形成墨色层次。
   var STYLES = [
     { id: "pen", name: "中性笔",
       slowW: 6.5, fastW: 3.5, minW: 2.5, maxW: 9, speedRef: 1.1,
@@ -49,7 +50,7 @@
       pressureBase: 0.85, pressureSpan: 0.45,
       stamp: "nib", nibAngle: -0.35, nibRatio: 0.62, stampStepCss: 0.35 },
     { id: "brush", name: "毛笔",
-      slowW: 10.5, fastW: 4.8, minW: 3.2, maxW: 14, speedRef: 1.6,
+      slowW: 6.6, fastW: 3.5, minW: 2.5, maxW: 9, speedRef: 1.2,
       taperStartCss: 9, taperStartMin: 0.35,
       taperEndCss: 8, taperEndMin: 0.2,
       pressureBase: 0.8, pressureSpan: 0.5,

@@ -31,9 +31,10 @@
   var TAPER_START_CSS = 10;
   var TAPER_END_CSS = 16;
   var STAMP_STEP_CSS = 0.6;
-  // 笔刷样式表（参数与样张 v4 一致）：pen 为现状中性笔；fountain 为近等宽
-  // 圆头笔尖（1:0.85，横竖粗细差 <6%）；brush 为多笔毫 + 速度飞白 + 慢笔墨芯
-  // 与淡墨晕，慢写 8px、抬笔仅收 3px 小笔尖。
+  // 笔刷样式表（v5 真实感参数）：pen 为现状中性笔；fountain 为方向性椭圆笔尖
+  // （1:0.62，横竖粗细差约 30%），起笔 7px 渐入、收笔 9px 收至 30%，加密盖章
+  // 让线条更干净；brush 为 18 根笔毫 + 速度飞白 + 慢笔墨芯，起笔 9px、收笔
+  // 8px 出锋，慢写 10.5px，墨量随笔画长度衰减（inkWearCss）形成墨色层次。
   var STYLES = [
     { id: "pen", name: "中性笔",
       slowW: 6.5, fastW: 3.5, minW: 2.5, maxW: 9, speedRef: 1.1,
@@ -42,18 +43,18 @@
       pressureBase: 0.75, pressureSpan: 0.5,
       stamp: "circle", stampStepCss: STAMP_STEP_CSS },
     { id: "fountain", name: "钢笔",
-      slowW: 6.2, fastW: 5.6, minW: 4.0, maxW: 7.5, speedRef: 2.0,
-      taperStartCss: 4, taperStartMin: 0.8,
-      taperEndCss: 5, taperEndMin: 0.55,
-      pressureBase: 0.9, pressureSpan: 0.2,
-      stamp: "nib", nibAngle: -0.6, nibRatio: 0.85, stampStepCss: 0.6 },
+      slowW: 6.6, fastW: 4.0, minW: 3.6, maxW: 7.6, speedRef: 1.2,
+      taperStartCss: 7, taperStartMin: 0.5,
+      taperEndCss: 9, taperEndMin: 0.3,
+      pressureBase: 0.85, pressureSpan: 0.45,
+      stamp: "nib", nibAngle: -0.35, nibRatio: 0.62, stampStepCss: 0.35 },
     { id: "brush", name: "毛笔",
-      slowW: 8.0, fastW: 4.5, minW: 2.8, maxW: 11, speedRef: 1.8,
-      taperStartCss: 6, taperStartMin: 0.45,
-      taperEndCss: 3, taperEndMin: 0.55,
-      pressureBase: 0.8, pressureSpan: 0.45,
-      stamp: "bristle", bristles: 13, spread: 0.9,
-      dryStart: 0.9, dryEnd: 2.2, stampStepCss: 1.1 }
+      slowW: 10.5, fastW: 4.8, minW: 3.2, maxW: 14, speedRef: 1.6,
+      taperStartCss: 9, taperStartMin: 0.35,
+      taperEndCss: 8, taperEndMin: 0.2,
+      pressureBase: 0.8, pressureSpan: 0.5,
+      stamp: "bristle", bristles: 18, spread: 1.1,
+      dryStart: 0.6, dryEnd: 1.7, inkWearCss: 520, stampStepCss: 1.2 }
   ];
   var DEFAULT_STYLE = STYLES[0];
 
@@ -322,8 +323,9 @@
       ctx.fill();
     }
 
-    // 毛笔印章（样张 v2）：多根沿运笔方向拉长的笔毫，笔毫墨量按长波起伏，
-    // 快笔飞白、慢笔墨芯与淡墨晕。笔毫抖动限制在笔画宽度内，不产生散点。
+    // 毛笔印章（v5）：多根沿运笔方向拉长的笔毫，笔毫墨量按长波起伏并随笔画
+    // 长度衰减（inkWearCss），快笔飞白、慢笔墨芯与湿墨晕。笔毫抖动限制在笔画
+    // 宽度内，不产生散点。
     function stampBristle(style, seed, x, y, r, ux, uy, dry, dist) {
       var px = -uy;
       var py = ux;
@@ -331,10 +333,12 @@
       var spread = r * style.spread * (1 + 0.3 * dry);
       var br = Math.max(0.3, (2 * r / count) * 0.85);
       var angle = Math.atan2(uy, ux);
+      // 墨量随笔画长度衰减：越写越干，长波起伏保留，确定性不变。
+      var wear = Math.max(0.45, 1 - dist / (style.inkWearCss || 1e9));
       for (var k = 0; k < count; k++) {
         var t = (k / (count - 1) - 0.5) * 2;
         var edge = Math.abs(t);
-        var load = 0.55 + 0.45 * Math.sin(dist * 0.045 + k * 1.7 + seed);
+        var load = (0.55 + 0.45 * Math.sin(dist * 0.045 + k * 1.7 + seed)) * wear;
         var alpha = 1 - dry * (0.35 + 0.5 * edge * edge) * load;
         if (alpha < 0.3) alpha = 0.3;
         var n = Math.sin(dist * 0.10 + k * 2.1 + seed) * 0.6 +
@@ -346,8 +350,8 @@
           br * 1.8, br * 0.75, angle, 0, Math.PI * 2);
         ctx.fill();
       }
-      if (dry < 0.35) {
-        ctx.globalAlpha = 0.12 * (1 - dry / 0.35);
+      if (dry < 0.5) {
+        ctx.globalAlpha = 0.16 * (1 - dry / 0.5);
         ctx.beginPath();
         ctx.ellipse(x, y, r * 1.08, r * 0.9, angle, 0, Math.PI * 2);
         ctx.fill();

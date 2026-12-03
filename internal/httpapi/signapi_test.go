@@ -185,8 +185,10 @@ func TestSignatureSessionFlow(t *testing.T) {
 		"function stampBristle", "stampStepCss",
 		// te-sv6pe v5 真实感参数锚点：钢笔方向性椭圆笔尖、毛笔慢写 10.5px 与
 		// 墨量随长度衰减。te-ly1mp v6 细毛笔：毛笔慢写 6.6px / 快写 3.5px，
-		// 线宽对齐中性笔与钢笔。
+		// 线宽对齐中性笔与钢笔。te-1a695 v7 飞白收敛：干笔门槛 0.9/2.2、
+		// 干度封顶 0.6，墨芯常驻不再断芯（墨芯 alpha 1 - 0.3 * dry）。
 		"nibRatio: 0.62", "slowW: 6.6, fastW: 3.5", "inkWearCss: 520",
+		"dryStart: 0.9, dryEnd: 2.2", "1 - 0.3 * dry",
 	} {
 		if !strings.Contains(padJS.Body.String(), want) {
 			t.Fatalf("sign pad asset missing %q", want)

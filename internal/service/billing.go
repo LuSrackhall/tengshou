@@ -131,14 +131,6 @@ func settlementEndInclusive(leaseEnd, terminatedOn string) (string, error) {
 	return term.Format(billingDateLayout), nil
 }
 
-func billAsset(a BillingAsset, start, end time.Time) (int64, error) {
-	detail, err := billAssetDetail(a, start, end)
-	if err != nil {
-		return 0, err
-	}
-	return detail.AmountCents, nil
-}
-
 // billAssetDetail bills one asset and reports the display breakdown alongside
 // the amount. Both come from the same segment walk so the formula can never
 // disagree with the charged cents.

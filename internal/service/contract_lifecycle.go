@@ -121,6 +121,12 @@ func (s *Service) linkRenewalTermination(ctx context.Context, contract *model.Co
 	source.TerminationReason = model.TerminationReasonRenewal
 	source.TerminationNote = fmt.Sprintf("续签联动：新合同 %s 于 %s 起租",
 		contract.ContractNo, contract.LeaseStart)
+	// 续签联动同样是进入 terminated 的路径，结算口径与专用终止动作一致。
+	receivable, err := settlementReceivable(&source, date)
+	if err != nil {
+		return fmt.Errorf("续签联动终止原合同 %s: %w", source.ContractNo, err)
+	}
+	source.TerminationReceivable = &receivable
 	if err := s.st.PutContract(ctx, &source); err != nil {
 		return fmt.Errorf("续签联动终止原合同 %s: %w", source.ContractNo, err)
 	}

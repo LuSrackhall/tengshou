@@ -91,6 +91,17 @@ func (s *Service) SaveContract(ctx context.Context, in ContractInput) (model.Con
 		if err != nil {
 			return model.Contract{}, nil, err
 		}
+		// 终止结算（S2.6）：编辑表单/Excel 把状态改为已终止同样进入 terminated，
+		// 与专用终止动作共用同一核算，避免 termination_receivable 缺失导致应收
+		// 按全额计算。已在 terminated 的保存保留首次结算值。
+		if existing != nil && existing.Status != model.ContractTerminated &&
+			contract.Status == model.ContractTerminated {
+			receivable, err := settlementReceivable(&contract, contract.TerminatedOn)
+			if err != nil {
+				return model.Contract{}, nil, err
+			}
+			contract.TerminationReceivable = &receivable
+		}
 		err = s.st.PutContract(ctx, &contract)
 		if err == nil {
 			if existing == nil {

@@ -7,6 +7,7 @@ package service_test
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"testing"
 
@@ -443,6 +444,120 @@ func TestTerminateAssetsContractSettlement(t *testing.T) {
 	if err != nil || manualTerminated.TerminationReceivable == nil ||
 		*manualTerminated.TerminationReceivable != 1200 {
 		t.Fatalf("manual termination receivable = %+v err=%v", manualTerminated.TerminationReceivable, err)
+	}
+}
+
+// 终止结算覆盖全部可达终止路径（REQ-005 LIFE-4 / 4.5）：编辑表单把生效
+// 合同改为已终止、续签联动提前终止来源合同，都必须写入按签约快照核算的
+// termination_receivable，与专用终止动作口径一致；手工合同取合同金额。
+func TestTerminationSettlementCoversEditAndRenewalPaths(t *testing.T) {
+	svc, rd, _ := openService(t)
+	ctx := context.Background()
+	party := mustParty(t, svc, "全路径结算租户")
+
+	// 编辑表单改状态：月租 3,000、2026 全年（金额 36,000），6 月 30 日终止
+	// 按快照重算 = 6 个整月 = 18,000（验收 lane 的失败场景）。
+	editAsset := saveRentAsset(t, svc, "编辑终止房产", model.RentSchemeNaturalMonth, 3000, 0, 0)
+	editContract := mustContract(t, svc, service.ContractInput{
+		Year: 2026, Title: "编辑终止合同", PartyBID: party.ID,
+		LeaseStart: "2026-01-01", LeaseEnd: "2026-12-31", Status: "生效",
+		Assets: []service.ContractAssetInput{{AssetID: editAsset.ID}},
+	})
+	if editContract.Amount != 36000 {
+		t.Fatalf("full amount = %v, want 36000", editContract.Amount)
+	}
+	edited := mustContract(t, svc, service.ContractInput{
+		ID: editContract.ID, Title: editContract.Title, PartyBID: party.ID,
+		LeaseStart: editContract.LeaseStart, LeaseEnd: editContract.LeaseEnd,
+		Status: "已终止", TerminatedOn: "2026-06-30", TerminationReason: "提前退租",
+	})
+	if edited.Status != model.ContractTerminated ||
+		edited.TerminationReceivable == nil || *edited.TerminationReceivable != 18000 {
+		t.Fatalf("edit-path termination receivable = %+v", edited.TerminationReceivable)
+	}
+	if stored, err := rd.GetContract(ctx, editContract.ID); err != nil ||
+		stored.TerminationReceivable == nil || *stored.TerminationReceivable != 18000 {
+		t.Fatalf("stored edit-path receivable = %+v err=%v", stored.TerminationReceivable, err)
+	}
+
+	// 手工金额合同走编辑终止：沿用合同金额。
+	manual := mustContract(t, svc, service.ContractInput{
+		Year: 2026, Title: "编辑终止手工合同", PartyBID: party.ID, Amount: 1200,
+		LeaseStart: "2026-01-01", LeaseEnd: "2026-12-31", Status: "生效",
+	})
+	manualClosed := mustContract(t, svc, service.ContractInput{
+		ID: manual.ID, Title: manual.Title, PartyBID: party.ID, Amount: 1200,
+		LeaseStart: manual.LeaseStart, LeaseEnd: manual.LeaseEnd,
+		Status: "已终止", TerminatedOn: "2026-06-30", TerminationReason: "提前退租",
+	})
+	if manualClosed.TerminationReceivable == nil || *manualClosed.TerminationReceivable != 1200 {
+		t.Fatalf("manual edit-path receivable = %+v", manualClosed.TerminationReceivable)
+	}
+
+	// 续签联动提前终止：来源 2026 全年月租 3,000，续签 2026-10-01 起租并
+	// 确认提前终止，来源终止日 2026-09-30 → 9 个整月 = 27,000。
+	sourceAsset := saveRentAsset(t, svc, "联动终止房产", model.RentSchemeNaturalMonth, 3000, 0, 0)
+	source := mustContract(t, svc, service.ContractInput{
+		Year: 2026, Title: "联动终止源合同", PartyBID: party.ID,
+		LeaseStart: "2026-01-01", LeaseEnd: "2026-12-31", Status: "生效",
+		Assets: []service.ContractAssetInput{{AssetID: sourceAsset.ID}},
+	})
+	renewed := mustContract(t, svc, service.ContractInput{
+		Year: 2026, Title: "联动续签合同", PartyBID: party.ID,
+		LeaseStart: "2026-10-01", LeaseEnd: "2027-09-30", Status: "生效",
+		Assets:           []service.ContractAssetInput{{AssetID: sourceAsset.ID}},
+		SourceContractID: source.ID, RenewalTerminationConfirm: true,
+	})
+	if renewed.SourceContractID != source.ID {
+		t.Fatalf("renewal source = %q", renewed.SourceContractID)
+	}
+	closedSource, err := rd.GetContract(ctx, source.ID)
+	if err != nil || closedSource.Status != model.ContractTerminated ||
+		closedSource.TerminatedOn != "2026-09-30" ||
+		closedSource.TerminationReason != model.TerminationReasonRenewal {
+		t.Fatalf("source after linkage = %+v err=%v", closedSource, err)
+	}
+	if closedSource.TerminationReceivable == nil || *closedSource.TerminationReceivable != 27000 {
+		t.Fatalf("renewal-linkage receivable = %+v", closedSource.TerminationReceivable)
+	}
+}
+
+// 押金校验与取整（REQ-004）：负数押金触发字段级校验错误并指明「押金」；
+// 超过两位小数按分四舍五入后落库。
+func TestContractDepositValidationAndRounding(t *testing.T) {
+	svc, rd, _ := openService(t)
+	ctx := context.Background()
+	party := mustParty(t, svc, "押金租户")
+
+	_, _, err := svc.SaveContract(ctx, service.ContractInput{
+		Year: 2026, Title: "负押金合同", PartyBID: party.ID, Amount: 100, Deposit: -1,
+	})
+	var validation *service.ValidationErrors
+	if !errors.As(err, &validation) {
+		t.Fatalf("negative deposit = %v, want validation error", err)
+	}
+	found := false
+	for _, item := range validation.Items {
+		if item.Field == "deposit" && item.Label == "押金" && strings.Contains(item.Message, "非负") {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("deposit validation items = %+v", validation.Items)
+	}
+	if list, err := svc.ListContracts(ctx, model.ListFilter{}); err != nil || list.Total != 0 {
+		t.Fatalf("rejected save persisted: total=%d err=%v", list.Total, err)
+	}
+
+	contract := mustContract(t, svc, service.ContractInput{
+		Year: 2026, Title: "押金取整合同", PartyBID: party.ID, Amount: 100, Deposit: 123.456,
+	})
+	if contract.Deposit != 123.46 {
+		t.Fatalf("deposit rounding = %v, want 123.46", contract.Deposit)
+	}
+	stored, err := rd.GetContract(ctx, contract.ID)
+	if err != nil || stored.Deposit != 123.46 {
+		t.Fatalf("stored deposit = %v err=%v", stored.Deposit, err)
 	}
 }
 

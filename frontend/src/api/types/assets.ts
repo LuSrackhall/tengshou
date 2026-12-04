@@ -38,6 +38,25 @@ export interface Asset {
   daily_rent?: number;
   annual_rent?: number;
   lease_status: LeaseStatus;
+  /**
+   * 在租视图派生字段（S3 / REQ-007），全部由后端按合同派生、只读：
+   * 当前合同取生效合同中到期最早的一份（无到期日排后），同一资产存在多份
+   * 生效合同时 active_contract_count > 1（历史冲突，界面提示「另有 N 份」）。
+   */
+  current_contract_id?: string;
+  current_contract_no?: string;
+  /** 当前合同乙方（租户）名称。 */
+  current_party_b_name?: string;
+  /** 当前合同租赁到期日 YYYY-MM-DD。 */
+  current_lease_end?: string;
+  /** 剩余天数 = 到期日 − 今天（仅在租且填写了到期日；0=今天，负数=已过期）。 */
+  days_remaining?: number;
+  /** 空置天数：按最近一次终止日期起算（仅空置且存在终止记录）。 */
+  vacant_days?: number;
+  /** 引用该资产的生效合同数量（>1 表示历史冲突数据）。 */
+  active_contract_count?: number;
+  /** 当前合同快照中该资产的全额应收（元）；历史手工合同无快照时为 0。 */
+  current_asset_amount?: number;
   created_at: ISODateTime;
   updated_at: ISODateTime;
 }

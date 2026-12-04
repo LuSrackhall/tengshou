@@ -233,12 +233,26 @@ type Asset struct {
 	MonthlyRent float64 `json:"monthly_rent,omitempty"`
 	DailyRent   float64 `json:"daily_rent,omitempty"`
 	AnnualRent  float64 `json:"annual_rent,omitempty"`
-	// LeaseStatus is rented or vacant. It is derived from contracts; the
-	// contract→asset link lands in a follow-up bead, so until then every asset
-	// is vacant (no contract can reference it yet).
-	LeaseStatus string    `json:"lease_status"`
-	CreatedAt   time.Time `json:"created_at"`
-	UpdatedAt   time.Time `json:"updated_at"`
+	// LeaseStatus is rented or vacant. It is derived at read time from the
+	// active contracts that reference the asset (S2 links via contract_assets,
+	// with the legacy asset_id column as fallback).
+	LeaseStatus string `json:"lease_status"`
+	// Lease-view fields (S3 / REQ-007), all derived at read time and never
+	// stored. CurrentContract* describe the active contract with the earliest
+	// lease end (rows without a lease end sort last); ActiveContractCount
+	// exposes historical conflicts (more than one active contract), and
+	// CurrentAssetAmount is that contract's signed snapshot amount for this
+	// asset (0 for manual/legacy rows without a snapshot).
+	CurrentContractID   string    `json:"current_contract_id,omitempty"`
+	CurrentContractNo   string    `json:"current_contract_no,omitempty"`
+	CurrentPartyBName   string    `json:"current_party_b_name,omitempty"`
+	CurrentLeaseEnd     string    `json:"current_lease_end,omitempty"`
+	DaysRemaining       *int      `json:"days_remaining,omitempty"`
+	VacantDays          *int      `json:"vacant_days,omitempty"`
+	ActiveContractCount int       `json:"active_contract_count,omitempty"`
+	CurrentAssetAmount  float64   `json:"current_asset_amount,omitempty"`
+	CreatedAt           time.Time `json:"created_at"`
+	UpdatedAt           time.Time `json:"updated_at"`
 }
 
 // Contract is one agreement between two parties. v0.2 makes the third party
@@ -271,9 +285,14 @@ type Contract struct {
 	TerminationNote   string `json:"termination_note,omitempty"`
 	// ExpiryState is derived at read time (expiring / expired) for active
 	// contracts with a lease end date. It is never stored.
-	ExpiryState string         `json:"expiry_state,omitempty"`
-	Amount      float64        `json:"amount"`
-	Data        map[string]any `json:"data"`
+	ExpiryState string `json:"expiry_state,omitempty"`
+	// DaysRemaining is the always-visible countdown (S3 / REQ-006 COUNT-1):
+	// lease_end − today for active contracts with a lease end date; 0 means
+	// due today, negative values are overdue. It is derived at read time and
+	// never stored, and it never changes the contract status.
+	DaysRemaining *int           `json:"days_remaining,omitempty"`
+	Amount        float64        `json:"amount"`
+	Data          map[string]any `json:"data"`
 	// Assets is the contract→asset link list with signed rent snapshots (S2).
 	// nil means "not loaded or not provided" on writes (associations stay as
 	// stored); an empty non-nil slice clears them. AssetID above is kept as a
@@ -639,6 +658,9 @@ type ListFilter struct {
 	PartyID string
 	// Kind limits templates to html or pdf; empty means both.
 	Kind string
+	// LeaseStatus limits assets to rented or vacant (S3 / REQ-007
+	// ASSETVIEW-6); empty means both. It stacks with Status (enabled/disabled).
+	LeaseStatus string
 }
 
 // Normalize clamps pagination to safe bounds.

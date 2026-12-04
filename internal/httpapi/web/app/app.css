@@ -146,6 +146,10 @@ button:disabled { opacity: .55; cursor: not-allowed; }
 .row-num { color: var(--muted); font-variant-numeric: tabular-nums; }
 .mono { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; font-size: 12.5px; }
 .money { font-variant-numeric: tabular-nums; }
+/* 剩余天数数值列（S3 COUNT-2/COUNT-4）：正常墨色、临近琥珀、逾期红色。 */
+.days-remaining { font-variant-numeric: tabular-nums; font-weight: 600; }
+.days-remaining.soon { color: var(--warn); }
+.days-remaining.overdue { color: var(--danger); }
 
 .badge { display: inline-block; padding: 1px 9px; border-radius: 999px; font-size: 12px; font-weight: 600; border: 1px solid var(--line); color: var(--muted); white-space: nowrap; }
 .badge.active, .badge.create { color: var(--accent); border-color: color-mix(in srgb, var(--accent) 45%, var(--line)); background: var(--accent-soft); }

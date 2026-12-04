@@ -8,7 +8,14 @@ import type {
   FieldDefinition,
   Party,
 } from "../../api/types";
-import { formatDynamic, money, statusLabel } from "../../ui/format";
+import {
+  daysRemainingText,
+  daysUrgency,
+  formatDynamic,
+  money,
+  statusLabel,
+  type DaysUrgency,
+} from "../../ui/format";
 
 export { formatDynamic, money, statusLabel };
 
@@ -47,6 +54,8 @@ export interface ContractCellValue {
   /** 金额由资产租金自动计算（台账里加「自动」角标）。 */
   auto?: boolean;
   badge?: string;
+  /** 剩余天数（COUNT-2）的紧急度；仅在「剩余天数」列出现。 */
+  days?: DaysUrgency;
 }
 
 export function contractFieldValue(
@@ -75,6 +84,13 @@ export function contractFieldValue(
       return { text: contract.lease_start || "—" };
     case "lease_end":
       return { text: contract.lease_end || "—" };
+    case "days_remaining":
+      // 派生只读列（S3）：生效合同显示倒计时数值，其余显示占位符；
+      // 数字按紧急度着色（正常 / 临近 / 逾期），不拼长文案。
+      return {
+        text: daysRemainingText(contract.days_remaining),
+        days: daysUrgency(contract.days_remaining),
+      };
     case "status":
       return { badge: contract.status, text: statusLabel(contract.status) };
   }

@@ -118,3 +118,27 @@ export function formatDynamic(field: FieldDefinition, value: unknown): string {
       return String(value);
   }
 }
+
+/** 剩余天数的紧急度（REQ-006 COUNT-4）：正常 / 临近（≤7 天）/ 逾期。 */
+export type DaysUrgency = "normal" | "soon" | "overdue";
+
+export function daysUrgency(days: number | undefined): DaysUrgency {
+  if (days === undefined) {
+    return "normal";
+  }
+  if (days < 0) {
+    return "overdue";
+  }
+  if (days <= 7) {
+    return "soon";
+  }
+  return "normal";
+}
+
+/**
+ * 剩余天数数值文案（COUNT-2：365、364、……、0、-1 的数值列，不拼长句）。
+ * 缺省（非生效合同 / 无到期日 / 空置资产）显示占位符。
+ */
+export function daysRemainingText(days: number | undefined): string {
+  return days === undefined ? "—" : String(days);
+}

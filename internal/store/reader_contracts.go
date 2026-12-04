@@ -104,6 +104,37 @@ func (r *Reader) CountContractLeaseExpiry(ctx context.Context, today, cutoff str
 	return expiring, expired, err
 }
 
+// leaseDaysRemaining computes lease_end − today for an active contract with a
+// lease end date; 0 means the lease ends today and negative values are
+// overdue. Dates are YYYY-MM-DD compared at day granularity in UTC, matching
+// how lease dates are stored. ok is false when the contract is not active or
+// has no parseable lease end.
+func leaseDaysRemaining(status, leaseEnd string, now time.Time) (days int, ok bool) {
+	if status != model.ContractActive || strings.TrimSpace(leaseEnd) == "" {
+		return 0, false
+	}
+	end, err := time.Parse("2006-01-02", strings.TrimSpace(leaseEnd))
+	if err != nil {
+		return 0, false
+	}
+	today, err := time.Parse("2006-01-02", now.Format("2006-01-02"))
+	if err != nil {
+		return 0, false
+	}
+	return int(end.Sub(today).Hours() / 24), true
+}
+
+// deriveDaysRemaining is the always-visible countdown (S3 / REQ-006 COUNT-1).
+// It is a read-time derivation only: expiry never changes the contract status
+// and never releases the asset (te-l0hh0 D4).
+func deriveDaysRemaining(status, leaseEnd string, now time.Time) *int {
+	days, ok := leaseDaysRemaining(status, leaseEnd, now)
+	if !ok {
+		return nil
+	}
+	return &days
+}
+
 // deriveExpiryState labels an active contract whose lease is about to end or
 // has already ended. The label is a read-time reminder only: expiry never
 // changes the contract status and never releases the asset (te-l0hh0 D4).
@@ -111,15 +142,10 @@ func deriveExpiryState(status, leaseEnd string, now time.Time) string {
 	if status != model.ContractActive || strings.TrimSpace(leaseEnd) == "" {
 		return ""
 	}
-	end, err := time.Parse("2006-01-02", strings.TrimSpace(leaseEnd))
-	if err != nil {
+	days, ok := leaseDaysRemaining(status, leaseEnd, now)
+	if !ok {
 		return ""
 	}
-	today, err := time.Parse("2006-01-02", now.Format("2006-01-02"))
-	if err != nil {
-		return ""
-	}
-	days := int(end.Sub(today).Hours() / 24)
 	switch {
 	case days < 0:
 		return model.ExpiryStateExpired

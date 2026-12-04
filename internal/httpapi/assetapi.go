@@ -5,12 +5,14 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/LuSrackhall/tengshou/internal/model"
 	"github.com/LuSrackhall/tengshou/internal/service"
 	"github.com/LuSrackhall/tengshou/internal/store"
 )
 
 // handleAppListAssets lists property archives. Filters: q (name/address/room
-// number), status (enabled|disabled), limit, offset.
+// number/current tenant name), status (enabled|disabled), lease_status
+// (rented|vacant, S3), limit, offset.
 func (s *Server) handleAppListAssets(w http.ResponseWriter, r *http.Request) {
 	svc, ok := s.appService(w)
 	if !ok {
@@ -23,6 +25,15 @@ func (s *Server) handleAppListAssets(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "invalid_status", "status 只能是 enabled 或 disabled")
 		return
 	}
+	leaseStatus := strings.TrimSpace(r.URL.Query().Get("lease_status"))
+	switch leaseStatus {
+	case "", model.LeaseStatusRented, model.LeaseStatusVacant:
+	default:
+		writeError(w, http.StatusBadRequest, "invalid_lease_status",
+			"lease_status 只能是 rented 或 vacant")
+		return
+	}
+	f.LeaseStatus = leaseStatus
 	items, err := svc.ListAssets(r.Context(), f)
 	if err != nil {
 		s.internalError(w, "list assets", err)

@@ -1,6 +1,6 @@
 // 合同台账列设置（te-iuns4）：12 个租赁动态字段在台账里默认不建列，只显示
 // 关键列（合同编号/年度/合同名称/合同类型/相对方/金额/签订日期/租赁起租日/
-// 租赁到期日/状态），1440 宽屏无横向溢出；「列设置」勾选动态列即时出现、
+// 租赁到期日/剩余天数/状态），1440 宽屏无横向溢出；「列设置」勾选动态列即时出现、
 // 刷新后保持；「恢复默认」清掉本机偏好后动态列消失。未勾选的字段仍在合同
 // 编辑表单中（模板与 Excel 导出同理由服务端字段定义驱动）。
 // 只驱动发布形态 tengshou-cli serve；数据经页面接口准备，断言走界面。
@@ -39,6 +39,7 @@ const KEY_COLUMNS: Array<{ key: string; label: string }> = [
   { key: "signed_on", label: "签订日期" },
   { key: "lease_start", label: "租赁起租日" },
   { key: "lease_end", label: "租赁到期日" },
+  { key: "days_remaining", label: "剩余天数" },
   { key: "status", label: "状态" },
 ];
 
@@ -256,7 +257,7 @@ test.describe("合同台账列设置", () => {
         const keyCheckboxes = KEY_COLUMNS.map((column) =>
           dialog.locator(`[data-column-key="${column.key}"]`),
         );
-        // 取消除合同编号外的 9 个关键列后，台账只剩合同编号一列。
+        // 取消除合同编号外的其余关键列后，台账只剩合同编号一列。
         for (const checkbox of keyCheckboxes.slice(1)) {
           await checkbox.uncheck();
         }

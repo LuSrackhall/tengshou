@@ -49,6 +49,17 @@
 合同到期不会自动释放房产（决策 D4），只产生只读提醒 `expiry_state`
 （`expiring`：30 天内到期；`expired`：已到期未续签）。
 
+**倒计时与在租视图（S3）**：读取路径还派生两组只读字段，不落库。
+合同：`days_remaining` = 租赁到期日 − 今天（仅生效合同且有到期日；到期当天
+为 0，已过期为负数，逐日递减）。资产：`current_contract_id/no`、
+`current_party_b_name`、`current_lease_end` 取生效合同中到期最早的一份
+（无到期日排后）；`days_remaining` 同口径；`active_contract_count` 暴露历史
+冲突（>1 表示同一资产有多份生效合同）；`vacant_days` 按最近一次终止日期
+起算（仅空置且存在终止记录）；`current_asset_amount` 为当前合同快照中该
+资产的全额应收（手工/旧合同无快照时为 0）。资产列表支持 `lease_status`
+（rented/vacant）筛选，关键词同时匹配当前租户名称；合同列表关键词同时
+匹配关联资产名称（`contract_assets` 关联优先，`contracts.asset_id` 兜底）。
+
 **合同生命周期（v0.2，迁移 `0012`）**：状态机为
 `draft` / `active` / `terminated` / `archived`。终止是显式动作，必须记录终止日期
 （`terminated_on`）与原因（`termination_reason`：early 提前退租 / void 作废 /

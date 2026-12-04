@@ -189,12 +189,13 @@ func TestSignatureSessionFlow(t *testing.T) {
 		// 干度封顶 0.6，墨芯常驻不再断芯（墨芯 alpha 1 - 0.3 * dry）。
 		// te-jojuj v8 笔毫纵向连续：笔毫长度按盖章步长兜底（hairLen），
 		// 快写时相邻印章仍首尾相接，不再退化成横向短横线。
-		// te-saebf v9 急弯方向渐变：转角后前 3 个盖章步长内笔毫方向从上一段
-		// 方向按里程 smoothstep 过渡到本段方向（anglePrev + dAng * k）。
+		// te-8sc2z v10 急弯方向限速（取代 v9 的按段重启 3 步长渐变）：每个
+		// 印章最多转向 TURN_PER_STAMP（15°），方向状态挂 stroke.dirAng 跨折线
+		// 段连续，急弯自动铺开成扇面（转角越大扇面越长）。
 		"nibRatio: 0.62", "slowW: 6.6, fastW: 3.5", "inkWearCss: 520",
 		"dryStart: 0.9, dryEnd: 2.2", "1 - 0.3 * dry",
 		"hairLen = Math.max(br * 1.8, stepDev * 0.7)",
-		"anglePrev + dAng * k",
+		"TURN_PER_STAMP = Math.PI / 12",
 	} {
 		if !strings.Contains(padJS.Body.String(), want) {
 			t.Fatalf("sign pad asset missing %q", want)

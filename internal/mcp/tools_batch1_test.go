@@ -670,3 +670,48 @@ func TestPartyDocumentTools(t *testing.T) {
 		t.Fatalf("rep_party_id after clear = %q", cleared.RepPartyID)
 	}
 }
+
+// TestAssetToolsRent pins the MCP rent passthrough (S1): tengshou_update_asset
+// accepts rent_scheme and the three amounts, omitted fields keep their values,
+// and the values round-trip through get.
+func TestAssetToolsRent(t *testing.T) {
+	env := newTestEnv(t, true)
+	srv := serverFor(t, env)
+	ctx := context.Background()
+
+	asset := &model.Asset{Name: "租金方案房产", Enabled: true}
+	if err := env.store.PutAsset(ctx, asset); err != nil {
+		t.Fatal(err)
+	}
+
+	updated := callToolJSON(t, srv, toolUpdateAsset, map[string]any{
+		"id": asset.ID, "rent_scheme": "daily_to_month", "daily_rent": 150.5,
+	})
+	item := updated["item"].(map[string]any)
+	if item["rent_scheme"] != "daily_to_month" || item["daily_rent"] != 150.5 {
+		t.Fatalf("rent update = %v", item)
+	}
+
+	// 省略租金字段的部分更新保持原值。
+	renamed := callToolJSON(t, srv, toolUpdateAsset, map[string]any{
+		"id": asset.ID, "name": "租金方案房产（改名）",
+	})
+	renamedItem := renamed["item"].(map[string]any)
+	if renamedItem["name"] != "租金方案房产（改名）" ||
+		renamedItem["rent_scheme"] != "daily_to_month" || renamedItem["daily_rent"] != 150.5 {
+		t.Fatalf("partial update lost rent: %v", renamedItem)
+	}
+
+	// 非法方案被服务端 422 拒绝并经 MCP 透传。
+	text, isError := callTool(t, srv, toolUpdateAsset, map[string]any{
+		"id": asset.ID, "rent_scheme": "weekly",
+	})
+	if !isError || !strings.Contains(text, "租金方案") {
+		t.Fatalf("invalid rent scheme: isError=%v text=%s", isError, text)
+	}
+
+	got := callToolJSON(t, srv, toolGetAsset, map[string]any{"id": asset.ID})
+	if got["rent_scheme"] != "daily_to_month" || got["daily_rent"] != 150.5 {
+		t.Fatalf("get rent = %v", got)
+	}
+}

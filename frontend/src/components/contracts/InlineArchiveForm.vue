@@ -28,8 +28,10 @@ import {
   applicableAssetFields,
   collectAssetInput,
   missingRequiredFields,
+  rentFieldErrors,
   syncAssetControlValues,
 } from "../assets/form";
+import AssetRentFields from "../assets/AssetRentFields.vue";
 import {
   collectPartyInput,
   missingPartyRequiredFields,
@@ -119,7 +121,8 @@ function missingRequired(): ApiFieldError[] {
       ...missingPartyDocumentErrors(documentRows.value, true),
     ];
   }
-  return missingRequiredFields(displayFields.value, values);
+  // 内联新建资产与档案页同口径：租金金额必须是非负数字（S1）。
+  return [...missingRequiredFields(displayFields.value, values), ...rentFieldErrors(values)];
 }
 
 async function scrollToErrors(): Promise<void> {
@@ -212,6 +215,17 @@ function onOptionalToggle(event: Event): void {
         :required-note="requiredNote(field)"
         :model-value="values[field.key] ?? ''"
         @update:model-value="values[field.key] = $event"
+      />
+    </div>
+    <!-- 内联新建资产也要配租金方案（S1）：否则自动计价合同（S2）无法取价。 -->
+    <div v-if="entity === 'asset' && displayFields.length" class="form-grid">
+      <AssetRentFields
+        :id-prefix="idPrefix"
+        :invalid="invalidKeys"
+        v-model:scheme="values.rent_scheme"
+        v-model:monthly-rent="values.monthly_rent"
+        v-model:daily-rent="values.daily_rent"
+        v-model:annual-rent="values.annual_rent"
       />
     </div>
     <div v-if="entity === 'party'">

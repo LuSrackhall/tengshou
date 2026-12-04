@@ -198,6 +198,15 @@ type Party struct {
 	UpdatedAt           time.Time `json:"updated_at"`
 }
 
+// Rent schemes for an asset (S1 / REQ-001 ASSET-1): every asset picks one of
+// the three monthly-rent calculations; new and legacy assets default to the
+// standard natural month.
+const (
+	RentSchemeNaturalMonth  = "natural_month"  // 标准月租（默认）：按 monthly_rent 计
+	RentSchemeDailyToMonth  = "daily_to_month" // 日租折月：日租 × 当月实际天数
+	RentSchemeAnnualAverage = "annual_average" // 年租平摊：年租 ÷ 12，残月按日租
+)
+
 // Asset is one rentable property record (v0.2: houses only). The kernel keeps
 // only identity (name); address, room number, area and note are ordinary
 // dynamic fields stored in Data under their field keys, exactly like
@@ -215,6 +224,15 @@ type Asset struct {
 	// kernel column.
 	Data    map[string]any `json:"data"`
 	Enabled bool           `json:"enabled"`
+	// RentScheme / MonthlyRent / DailyRent / AnnualRent are the monthly-rent
+	// configuration (S1). All three amounts are kept regardless of the active
+	// scheme so switching schemes never loses what was typed; the scheme alone
+	// decides which amounts the billing engine (S2) reads. Zero amounts are
+	// omitted from JSON so legacy readers see no new keys on unpriced assets.
+	RentScheme  string  `json:"rent_scheme,omitempty"`
+	MonthlyRent float64 `json:"monthly_rent,omitempty"`
+	DailyRent   float64 `json:"daily_rent,omitempty"`
+	AnnualRent  float64 `json:"annual_rent,omitempty"`
 	// LeaseStatus is rented or vacant. It is derived from contracts; the
 	// contract→asset link lands in a follow-up bead, so until then every asset
 	// is vacant (no contract can reference it yet).

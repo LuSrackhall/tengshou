@@ -209,6 +209,14 @@ button:disabled { opacity: .55; cursor: not-allowed; }
 .field.check-field .check { display: flex; align-items: center; gap: 8px; cursor: pointer; }
 .field.check-field input[type="checkbox"] { width: auto; margin: 0; }
 
+/* 资产租金方案（S1）：三选一单选 + 按方案显示的金额输入，选项说明换行缩进。 */
+.rent-section .rent-schemes { display: flex; flex-direction: column; gap: 8px; }
+.rent-scheme-option { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; cursor: pointer; }
+.rent-scheme-option input[type="radio"] { width: auto; margin: 0; }
+.rent-scheme-option .rent-scheme-label { font-weight: 600; }
+.rent-scheme-option .help { flex-basis: 100%; margin-left: 22px; }
+.rent-section .rent-help { margin-top: 10px; font-size: 12.5px; color: var(--muted); }
+
 /* 校验定位（te-oirel）：顶部汇总条之外的字段级红框；data-key 由控件根节点提供。 */
 .field.field-invalid > label { color: var(--danger); }
 .field.field-invalid input,

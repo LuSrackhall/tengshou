@@ -25,6 +25,9 @@ func (s *Store) PutAsset(ctx context.Context, a *model.Asset) error {
 	if a.AssetType == "" {
 		a.AssetType = model.AssetTypeHouse
 	}
+	if a.RentScheme == "" {
+		a.RentScheme = model.RentSchemeNaturalMonth
+	}
 	now := model.Now()
 	if a.CreatedAt.IsZero() {
 		a.CreatedAt = now
@@ -35,14 +38,21 @@ func (s *Store) PutAsset(ctx context.Context, a *model.Asset) error {
 		return err
 	}
 	_, err = s.db.ExecContext(ctx, `
-		INSERT INTO assets (id, asset_type, name, data_json, enabled, created_at, updated_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?)
+		INSERT INTO assets (id, asset_type, name, data_json, enabled,
+			rent_scheme, monthly_rent, daily_rent, annual_rent, created_at, updated_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT(id) DO UPDATE SET
 			asset_type = excluded.asset_type, name = excluded.name,
 			data_json = excluded.data_json,
-			enabled = excluded.enabled, updated_at = excluded.updated_at`,
+			enabled = excluded.enabled,
+			rent_scheme = excluded.rent_scheme,
+			monthly_rent = excluded.monthly_rent,
+			daily_rent = excluded.daily_rent,
+			annual_rent = excluded.annual_rent,
+			updated_at = excluded.updated_at`,
 		a.ID, a.AssetType, a.Name, string(data),
-		boolInt(a.Enabled), formatTime(a.CreatedAt), formatTime(a.UpdatedAt))
+		boolInt(a.Enabled), a.RentScheme, a.MonthlyRent, a.DailyRent, a.AnnualRent,
+		formatTime(a.CreatedAt), formatTime(a.UpdatedAt))
 	if err != nil {
 		return fmt.Errorf("put asset: %w", err)
 	}

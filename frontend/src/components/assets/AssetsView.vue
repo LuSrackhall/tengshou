@@ -5,7 +5,8 @@
 //
 // 字段架构（te-pqv67）：只有名称是内核列；表单与台账都按资产字段定义
 // （entity=asset）渲染，地址、房号、面积、备注与自定义字段一样读 data。
-// 台账列由字段页的「出现在台账」开关决定，派生状态列固定追加在末尾。
+// 台账列由字段页的「出现在台账」开关决定，随后固定追加租金（S1，方案 +
+// 金额）、派生状态与操作列。
 //
 // 实时刷新：shell/realtime.ts 收到变更后派发 tengshou:data-changed，本组件
 // 据此重取资产与字段定义，外部（后续 MCP/agent）写入数秒内可见。
@@ -31,6 +32,7 @@ import {
   enabledLabel,
   hasActiveFilter,
   leaseStatusLabel,
+  rentSummary,
 } from "./format";
 
 const assets = ref<Asset[]>([]);
@@ -203,6 +205,7 @@ onBeforeUnmount(() => {
           <thead>
             <tr>
               <th v-for="field in tableFields" :key="field.key">{{ field.label }}</th>
+              <th>租金</th>
               <th>租赁状态</th>
               <th>状态</th>
               <th>操作</th>
@@ -215,6 +218,7 @@ onBeforeUnmount(() => {
                 :key="field.key"
                 :class="{ wrap: field.type === 'longtext' || field.key === 'address' }"
               >{{ assetFieldValue(asset, field) }}</td>
+              <td class="wrap">{{ rentSummary(asset) }}</td>
               <td>
                 <span class="badge" :class="asset.lease_status === 'rented' ? 'active' : 'archived'">
                   {{ leaseStatusLabel(asset.lease_status) }}
@@ -237,7 +241,7 @@ onBeforeUnmount(() => {
               </td>
             </tr>
             <tr v-if="!assets.length">
-              <td class="empty" :colspan="tableFields.length + 3">{{ emptyText }}</td>
+              <td class="empty" :colspan="tableFields.length + 4">{{ emptyText }}</td>
             </tr>
           </tbody>
         </template>

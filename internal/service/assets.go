@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"fmt"
+	"math"
 	"sort"
 	"strings"
 
@@ -21,6 +22,13 @@ type AssetInput struct {
 	Name      string         `json:"name"`
 	Data      map[string]any `json:"data"`
 	Enabled   *bool          `json:"enabled"`
+	// 租金方案与三种方案的金额（S1 / REQ-001）。指针区分「未提交」与
+	// 「显式 0」：旧客户端、停用/启用这类部分更新不带租金字段，服务端保持
+	// 原值；表单总是提交全部四项，切换方案不丢已填金额。
+	RentScheme  *string  `json:"rent_scheme"`
+	MonthlyRent *float64 `json:"monthly_rent"`
+	DailyRent   *float64 `json:"daily_rent"`
+	AnnualRent  *float64 `json:"annual_rent"`
 }
 
 // assetFieldLabels 是资产档案变更记录的字段中文名：内核列由固定映射提供，
@@ -30,6 +38,12 @@ func (s *Service) assetFieldLabels(ctx context.Context) map[string]string {
 		"asset_type": "资产类型",
 		"name":       "名称",
 		"enabled":    "启用状态",
+		// 变更记录里租金方案与金额合并成一条「租金方案与金额」展示值。
+		"rent":         "租金方案与金额",
+		"rent_scheme":  "租金方案",
+		"monthly_rent": "月租金",
+		"daily_rent":   "日租金",
+		"annual_rent":  "年租金",
 	}
 	for key, label := range s.fieldLabels(ctx, model.FieldEntityAsset) {
 		labels[key] = label
@@ -117,6 +131,7 @@ func (s *Service) buildAsset(ctx context.Context, in AssetInput, existing *model
 	if in.Enabled != nil {
 		asset.Enabled = *in.Enabled
 	}
+	applyAssetRent(in, &asset, validation)
 	// 动态字段：仅校验与当前资产类型匹配的定义；未知键拒绝，类型/必填与
 	// 合同、相对方同口径。名称是唯一的内核字段（系统必填锁定），其余字段
 	// （含默认的地址 / 房号 / 面积 / 备注）的必填由用户在字段页配置。
@@ -192,6 +207,84 @@ func normalizeAssetType(kind string) (string, bool) {
 	return "", false
 }
 
+// normalizeRentScheme accepts the three monthly-rent schemes (S1) and the
+// empty default (标准月租).
+func normalizeRentScheme(scheme string) (string, bool) {
+	switch strings.TrimSpace(scheme) {
+	case "", model.RentSchemeNaturalMonth:
+		return model.RentSchemeNaturalMonth, true
+	case model.RentSchemeDailyToMonth:
+		return model.RentSchemeDailyToMonth, true
+	case model.RentSchemeAnnualAverage:
+		return model.RentSchemeAnnualAverage, true
+	}
+	return "", false
+}
+
+// applyAssetRent normalizes the rent scheme and validates the three amounts
+// (S1): finite, non-negative and rounded to two decimals. Amounts may stay 0
+// (legacy / self-use assets); auto-priced contracts require > 0 per scheme
+// when signing (S2). Unsubmitted (nil) fields keep the existing values so old
+// clients and partial updates never wipe rent.
+func applyAssetRent(in AssetInput, asset *model.Asset, validation *ValidationErrors) {
+	if in.RentScheme != nil {
+		scheme, ok := normalizeRentScheme(*in.RentScheme)
+		if !ok {
+			validation.add("rent_scheme", "租金方案", "请选择 标准月租 / 日租折月 / 年租平摊")
+		} else {
+			asset.RentScheme = scheme
+		}
+	}
+	if asset.RentScheme == "" {
+		asset.RentScheme = model.RentSchemeNaturalMonth
+	}
+	applyRentAmount(in.MonthlyRent, "monthly_rent", "月租金", &asset.MonthlyRent, validation)
+	applyRentAmount(in.DailyRent, "daily_rent", "日租金", &asset.DailyRent, validation)
+	applyRentAmount(in.AnnualRent, "annual_rent", "年租金", &asset.AnnualRent, validation)
+}
+
+func applyRentAmount(in *float64, field, label string, dst *float64, validation *ValidationErrors) {
+	if in == nil {
+		return
+	}
+	if math.IsNaN(*in) || math.IsInf(*in, 0) || *in < 0 {
+		validation.add(field, label, "必须是非负数字")
+		return
+	}
+	*dst = math.Round(*in*100) / 100
+}
+
+// rentSchemeLabel renders a scheme's Chinese label for change-log summaries.
+func rentSchemeLabel(scheme string) string {
+	switch scheme {
+	case model.RentSchemeDailyToMonth:
+		return "日租折月"
+	case model.RentSchemeAnnualAverage:
+		return "年租平摊"
+	default:
+		return "标准月租"
+	}
+}
+
+// rentDisplayValue renders the active scheme with its amounts as one change-log
+// value, e.g. 标准月租 3,000.00 元 / 日租折月 150.00 元/天 /
+// 年租平摊 36,000.00 元/年 + 150.00 元/天.
+func rentDisplayValue(asset *model.Asset) string {
+	scheme := asset.RentScheme
+	if scheme == "" {
+		scheme = model.RentSchemeNaturalMonth
+	}
+	switch scheme {
+	case model.RentSchemeDailyToMonth:
+		return fmt.Sprintf("%s %s 元/天", rentSchemeLabel(scheme), formatMoneyValue(asset.DailyRent))
+	case model.RentSchemeAnnualAverage:
+		return fmt.Sprintf("%s %s 元/年 + %s 元/天", rentSchemeLabel(scheme),
+			formatMoneyValue(asset.AnnualRent), formatMoneyValue(asset.DailyRent))
+	default:
+		return fmt.Sprintf("%s %s 元", rentSchemeLabel(scheme), formatMoneyValue(asset.MonthlyRent))
+	}
+}
+
 func assetTypeLabel(kind string) string {
 	if kind == model.AssetTypeHouse {
 		return "房产"
@@ -208,6 +301,8 @@ func (s *Service) assetValues(ctx context.Context, asset *model.Asset) map[strin
 		"asset_type": assetTypeLabel(asset.AssetType),
 		"name":       asset.Name,
 		"enabled":    enabled,
+		// 方案与金额合成一条展示值进入变更记录（见 assetFieldLabels）。
+		"rent": rentDisplayValue(asset),
 	}
 	fields, err := s.rd.ListFieldDefinitions(ctx, model.FieldEntityAsset, true)
 	if err != nil {

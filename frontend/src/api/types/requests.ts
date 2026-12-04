@@ -22,7 +22,7 @@ import type {
   YearCount,
 } from "./common";
 import type { DocumentKind, DocumentStatus } from "./documents";
-import type { AssetType } from "./assets";
+import type { AssetType, RentScheme } from "./assets";
 import type {
   ContractStatus,
   FieldDefinition,
@@ -73,6 +73,12 @@ export interface AssetInput {
   data?: Record<string, unknown>;
   /** 不传时保持原启用状态（停用/启用是显式动作）。 */
   enabled?: boolean;
+  /** 月租计价方案（S1）；省略保持原值，新建默认 natural_month。 */
+  rent_scheme?: RentScheme;
+  /** 三种方案金额（元，非负，服务端保留两位小数）；省略保持原值。 */
+  monthly_rent?: number;
+  daily_rent?: number;
+  annual_rent?: number;
 }
 
 // ---------- 合同 ----------

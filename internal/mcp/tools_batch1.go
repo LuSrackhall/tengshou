@@ -45,14 +45,14 @@ const (
 func batch1ToolDefinitions() []toolDefinition {
 	return []toolDefinition{
 		readTool(toolListAssets, "查询资产档案",
-			"查询资产档案（三方法律关系的第三方），可按名称 / 地址 / 房号搜索并分页；返回资产类型、启用状态、租赁状态与字段值 data（地址、房号、面积、备注等普通字段都在 data 中）。",
+			"查询资产档案（三方法律关系的第三方），可按名称 / 地址 / 房号搜索并分页；返回资产类型、启用状态、租赁状态、月租方案（rent_scheme）与对应租金（monthly_rent / daily_rent / annual_rent）以及字段值 data（地址、房号、面积、备注等普通字段都在 data 中）。",
 			objectSchema(map[string]any{
 				"q":      stringProp("关键词（名称 / 地址 / 房号）"),
 				"limit":  intProp("每页条数，1～500，默认 50"),
 				"offset": intProp("偏移量，默认 0"),
 			}, nil)),
 		readTool(toolGetAsset, "读取资产档案",
-			"读取单个资产档案：类型、名称、启用状态、租赁状态与字段值 data（地址、房号、面积、备注等普通字段都在 data 中）。",
+			"读取单个资产档案：类型、名称、启用状态、租赁状态、月租方案（rent_scheme）与对应租金（monthly_rent / daily_rent / annual_rent）以及字段值 data（地址、房号、面积、备注等普通字段都在 data 中）。",
 			objectSchema(map[string]any{
 				"id": stringProp("资产档案 id"),
 			}, []string{"id"})),
@@ -114,13 +114,17 @@ func batch1ToolDefinitions() []toolDefinition {
 				"confirm": boolProp("必须显式为 true，表示用户已确认删除这份档案"),
 			}, []string{"id", "confirm"})),
 		writeTool(toolUpdateAsset, "修改资产档案",
-			"修改既有资产档案：只覆盖调用方提供的字段，未提供的字段保持原值。地址、房号、面积、备注等普通字段随 data 修改（浅合并，值为 null 删除该键）；enabled 控制启用 / 停用。写操作以 actor=tengshou-mcp 记入变更记录。",
+			"修改既有资产档案：只覆盖调用方提供的字段，未提供的字段保持原值。地址、房号、面积、备注等普通字段随 data 修改（浅合并，值为 null 删除该键）；enabled 控制启用 / 停用；rent_scheme 为月租计价方案（natural_month 标准月租，默认 / daily_to_month 日租折月 / annual_average 年租平摊），monthly_rent / daily_rent / annual_rent 为对应方案金额（元，非负，保留两位小数），租金用于签约时自动计价。写操作以 actor=tengshou-mcp 记入变更记录。",
 			objectSchema(map[string]any{
-				"id":         stringProp("资产档案 id"),
-				"asset_type": enumProp("house", "资产类型；目前只支持房产"),
-				"name":       stringProp("名称"),
-				"data":       map[string]any{"type": "object", "additionalProperties": true, "description": "资产字段值（地址、房号、面积、备注等普通字段也在这里），浅合并；值为 null 删除该键"},
-				"enabled":    boolProp("是否启用（停用的房产不参与新建合同选择）"),
+				"id":           stringProp("资产档案 id"),
+				"asset_type":   enumProp("house", "资产类型；目前只支持房产"),
+				"name":         stringProp("名称"),
+				"data":         map[string]any{"type": "object", "additionalProperties": true, "description": "资产字段值（地址、房号、面积、备注等普通字段也在这里），浅合并；值为 null 删除该键"},
+				"enabled":      boolProp("是否启用（停用的房产不参与新建合同选择）"),
+				"rent_scheme":  enumProp("natural_month", "daily_to_month", "annual_average", "月租计价方案：标准月租（默认）/ 日租折月 / 年租平摊；省略保持原值"),
+				"monthly_rent": numberProp("月租金（元），标准月租方案使用；非负，保留两位小数；省略保持原值"),
+				"daily_rent":   numberProp("日租金（元/天），日租折月 / 年租平摊方案使用；非负，保留两位小数；省略保持原值"),
+				"annual_rent":  numberProp("年租金（元/年），年租平摊方案使用；非负，保留两位小数；省略保持原值"),
 			}, []string{"id"})),
 		destructiveTool(toolDeleteAsset, "删除资产档案",
 			"删除未被合同引用的资产档案。被引用时服务端返回 in_use 原样透传，应改用停用。必须由用户确认后以 confirm=true 调用，否则拒绝。写操作以 actor=tengshou-mcp 记入变更记录。",
@@ -369,11 +373,15 @@ type assetWire struct {
 }
 
 type updateAssetArgs struct {
-	ID        string         `json:"id"`
-	AssetType *string        `json:"asset_type"`
-	Name      *string        `json:"name"`
-	Data      map[string]any `json:"data"`
-	Enabled   *bool          `json:"enabled"`
+	ID          string         `json:"id"`
+	AssetType   *string        `json:"asset_type"`
+	Name        *string        `json:"name"`
+	Data        map[string]any `json:"data"`
+	Enabled     *bool          `json:"enabled"`
+	RentScheme  *string        `json:"rent_scheme"`
+	MonthlyRent *float64       `json:"monthly_rent"`
+	DailyRent   *float64       `json:"daily_rent"`
+	AnnualRent  *float64       `json:"annual_rent"`
 }
 
 func (s *Server) toolUpdateAsset(ctx context.Context, args json.RawMessage) (json.RawMessage, error) {
@@ -408,6 +416,20 @@ func (s *Server) toolUpdateAsset(ctx context.Context, args json.RawMessage) (jso
 	}
 	if in.Enabled != nil {
 		payload["enabled"] = *in.Enabled
+	}
+	// 租金字段只在显式提供时提交；省略时服务端保持原值（AssetInput 用指针
+	// 区分未提交与显式 0），因此不需要像 name/enabled 那样回填既有值。
+	if in.RentScheme != nil {
+		payload["rent_scheme"] = strings.TrimSpace(*in.RentScheme)
+	}
+	if in.MonthlyRent != nil {
+		payload["monthly_rent"] = *in.MonthlyRent
+	}
+	if in.DailyRent != nil {
+		payload["daily_rent"] = *in.DailyRent
+	}
+	if in.AnnualRent != nil {
+		payload["annual_rent"] = *in.AnnualRent
 	}
 	if in.Data != nil {
 		// 服务层在既有 data 上浅合并；值为 null 的键会被删除。

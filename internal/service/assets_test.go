@@ -3,6 +3,7 @@ package service_test
 import (
 	"context"
 	"errors"
+	"math"
 	"strings"
 	"testing"
 
@@ -189,6 +190,132 @@ func TestAssetValidation(t *testing.T) {
 	var businessErr *service.Error
 	if !errors.As(err, &businessErr) || businessErr.Code != "not_found" {
 		t.Fatalf("update missing err = %v, want not_found", err)
+	}
+}
+
+// TestAssetRentSchemes covers the S1 rent contract (REQ-001 ASSET-1/2/4):
+// the three monthly-rent schemes with a natural-month default, two-decimal
+// non-negative amounts, amounts kept across scheme switches and partial
+// updates, and change-log rows carrying the rent summary.
+func TestAssetRentSchemes(t *testing.T) {
+	svc, rd, _ := openService(t)
+	ctx := context.Background()
+	strPtr := func(v string) *string { return &v }
+	floatPtr := func(v float64) *float64 { return &v }
+
+	// 新建不传租金：默认标准月租 0（旧资产口径一致）。
+	asset, _, err := svc.SaveAsset(ctx, service.AssetInput{Name: "默认租金房产"})
+	if err != nil {
+		t.Fatalf("save default asset: %v", err)
+	}
+	if asset.RentScheme != model.RentSchemeNaturalMonth ||
+		asset.MonthlyRent != 0 || asset.DailyRent != 0 || asset.AnnualRent != 0 {
+		t.Fatalf("default rent = %#v", asset)
+	}
+	stored, err := rd.GetAsset(ctx, asset.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if stored.RentScheme != model.RentSchemeNaturalMonth {
+		t.Fatalf("stored scheme = %q, want natural_month", stored.RentScheme)
+	}
+
+	// 三种方案都能保存；金额四舍五入到两位小数。
+	updated, _, err := svc.SaveAsset(ctx, service.AssetInput{
+		ID: asset.ID, Name: asset.Name,
+		RentScheme: strPtr(model.RentSchemeDailyToMonth),
+		DailyRent:  floatPtr(150.456),
+	})
+	if err != nil {
+		t.Fatalf("save daily scheme: %v", err)
+	}
+	if updated.RentScheme != model.RentSchemeDailyToMonth || updated.DailyRent != 150.46 {
+		t.Fatalf("daily scheme = %#v", updated)
+	}
+	updated, _, err = svc.SaveAsset(ctx, service.AssetInput{
+		ID: asset.ID, Name: asset.Name,
+		RentScheme: strPtr(model.RentSchemeAnnualAverage),
+		AnnualRent: floatPtr(36000),
+		DailyRent:  floatPtr(150),
+	})
+	if err != nil {
+		t.Fatalf("save annual scheme: %v", err)
+	}
+	if updated.RentScheme != model.RentSchemeAnnualAverage ||
+		updated.AnnualRent != 36000 || updated.DailyRent != 150 {
+		t.Fatalf("annual scheme = %#v", updated)
+	}
+
+	// 切换方案只改当前方案金额，其余已填金额保留。
+	updated, _, err = svc.SaveAsset(ctx, service.AssetInput{
+		ID: asset.ID, Name: asset.Name,
+		RentScheme:  strPtr(model.RentSchemeNaturalMonth),
+		MonthlyRent: floatPtr(3000),
+	})
+	if err != nil {
+		t.Fatalf("switch back to natural month: %v", err)
+	}
+	if updated.MonthlyRent != 3000 || updated.DailyRent != 150 || updated.AnnualRent != 36000 {
+		t.Fatalf("scheme switch lost amounts: %#v", updated)
+	}
+
+	// 旧客户端/停用启用这类部分更新不带租金字段：保持原值。
+	renamed, _, err := svc.SaveAsset(ctx, service.AssetInput{ID: asset.ID, Name: "改名房产"})
+	if err != nil {
+		t.Fatalf("partial update: %v", err)
+	}
+	if renamed.RentScheme != model.RentSchemeNaturalMonth ||
+		renamed.MonthlyRent != 3000 || renamed.DailyRent != 150 || renamed.AnnualRent != 36000 {
+		t.Fatalf("partial update lost rent: %#v", renamed)
+	}
+
+	// 非法方案被拒。
+	_, _, err = svc.SaveAsset(ctx, service.AssetInput{Name: "坏方案", RentScheme: strPtr("weekly")})
+	var validation *service.ValidationErrors
+	if !errors.As(err, &validation) || validation.Items[0].Field != "rent_scheme" {
+		t.Fatalf("invalid scheme err = %v", err)
+	}
+
+	// 负金额与 NaN 被拒。
+	for _, amount := range []float64{-1, math.NaN()} {
+		_, _, err = svc.SaveAsset(ctx, service.AssetInput{
+			Name: "坏金额", MonthlyRent: floatPtr(amount),
+		})
+		if !errors.As(err, &validation) || validation.Items[0].Field != "monthly_rent" ||
+			!strings.Contains(validation.Items[0].Message, "非负") {
+			t.Fatalf("amount %v err = %v", amount, err)
+		}
+	}
+
+	// 变更记录包含租金方案与金额的展示值。
+	logs, err := rd.ListChangeLogs(ctx, store.ChangeFilter{
+		Entity: model.ChangeEntityAsset, EntityID: asset.ID, Limit: 50,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var rentRows []model.FieldChange
+	for _, entry := range logs.Items {
+		for _, change := range entry.Changes {
+			if change.Field == "rent" {
+				rentRows = append(rentRows, change)
+			}
+		}
+	}
+	if len(rentRows) == 0 {
+		t.Fatalf("change log has no rent rows: %+v", logs.Items)
+	}
+	joined := ""
+	for _, row := range rentRows {
+		if row.Label != "租金方案与金额" {
+			t.Fatalf("rent row label = %q", row.Label)
+		}
+		joined += row.Old + "→" + row.New + "\n"
+	}
+	for _, want := range []string{"日租折月 150.46 元/天", "年租平摊 36,000.00 元/年 + 150.00 元/天", "标准月租 3,000.00 元"} {
+		if !strings.Contains(joined, want) {
+			t.Fatalf("rent change rows missing %q: %s", want, joined)
+		}
 	}
 }
 

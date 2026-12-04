@@ -2,6 +2,8 @@
 //   - 控件值统一按字符串处理（input / textarea / select 的 value 语义）；
 //   - 只有名称是内核字段，映射固定列；地址、房号、面积、备注等普通字段与
 //     用户自定义字段一样进 data，空值同样提交，服务端据此清除该键；
+//   - 租金方案与三种金额（S1）也是内核字段：方案 + monthly_rent /
+//     daily_rent / annual_rent，提交时转成数字（空输入按 0）；
 //   - asset_type 固定 house（v0.2 只有房产），启用状态不在表单里改。
 
 import type {
@@ -9,9 +11,16 @@ import type {
   Asset,
   AssetInput,
   FieldDefinition,
+  RentScheme,
 } from "../../api/types";
 
 export type AssetFormValues = Record<string, string>;
+
+/** 表单里租金方案与金额的控件键（不是动态字段，不进 data）。 */
+export const RENT_SCHEME_KEY = "rent_scheme";
+export const RENT_AMOUNT_KEYS = ["monthly_rent", "daily_rent", "annual_rent"] as const;
+
+export const DEFAULT_RENT_SCHEME: RentScheme = "natural_month";
 
 /**
  * 「适用资产类型」过滤：空/缺省 = 全部类型，具体值只给该类型渲染。
@@ -68,6 +77,32 @@ export function syncAssetControlValues(
       values[field.key] = assetControlValue(field, asset);
     }
   }
+  syncRentControlValues(values, asset);
+}
+
+/**
+ * 租金方案与三种金额的控件初值（S1）：方案缺省标准月租，金额 0 显示为
+ * 空（占位 0.00），切换方案时已填值原样保留。
+ */
+export function syncRentControlValues(
+  values: AssetFormValues,
+  asset: Asset | null,
+): void {
+  const defaults: AssetFormValues = {
+    [RENT_SCHEME_KEY]: asset?.rent_scheme ?? DEFAULT_RENT_SCHEME,
+    monthly_rent: rentControlValue(asset?.monthly_rent),
+    daily_rent: rentControlValue(asset?.daily_rent),
+    annual_rent: rentControlValue(asset?.annual_rent),
+  };
+  for (const [key, value] of Object.entries(defaults)) {
+    if (!(key in values)) {
+      values[key] = value;
+    }
+  }
+}
+
+function rentControlValue(value: number | undefined): string {
+  return value === undefined || value === null || value === 0 ? "" : String(value);
 }
 
 /** 表单值转 AssetInput。 */
@@ -88,7 +123,52 @@ export function collectAssetInput(
     data[field.key] = value;
   }
   input.data = data;
+  // 租金四项总是提交：切换方案后未展示的金额也原样回传，服务端保存全部
+  // 已填金额（不因当前方案隐藏而丢失）。
+  input.rent_scheme = rentSchemeValue(values[RENT_SCHEME_KEY]);
+  input.monthly_rent = rentAmountValue(values.monthly_rent);
+  input.daily_rent = rentAmountValue(values.daily_rent);
+  input.annual_rent = rentAmountValue(values.annual_rent);
   return input;
+}
+
+function rentSchemeValue(raw: string | undefined): RentScheme {
+  const text = String(raw ?? "").trim();
+  if (text === "daily_to_month" || text === "annual_average") {
+    return text;
+  }
+  return DEFAULT_RENT_SCHEME;
+}
+
+/** 金额控件值转数字：空输入按 0，非法值也按 0（提交前由 rentFieldErrors 拦截）。 */
+function rentAmountValue(raw: string | undefined): number {
+  const text = String(raw ?? "").trim();
+  if (text === "") {
+    return 0;
+  }
+  const value = Number(text);
+  return Number.isFinite(value) ? value : 0;
+}
+
+/** 租金金额前端校验：非负数字（服务端仍会 422 复核并保留两位小数）。 */
+export function rentFieldErrors(values: AssetFormValues): ApiFieldError[] {
+  const errors: ApiFieldError[] = [];
+  const labels: Record<(typeof RENT_AMOUNT_KEYS)[number], string> = {
+    monthly_rent: "月租金",
+    daily_rent: "日租金",
+    annual_rent: "年租金",
+  };
+  for (const key of RENT_AMOUNT_KEYS) {
+    const text = String(values[key] ?? "").trim();
+    if (text === "") {
+      continue;
+    }
+    const value = Number(text);
+    if (!Number.isFinite(value) || value < 0) {
+      errors.push({ field: key, label: labels[key], message: "必须是非负数字" });
+    }
+  }
+  return errors;
 }
 
 /**
@@ -119,7 +199,7 @@ export function missingRequiredFields(
 /**
  * 停用/启用只切换 enabled，其余字段按当前档案回填，避免清空已有信息。
  * 普通字段 data 不回传：服务端更新会保留未提交的 data，回传反而会把
- * 已归档字段的旧键当成未知键。
+ * 已归档字段的旧键当成未知键。租金字段同理不回传，服务端保留原值。
  */
 export function toggleAssetInput(asset: Asset, enabled: boolean): AssetInput {
   return {

@@ -276,3 +276,95 @@ func TestAppAssetDynamicFields(t *testing.T) {
 		t.Fatalf("clear required validation = %v", fields)
 	}
 }
+
+// TestAppAssetRent covers the S1 rent contract end to end: create with a
+// scheme and amounts, read them back, keep rent on old-client updates that
+// omit the fields, and reject invalid schemes / negative amounts with field
+// errors.
+func TestAppAssetRent(t *testing.T) {
+	f := newFixture(t)
+
+	resp, body := f.appRequest(t, http.MethodPost, "/app/api/v1/assets", map[string]any{
+		"name":        "月租方案房产",
+		"rent_scheme": "daily_to_month",
+		"daily_rent":  150.456,
+	}, nil)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("create status = %d body=%s", resp.StatusCode, body)
+	}
+	created := decodeAppItem(t, body)
+	id, _ := created["id"].(string)
+	if id == "" {
+		t.Fatalf("missing id: %s", body)
+	}
+	if created["rent_scheme"] != "daily_to_month" || created["daily_rent"] != 150.46 {
+		t.Fatalf("created rent = %#v", created)
+	}
+
+	// GET 回读一致。
+	resp, body = f.appRequest(t, http.MethodGet, "/app/api/v1/assets/"+id, nil, nil)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("get status = %d body=%s", resp.StatusCode, body)
+	}
+	var fetched map[string]any
+	if err := json.Unmarshal(body, &fetched); err != nil {
+		t.Fatalf("decode get: %v body=%s", err, body)
+	}
+	if fetched["rent_scheme"] != "daily_to_month" || fetched["daily_rent"] != 150.46 {
+		t.Fatalf("fetched rent = %#v", fetched)
+	}
+
+	// 旧客户端更新不传租金字段：保持原值。
+	resp, body = f.appRequest(t, http.MethodPut, "/app/api/v1/assets/"+id, map[string]any{
+		"name": "月租方案房产（改名）",
+	}, nil)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("update status = %d body=%s", resp.StatusCode, body)
+	}
+	updated := decodeAppItem(t, body)
+	if updated["rent_scheme"] != "daily_to_month" || updated["daily_rent"] != 150.46 {
+		t.Fatalf("partial update lost rent: %#v", updated)
+	}
+
+	// 非法方案与负金额返回 422 字段错误。
+	validationFields := func(body []byte) map[string]string {
+		var payload struct {
+			Error struct {
+				Code   string `json:"code"`
+				Fields []struct {
+					Field   string `json:"field"`
+					Message string `json:"message"`
+				} `json:"fields"`
+			} `json:"error"`
+		}
+		if err := json.Unmarshal(body, &payload); err != nil {
+			t.Fatalf("decode validation: %v body=%s", err, body)
+		}
+		if payload.Error.Code != "validation" {
+			t.Fatalf("error code = %q body=%s", payload.Error.Code, body)
+		}
+		out := map[string]string{}
+		for _, field := range payload.Error.Fields {
+			out[field.Field] = field.Message
+		}
+		return out
+	}
+	resp, body = f.appRequest(t, http.MethodPut, "/app/api/v1/assets/"+id, map[string]any{
+		"name": "月租方案房产（改名）", "rent_scheme": "weekly",
+	}, nil)
+	if resp.StatusCode != http.StatusUnprocessableEntity {
+		t.Fatalf("invalid scheme status = %d body=%s", resp.StatusCode, body)
+	}
+	if fields := validationFields(body); fields["rent_scheme"] == "" {
+		t.Fatalf("invalid scheme validation = %v", fields)
+	}
+	resp, body = f.appRequest(t, http.MethodPut, "/app/api/v1/assets/"+id, map[string]any{
+		"name": "月租方案房产（改名）", "monthly_rent": -1,
+	}, nil)
+	if resp.StatusCode != http.StatusUnprocessableEntity {
+		t.Fatalf("negative rent status = %d body=%s", resp.StatusCode, body)
+	}
+	if fields := validationFields(body); !strings.Contains(fields["monthly_rent"], "非负") {
+		t.Fatalf("negative rent validation = %v", fields)
+	}
+}

@@ -16,8 +16,10 @@ import (
 //
 // Only the name is a kernel column. Address / room number / area / note are
 // ordinary asset fields stored in data_json, so the search clause reads those
-// two searchable keys back out of the JSON object.
-const assetColumns = `id, asset_type, name, data_json, enabled, created_at, updated_at,
+// two searchable keys back out of the JSON object. The rent columns (S1) are
+// kernel columns: one scheme plus the three scheme amounts.
+const assetColumns = `id, asset_type, name, data_json, enabled,
+	rent_scheme, monthly_rent, daily_rent, annual_rent, created_at, updated_at,
 	(SELECT COUNT(*) FROM contracts c WHERE c.asset_id = assets.id AND c.status = 'active')`
 
 func scanAsset(sc scanner) (model.Asset, error) {
@@ -27,11 +29,17 @@ func scanAsset(sc scanner) (model.Asset, error) {
 	var activeContracts int
 	var created, updated string
 	if err := sc.Scan(&a.ID, &a.AssetType, &a.Name, &dataJSON, &enabled,
+		&a.RentScheme, &a.MonthlyRent, &a.DailyRent, &a.AnnualRent,
 		&created, &updated, &activeContracts); err != nil {
 		return a, err
 	}
 	a.Data = parseJSONMap(dataJSON)
 	a.Enabled = enabled != 0
+	// 迁移 0021 之前写入的行理论上不存在；空方案按标准月租兜底，读取路径
+	// 永远返回一个合法方案。
+	if a.RentScheme == "" {
+		a.RentScheme = model.RentSchemeNaturalMonth
+	}
 	a.LeaseStatus = model.LeaseStatusVacant
 	if activeContracts > 0 {
 		a.LeaseStatus = model.LeaseStatusRented

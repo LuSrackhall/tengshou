@@ -16,6 +16,14 @@ export type AssetType = "house";
 /** 租赁状态：存在生效中且未终止的合同=在租，否则空置。 */
 export type LeaseStatus = "rented" | "vacant";
 
+/**
+ * 月租计价方案（S1 / REQ-001 ASSET-1）：三选一，默认标准月租。
+ * - natural_month 标准月租：按 monthly_rent 计；
+ * - daily_to_month 日租折月：日租 × 当月实际天数；
+ * - annual_average 年租平摊：年租 ÷ 12，残月按日租。
+ */
+export type RentScheme = "natural_month" | "daily_to_month" | "annual_average";
+
 export interface Asset {
   id: string;
   asset_type: AssetType;
@@ -23,6 +31,12 @@ export interface Asset {
   /** 资产字段值，键为字段定义的 key；地址、房号、面积、备注也在其中。 */
   data: Record<string, unknown>;
   enabled: boolean;
+  /** 月租计价方案；后端对历史资产按 natural_month 兜底，旧数据可能缺省。 */
+  rent_scheme?: RentScheme;
+  /** 三种方案的金额（元）；0 时后端 omitempty 省略，旧数据可能缺省。 */
+  monthly_rent?: number;
+  daily_rent?: number;
+  annual_rent?: number;
   lease_status: LeaseStatus;
   created_at: ISODateTime;
   updated_at: ISODateTime;

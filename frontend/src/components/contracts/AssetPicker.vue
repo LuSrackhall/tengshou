@@ -1,12 +1,13 @@
 <script setup lang="ts">
-// 租赁房产选择器：从资产档案搜索/选择，显示空置/在租与启用状态；
+// 租赁房产选择器：从资产档案搜索/选择，显示空置/在租、租金方案与金额
+// （S1）与启用状态；
 // 没有档案时可在合同表单内「新建房产档案」（te-oirel：与资产档案页同款
 // 动态字段，必填直出、非必填收进「更多字段（可选）」，applies_to=house
 // 字段才会出现）。选中后可用「查看档案信息」只读查看完整档案。
 // 在租/空置由后端按生效合同派生；地址、房号是普通资产字段，值从 data 读取。
 import { computed, ref } from "vue";
 import type { Asset, FieldDefinition } from "../../api/types";
-import { leaseStatusLabel } from "../assets/format";
+import { leaseStatusLabel, rentSummary } from "../assets/format";
 import ArchiveInfoDetails from "./ArchiveInfoDetails.vue";
 import InlineArchiveForm from "./InlineArchiveForm.vue";
 
@@ -64,7 +65,8 @@ const filtered = computed(() => {
 });
 
 function describe(asset: Asset): string {
-  const parts = [leaseStatusLabel(asset.lease_status)];
+  // 租赁状态 · 租金方案与金额（S1）· 地址 · 房号，列表项与已选卡片共用。
+  const parts = [leaseStatusLabel(asset.lease_status), rentSummary(asset)];
   const address = dataText(asset, "address");
   if (address) {
     parts.push(address);

@@ -3,7 +3,8 @@
 // 只有名称是内核字段（系统必填）；地址、房号、面积、备注与用户自定义字段
 // 一样是普通字段，值存 data，必填由用户在「字段」页配置，前端先校验、
 // 服务端 422 复核。在租/空置由合同派生，不在表单里维护；停用/启用是列表
-// 行上的独立动作。
+// 行上的独立动作。租金方案与金额（S1）是内核字段，由 AssetRentFields
+// 渲染在动态字段之前，切换方案不丢已填金额。
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from "vue";
 import { createAsset, updateAsset } from "../../api/endpoints";
 import type { Asset, AssetInput, FieldDefinition } from "../../api/types";
@@ -15,10 +16,12 @@ import {
   applicableAssetFields,
   collectAssetInput,
   missingRequiredFields,
+  rentFieldErrors,
   syncAssetControlValues,
   type AssetFormValues,
 } from "./form";
 import { formTitle } from "./format";
+import AssetRentFields from "./AssetRentFields.vue";
 
 const props = defineProps<{
   asset: Asset | null;
@@ -69,8 +72,12 @@ async function submit(): Promise<void> {
   if (saving.value) {
     return;
   }
-  // 必填前端先拦截：名称与后端同文案「不能为空」，自定义必填字段「必填」。
-  const missing = missingRequiredFields(applicableFields.value, values);
+  // 必填前端先拦截：名称与后端同文案「不能为空」，自定义必填字段「必填」；
+  // 租金金额非负数字同口径（服务端仍会 422 复核）。
+  const missing = [
+    ...missingRequiredFields(applicableFields.value, values),
+    ...rentFieldErrors(values),
+  ];
   if (missing.length) {
     showErrors(missing, "");
     return;
@@ -125,6 +132,14 @@ onBeforeUnmount(() => {
             <div v-else-if="errorText" class="form-errors">{{ errorText }}</div>
           </div>
           <div class="form-grid">
+            <AssetRentFields
+              id-prefix="asset"
+              :invalid="invalidKeys"
+              v-model:scheme="values.rent_scheme"
+              v-model:monthly-rent="values.monthly_rent"
+              v-model:daily-rent="values.daily_rent"
+              v-model:annual-rent="values.annual_rent"
+            />
             <DynamicFieldControl
               v-for="field in applicableFields"
               :key="field.key"

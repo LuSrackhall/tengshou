@@ -370,7 +370,8 @@
     // 等距重采样一段：固定设备步长插值采样，线宽在两端平滑值之间线性过渡。
     // 笔画样式由落笔时的 stroke.style 决定，一笔内不混用；毛笔的干湿程度按
     // 采样点的速度 EMA 平滑插值，重绘时可复现同一段飞白。
-    function stampSegment(a, b, withStartTaper, withEndTaper) {
+    // v9：急弯处笔毫方向渐变，转角后前 3 个盖章步长内由上一段方向过渡到本段方向。
+    function stampSegment(a, b, withStartTaper, withEndTaper, pux, puy) {
       var style = stroke ? stroke.style : DEFAULT_STYLE;
       var seed = stroke ? stroke.seed : 0;
       var dx = b.x - a.x;
@@ -379,6 +380,14 @@
       var ux = len > 0 ? dx / len : 1;
       var uy = len > 0 ? dy / len : 0;
       var step = Math.max(1, padScale * style.stampStepCss);
+      // v9：转角后前 3 个盖章步长内，笔毫方向从上一段方向平滑过渡到本段方向。
+      var hasPrev = typeof pux === "number" && typeof puy === "number" && (pux !== 0 || puy !== 0);
+      var angleSeg = Math.atan2(uy, ux);
+      var anglePrev = hasPrev ? Math.atan2(puy, pux) : angleSeg;
+      var dAng = angleSeg - anglePrev;
+      if (dAng > Math.PI) dAng -= Math.PI * 2;
+      else if (dAng < -Math.PI) dAng += Math.PI * 2;
+      var blendDev = step * 3;
       var count = Math.max(1, Math.ceil(len / step));
       var totalDist = stroke ? stroke.dist : b.dist;
       for (var i = 1; i <= count; i++) {
@@ -393,7 +402,11 @@
         }
         var sf = withStartTaper ? taperStart(style, dist) : 1;
         var ef = withEndTaper ? taperEnd(style, totalDist - dist) : 1;
-        stampOne(style, seed, a.x + dx * t, a.y + dy * t, w, sf, ef, ux, uy, dry, dist);
+        var along = len * t;
+        var k = along >= blendDev ? 1 : smoothstep(along / blendDev);
+        var ang = anglePrev + dAng * k;
+        stampOne(style, seed, a.x + dx * t, a.y + dy * t, w, sf, ef,
+          Math.cos(ang), Math.sin(ang), dry, dist);
       }
     }
 
@@ -461,7 +474,8 @@
       stroke.dist += dist / padScale;
       var point = { x: p.x, y: p.y, t: t, w: widthEMA, dist: stroke.dist, s: speedEMA };
       stroke.points.push(point);
-      stampSegment(lastPoint, point, true, false);
+      stampSegment(lastPoint, point, true, false, stroke.lastUx, stroke.lastUy);
+      if (dist > 0.01) { stroke.lastUx = dx / dist; stroke.lastUy = dy / dist; }
       lastPoint = point;
       lastTime = t;
     }
@@ -496,7 +510,13 @@
       stampOne(style, seed, pts[0].x, pts[0].y, pts[0].w,
         taperStart(style, 0), taperEnd(style, stroke.dist), hx / hl, hy / hl, 0, 0);
       for (var i = 1; i < pts.length; i++) {
-        stampSegment(pts[i - 1], pts[i], true, true);
+        var pux, puy;
+        if (i > 1) {
+          var qx = pts[i - 1].x - pts[i - 2].x, qy = pts[i - 1].y - pts[i - 2].y;
+          var ql = Math.sqrt(qx * qx + qy * qy);
+          if (ql > 0) { pux = qx / ql; puy = qy / ql; }
+        }
+        stampSegment(pts[i - 1], pts[i], true, true, pux, puy);
       }
     }
 

@@ -82,6 +82,11 @@ pdfcpu 使用 `api.PDFMultiWatermarkForReadSeeker` + `api.AddWatermarks`：套�
     （如「人民币壹仟伍佰元整」）。表单里每个金额字段都可保存一个手填覆盖
     （`contract.data.__amount_words__` / `__words__<金额字段键>`），覆盖优先
     于自动换算；这些保留键不进 Excel 台账，也不新增字段定义；
+  - `contract.assets`：多行**资产清单**（S2），每行形如
+    `1. 幸福里 501（幸福路 1 号，房号 501，面积 88.5 ㎡）：月租 3,000.00 元，本期应收 36,000.00 元`；
+    旧变量 `contract.asset_name` / `asset_address` / `asset_room_no` /
+    `asset_area` 取**第一件**资产，兼容旧模板；
+  - `contract.deposit`：押金金额（元），0 输出空串；
   - `contract.data.<动态字段键>`：B2 动态字段；
   - `party_a.<内核键>` / `party_b.<内核键>`：`name`、`kind`、`id_number`
     （`id_number` 是主证件号的兼容别名，运行时取 primary 证件号码）；

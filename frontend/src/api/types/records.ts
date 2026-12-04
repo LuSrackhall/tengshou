@@ -8,7 +8,7 @@
 // 字段名与 Go JSON tag 完全一致；omitempty 的字段在这里是可选属性。
 
 import type { ISODateTime } from "./common";
-import type { Asset } from "./assets";
+import type { Asset, RentScheme } from "./assets";
 import type { OutputDocument, Signature } from "./documents";
 
 // ---------- 相对方 ----------
@@ -80,6 +80,26 @@ export type TerminationReason = "early" | "void" | "other" | "renewal";
 /** 只读到期提醒：30 天内到期 / 已到期未续签；不影响状态与房产占用。 */
 export type ContractExpiryState = "expiring" | "expired";
 
+/** 计价方式（S2 / REQ-003）：manual 手工金额（存量合同），assets 按资产自动计价。 */
+export type ContractPricingMode = "manual" | "assets";
+
+/**
+ * 合同→资产关联快照（model.ContractAsset，S2）：签约时的租金快照与本次
+ * 租期的全额应收。asset 仅在详情读取时填充（列表可能为空）。
+ */
+export interface ContractAsset {
+  asset_id: string;
+  /** 选择顺序（台账/表单按 position 排序）。 */
+  position: number;
+  rent_scheme: RentScheme;
+  monthly_rent?: number;
+  daily_rent?: number;
+  annual_rent?: number;
+  /** 该资产在本次租期内的全额应收（快照）。 */
+  amount?: number;
+  asset?: Asset;
+}
+
 export interface Contract {
   id: string;
   contract_no: string;
@@ -88,8 +108,16 @@ export interface Contract {
   template_id?: string;
   party_a_id?: string;
   party_b_id?: string;
-  /** 租赁资产档案 id；v0.2 之前的历史合同可为空。 */
+  /** 租赁资产档案 id；v0.2 之前的历史合同可为空；多资产合同为第一件资产的镜像。 */
   asset_id?: string;
+  /** 合同资产关联快照（S2）；列表接口可能不加载。 */
+  assets?: ContractAsset[];
+  /** 计价方式（S2）：省略按 manual 处理（存量合同）。 */
+  pricing_mode?: ContractPricingMode;
+  /** 押金（元）；不进入合同金额与应收。 */
+  deposit?: number;
+  /** 提前终止结算应收；省略表示未结算或手工合同。 */
+  termination_receivable?: number;
   status: ContractStatus;
   /** 日期均为 YYYY-MM-DD。 */
   signed_on?: string;
@@ -116,8 +144,10 @@ export interface ContractDetail {
   contract: Contract;
   party_a?: Party;
   party_b?: Party;
-  /** 租赁资产档案（历史合同为空）。 */
+  /** 租赁资产档案（第一件关联资产；历史合同为空）。 */
   asset?: Asset;
+  /** 按 position 排序的完整资产档案列表（多资产合同，S2）。 */
+  assets?: Asset[];
   template?: Template;
   signatures: Signature[];
   seals: Seal[];

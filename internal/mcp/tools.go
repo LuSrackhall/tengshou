@@ -174,16 +174,18 @@ func toolDefinitions() []toolDefinition {
 				"data":         map[string]any{"type": "object", "additionalProperties": true, "description": "动态字段值，键必须已在字段定义中（电话、地址、备注等普通字段也在这里）"},
 			}, []string{"name"})),
 		writeTool(toolCreateContractDraft, "新建合同草稿",
-			"新建合同草稿（状态固定为 draft，后续由用户在桌面应用内确认）。编号省略时自动分配 HT-YYYY-NNNN；相对方可用 party_b_id 指定档案，或用 party_b 按名称自动建档。写操作以 actor=tengshou-mcp 记入变更记录。",
+			"新建合同草稿（状态固定为 draft，后续由用户在桌面应用内确认）。编号省略时自动分配 HT-YYYY-NNNN；相对方可用 party_b_id 指定档案，或用 party_b 按名称自动建档。asset_ids 多选资产时合同按资产自动计价，金额由服务端按资产档案的月租方案计算，amount 被忽略；asset_id 为单资产兼容字段。deposit 为押金（不进入合同金额）。写操作以 actor=tengshou-mcp 记入变更记录。",
 			objectSchema(map[string]any{
 				"title":       stringProp("合同名称"),
 				"year":        intProp("合同年度，例如 2026；省略时按签订日期或当前年度"),
 				"party_b_id":  stringProp("相对方（乙方）档案 id"),
 				"party_b":     stringProp("相对方（乙方）名称；档案不存在时自动建档"),
-				"asset_id":    stringProp("租赁资产档案 id（可为空；历史合同兼容）"),
+				"asset_id":    stringProp("租赁资产档案 id（单资产兼容字段；可为空）"),
+				"asset_ids":   map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "租赁资产档案 id 列表（多资产，按顺序保存）；提供时合同按资产自动计价，金额由服务端计算"},
+				"deposit":     numberProp("押金（元），非负，默认 0；不进入合同金额与应收"),
 				"lease_start": dateProp("租赁起租日 YYYY-MM-DD"),
 				"lease_end":   dateProp("租赁到期日 YYYY-MM-DD"),
-				"amount":      numberProp("金额（元），非负"),
+				"amount":      numberProp("金额（元），非负；仅手工金额合同（未选择资产）生效，自动计价合同忽略"),
 				"template_id": stringProp("模板 id"),
 				"signed_on":   dateProp("签订日期 YYYY-MM-DD"),
 				"contract_no": stringProp("自定义合同编号；省略时自动分配"),
@@ -583,6 +585,8 @@ type createContractDraftArgs struct {
 	PartyBID   string         `json:"party_b_id,omitempty"`
 	PartyB     string         `json:"party_b,omitempty"`
 	AssetID    string         `json:"asset_id,omitempty"`
+	AssetIDs   []string       `json:"asset_ids,omitempty"`
+	Deposit    float64        `json:"deposit,omitempty"`
 	LeaseStart string         `json:"lease_start,omitempty"`
 	LeaseEnd   string         `json:"lease_end,omitempty"`
 	Amount     float64        `json:"amount,omitempty"`
@@ -603,6 +607,7 @@ func (s *Server) toolCreateContractDraft(ctx context.Context, args json.RawMessa
 		"party_b_id":  in.PartyBID,
 		"party_b":     in.PartyB,
 		"asset_id":    in.AssetID,
+		"deposit":     in.Deposit,
 		"lease_start": in.LeaseStart,
 		"lease_end":   in.LeaseEnd,
 		"amount":      in.Amount,
@@ -612,6 +617,17 @@ func (s *Server) toolCreateContractDraft(ctx context.Context, args json.RawMessa
 		"data":        in.Data,
 		// Drafts only: activation stays a human decision in the desktop app.
 		"status": "draft",
+	}
+	// 多资产（S2.13）：仅收资产 id，租金快照与金额由服务端计算。
+	if len(in.AssetIDs) > 0 {
+		assets := make([]map[string]any, 0, len(in.AssetIDs))
+		for _, id := range in.AssetIDs {
+			if strings.TrimSpace(id) == "" {
+				continue
+			}
+			assets = append(assets, map[string]any{"asset_id": id})
+		}
+		payload["assets"] = assets
 	}
 	if strings.TrimSpace(in.PartyB) != "" && strings.TrimSpace(in.PartyBID) == "" {
 		payload["create_party"] = true

@@ -109,6 +109,8 @@ async function runScenario(baseURL: string, page: Page, testInfo: TestInfo): Pro
     const assetField = dialog.locator('.picker-field[data-key="asset"]');
     await assetField.locator("#quickCreateAssetBtn").click();
     await assetField.locator("#f_assetInline_name").fill(assetName);
+    // 自动计价合同按资产租金算金额（S2）：内联建档也要配月租才能保存。
+    await assetField.locator("#f_assetInline_monthly_rent").fill("2000");
     await assetField.getByRole("button", { name: "建档并选中" }).click();
     await expect(assetField.locator(".picker-selected")).toContainText(assetName);
     await shot(page, testInfo, "02-三方档案已在表单内建好");

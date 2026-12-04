@@ -3,6 +3,7 @@
 //   GET/POST/PUT/DELETE /fields、/fields/{id}、/fields/{id}/archive
 //   GET/POST/PUT/DELETE /parties、/parties/{id}
 //   GET/POST/PUT/DELETE /contracts、/contracts/{id}
+//   POST /contracts/price-preview（计价预览，只读）
 //   GET /contracts/years、/contracts/{id}/renewal-draft
 //   GET /changelog
 
@@ -21,6 +22,8 @@ import type {
   Contract,
   ContractDetail,
   ContractInput,
+  ContractPricePreview,
+  ContractPricePreviewInput,
   ContractYearsResponse,
   ContractsQuery,
   DeletedResponse,
@@ -194,6 +197,15 @@ export function updateContract(
   options: RequestOptions = {},
 ): Promise<ItemWarningsResponse<Contract>> {
   return put(`/contracts/${enc(id)}`, input, options);
+}
+
+/** POST /contracts/price-preview：按资产租金计算预览（只读，不写库）。
+ * 缺租期返回 amount=0 + warning；缺租金/重复资产返回 422。 */
+export function previewContractPrice(
+  input: ContractPricePreviewInput,
+  options: RequestOptions = {},
+): Promise<ContractPricePreview> {
+  return post("/contracts/price-preview", input, options);
 }
 
 /** DELETE /contracts/{id}。 */

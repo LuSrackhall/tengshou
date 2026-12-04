@@ -240,6 +240,8 @@ async function runScenario(baseURL: string, page: Page, testInfo: TestInfo): Pro
     await assetField.locator(`#f_assetInline_${assetReqKey}`).fill("房产必填值");
     await assetField.locator("#assetInlineMoreFields > summary").click();
     await assetField.locator(`#f_assetInline_${assetOptKey}`).fill("房产可选值");
+    // 自动计价合同按资产租金算金额（S2）：内联建档也要配月租才能保存合同。
+    await assetField.locator("#f_assetInline_monthly_rent").fill("800");
     await assetField.getByRole("button", { name: "建档并选中" }).click();
     await expect(assetField.locator(".picker-selected")).toContainText(assetName);
     await assetField.locator("#assetInfo > summary").click();

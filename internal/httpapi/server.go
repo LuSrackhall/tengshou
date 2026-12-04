@@ -287,6 +287,7 @@ func (s *Server) routes() {
 	m.HandleFunc("POST /app/api/v1/enroll-entry/disable", s.handleAppDisableEnrollEntry)
 	m.HandleFunc("GET /app/api/v1/contracts", s.handleAppListContracts)
 	m.HandleFunc("POST /app/api/v1/contracts", s.handleAppSaveContract)
+	m.HandleFunc("POST /app/api/v1/contracts/price-preview", s.handleAppPreviewContractPrice)
 	m.HandleFunc("GET /app/api/v1/contracts/years", s.handleAppContractYears)
 	m.HandleFunc("GET /app/api/v1/contracts/{id}/renewal-draft", s.handleAppContractRenewalDraft)
 	m.HandleFunc("POST /app/api/v1/contracts/{id}/terminate", s.handleAppTerminateContract)

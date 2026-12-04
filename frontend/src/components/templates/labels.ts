@@ -69,6 +69,7 @@ const ASSET_OPTIONS: FieldOption[] = [
   { value: "contract.asset_address", label: "资产 · 房产地址" },
   { value: "contract.asset_room_no", label: "资产 · 房号" },
   { value: "contract.asset_area", label: "资产 · 面积（㎡）" },
+  { value: "contract.assets", label: "资产 · 资产清单" },
 ];
 
 const ASSET_BINDING_LABELS: Record<string, string> = {
@@ -76,7 +77,13 @@ const ASSET_BINDING_LABELS: Record<string, string> = {
   "contract.asset_address": "房产地址",
   "contract.asset_room_no": "房号",
   "contract.asset_area": "面积（㎡）",
+  "contract.assets": "资产清单",
 };
+
+/** 押金是合同内核变量，不来自字段定义（te-f59io）。 */
+const CONTRACT_VARIABLE_OPTIONS: FieldOption[] = [
+  { value: "contract.deposit", label: "合同 · 押金" },
+];
 
 /** 字段下拉分组：合同 / 甲方 / 乙方 / 资产；顺序与 optgroup 输出一致。 */
 export function fieldOptionGroups(
@@ -84,6 +91,12 @@ export function fieldOptionGroups(
 ): FieldOptionGroup[] {
   const groups: FieldOptionGroup[] = [];
   pushGroup(groups, "合同", fields.contract, "contract");
+  const contractGroup = groups.find((group) => group.label === "合同");
+  if (contractGroup) {
+    contractGroup.options.push(...CONTRACT_VARIABLE_OPTIONS);
+  } else {
+    groups.push({ label: "合同", options: [...CONTRACT_VARIABLE_OPTIONS] });
+  }
   if (ASSET_OPTIONS.length) {
     groups.push({ label: "资产", options: ASSET_OPTIONS });
   }
@@ -132,6 +145,9 @@ export function bindingLabel(
   const key = placement.field ?? "";
   if (ASSET_BINDING_LABELS[key]) {
     return `资产 · ${ASSET_BINDING_LABELS[key]}`;
+  }
+  if (key === "contract.deposit") {
+    return "合同 · 押金";
   }
   // te-x3jvk：证件类型化绑定与负责人绑定的显示文案。
   if (key.startsWith("party_a.") || key.startsWith("party_b.")) {

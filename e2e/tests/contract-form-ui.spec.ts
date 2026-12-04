@@ -97,6 +97,8 @@ test.describe("场景 E：内联新建入口与最近使用", () => {
       await expect(assetField.locator(".form-errors")).toContainText("名称：不能为空");
       await expect(assetField.locator(".field-invalid")).toContainText("名称");
       await assetField.locator("#f_assetInline_name").fill(assetName);
+      // 自动计价合同按资产租金算金额（S2）：内联建档也要配租金。
+      await assetField.locator("#f_assetInline_monthly_rent").fill("1200");
       await assetField.getByRole("button", { name: "建档并选中" }).click();
       const selected = assetField.locator(".picker-selected");
       await expect(selected).toContainText(assetName);
@@ -195,7 +197,14 @@ test.describe("场景 F：证件判重与租期重叠的界面提示", () => {
       `${app.baseURL}/app/api/v1/assets`,
       {
         headers: { "X-Tengshou-App": "1" },
-        data: { name: assetName, address: "E2E 重叠路 3 号", room_no: "303" },
+        data: {
+          name: assetName,
+          address: "E2E 重叠路 3 号",
+          room_no: "303",
+          // 界面新建合同按资产自动计价（S2）：配月租才能保存。
+          rent_scheme: "natural_month",
+          monthly_rent: 1500,
+        },
       },
     );
     expect(assetResponse.ok()).toBeTruthy();

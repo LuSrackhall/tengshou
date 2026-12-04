@@ -115,6 +115,11 @@ function onToggleSelect(id: string): void {
                 </span>
                 <template v-else>{{ cellValue(contract, field).text }}</template>
                 <span
+                  v-if="cellValue(contract, field).auto"
+                  class="badge auto"
+                  title="金额由资产租金自动计算"
+                >自动</span>
+                <span
                   v-if="field.key === 'status' && contract.expiry_state"
                   class="badge expiry"
                   :class="contract.expiry_state"

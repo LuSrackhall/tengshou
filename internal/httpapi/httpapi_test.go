@@ -45,6 +45,9 @@ type fixtureOptions struct {
 	// empty skips the seeded party/template/contract records so tests can
 	// exercise first-run behaviour (B8).
 	empty bool
+	// draftContract seeds the fixture contract as a draft so tests that edit
+	// contract content can do so under the signed-content lock (LIFE-5).
+	draftContract bool
 }
 
 func newFixture(t *testing.T) *fixture {
@@ -80,8 +83,12 @@ func newFixtureWithOptions(t *testing.T, opts fixtureOptions) *fixture {
 		if err := st.PutTemplate(ctx, &tpl); err != nil {
 			t.Fatal(err)
 		}
+		contractStatus := model.ContractActive
+		if opts.draftContract {
+			contractStatus = model.ContractDraft
+		}
 		contract := model.Contract{Title: "幸福村房屋租赁合同", PartyAID: partyA.ID, PartyBID: partyB.ID,
-			TemplateID: tpl.ID, Status: model.ContractActive, Data: map[string]any{"rent": 1200.0}}
+			TemplateID: tpl.ID, Status: contractStatus, Data: map[string]any{"rent": 1200.0}}
 		if err := st.PutContract(ctx, &contract); err != nil {
 			t.Fatal(err)
 		}

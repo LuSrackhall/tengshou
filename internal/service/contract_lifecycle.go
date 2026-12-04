@@ -57,6 +57,14 @@ func (s *Service) TerminateContract(ctx context.Context, id string, in Terminati
 	contract.TerminatedOn = date
 	contract.TerminationReason = reason
 	contract.TerminationNote = truncateRunes(strings.TrimSpace(in.Note), 500)
+	// 终止结算（S2.6）：自动计价合同按已存快照重新核算截至终止日的应收；
+	// 手工合同与历史合同沿用合同金额。终止晚于到期日时 settlementEndInclusive
+	// 收敛到到期日，即全额。
+	receivable, err := settlementReceivable(&contract, date)
+	if err != nil {
+		return model.Contract{}, err
+	}
+	contract.TerminationReceivable = &receivable
 	if err := s.st.PutContract(ctx, &contract); err != nil {
 		return model.Contract{}, err
 	}
@@ -64,6 +72,9 @@ func (s *Service) TerminateContract(ctx context.Context, id string, in Terminati
 		contract.Title, TerminationReasonLabel(reason), date)
 	if contract.TerminationNote != "" {
 		summary += "；备注：" + contract.TerminationNote
+	}
+	if contract.PricingMode == model.PricingModeAssets {
+		summary += fmt.Sprintf("；结算应收 %s 元", formatMoneyValue(receivable))
 	}
 	s.logChange(ctx, model.ChangeEntityContract, contract.ID, model.ChangeActionUpdate,
 		summary, s.diffContract(ctx, &before, &contract))
@@ -110,6 +121,12 @@ func (s *Service) linkRenewalTermination(ctx context.Context, contract *model.Co
 	source.TerminationReason = model.TerminationReasonRenewal
 	source.TerminationNote = fmt.Sprintf("续签联动：新合同 %s 于 %s 起租",
 		contract.ContractNo, contract.LeaseStart)
+	// 续签联动同样是进入 terminated 的路径，结算口径与专用终止动作一致。
+	receivable, err := settlementReceivable(&source, date)
+	if err != nil {
+		return fmt.Errorf("续签联动终止原合同 %s: %w", source.ContractNo, err)
+	}
+	source.TerminationReceivable = &receivable
 	if err := s.st.PutContract(ctx, &source); err != nil {
 		return fmt.Errorf("续签联动终止原合同 %s: %w", source.ContractNo, err)
 	}
@@ -145,6 +162,74 @@ func (s *Service) renewalTerminationDate(source, renewal model.Contract, confirm
 		return day, false, nil
 	}
 	return s.now().UTC().Format("2006-01-02"), false, nil
+}
+
+// TerminationSettlement is the settle-up preview for ending a contract on a
+// given day (S2.6). S4's terminate dialog reuses the same computation as the
+// terminate action itself, so the preview and the stored figure can never
+// disagree.
+type TerminationSettlement struct {
+	ContractID   string `json:"contract_id"`
+	ContractNo   string `json:"contract_no"`
+	PricingMode  string `json:"pricing_mode"`
+	TerminatedOn string `json:"terminated_on"`
+	// ContractAmount is the full-term contract amount; Receivable is the
+	// re-billed receivable through the termination day (equal to the full
+	// amount for manual contracts and terminations after the lease end).
+	ContractAmount float64 `json:"contract_amount"`
+	Receivable     float64 `json:"receivable"`
+}
+
+// SettlementPreview computes the receivable as of terminatedOn without
+// writing anything.
+func (s *Service) SettlementPreview(ctx context.Context, id, terminatedOn string) (TerminationSettlement, error) {
+	contract, err := s.rd.GetContract(ctx, strings.TrimSpace(id))
+	if err != nil {
+		if isNotFound(err) {
+			return TerminationSettlement{}, business("not_found", "合同不存在")
+		}
+		return TerminationSettlement{}, err
+	}
+	date, ok := normalizeDate(terminatedOn)
+	if !ok || date == "" {
+		return TerminationSettlement{}, business("invalid_termination", "终止日期不能为空，格式应为 YYYY-MM-DD")
+	}
+	if contract.LeaseStart != "" && date < contract.LeaseStart {
+		return TerminationSettlement{}, business("invalid_termination", "终止日期不能早于租赁起租日")
+	}
+	receivable, err := settlementReceivable(&contract, date)
+	if err != nil {
+		return TerminationSettlement{}, err
+	}
+	return TerminationSettlement{
+		ContractID: contract.ID, ContractNo: contract.ContractNo,
+		PricingMode: contract.PricingMode, TerminatedOn: date,
+		ContractAmount: contract.Amount, Receivable: receivable,
+	}, nil
+}
+
+// settlementReceivable computes the receivable through terminatedOn: an
+// assets-priced contract re-bills its signed snapshots to the termination day
+// (the full term when the termination is on or after the lease end, per
+// requirements 4.5); manual and legacy contracts keep their amount.
+func settlementReceivable(contract *model.Contract, terminatedOn string) (float64, error) {
+	if contract.PricingMode != model.PricingModeAssets || len(contract.Assets) == 0 ||
+		contract.LeaseStart == "" {
+		return contract.Amount, nil
+	}
+	end, err := settlementEndInclusive(contract.LeaseEnd, terminatedOn)
+	if err != nil {
+		return 0, err
+	}
+	billings, err := BillAssets(snapshotBillingAssets(contract.Assets), contract.LeaseStart, end)
+	if err != nil {
+		return 0, err
+	}
+	total := int64(0)
+	for _, billing := range billings {
+		total += billing.AmountCents
+	}
+	return CentsToMoney(total), nil
 }
 
 // shiftDate moves a YYYY-MM-DD date by whole days.

@@ -44,6 +44,8 @@ export interface ContractCellValue {
   wrap?: boolean;
   /** 相对方名称：台账里允许换行，避免长名字挤掉其他列。 */
   party?: boolean;
+  /** 金额由资产租金自动计算（台账里加「自动」角标）。 */
+  auto?: boolean;
   badge?: string;
 }
 
@@ -62,7 +64,11 @@ export function contractFieldValue(
     case "party_b":
       return { text: partyName(parties, contract.party_b_id) || "—", party: true };
     case "amount":
-      return { text: money(contract.amount), money: true };
+      return {
+        text: money(contract.amount),
+        money: true,
+        auto: contract.pricing_mode === "assets",
+      };
     case "signed_on":
       return { text: contract.signed_on || "—" };
     case "lease_start":

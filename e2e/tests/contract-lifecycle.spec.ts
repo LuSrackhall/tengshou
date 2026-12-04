@@ -11,7 +11,7 @@
 import { expect, test } from "./support/app-fixture";
 import { shot, trackConsoleErrors } from "./support/ui";
 import type { Locator, Page } from "@playwright/test";
-import type { AppHandle } from "./support/app";
+import { startApp, type AppHandle } from "./support/app";
 
 function apiHeaders(): Record<string, string> {
   return { "X-Tengshou-App": "1" };
@@ -35,7 +35,14 @@ async function seedParty(page: Page, app: AppHandle, name: string, idNumber: str
 async function seedAsset(page: Page, app: AppHandle, name: string): Promise<{ id: string; name: string }> {
   const response = await page.request.post(`${app.baseURL}/app/api/v1/assets`, {
     headers: apiHeaders(),
-    data: { name, address: "E2E 生命周期路 7 号", room_no: "701" },
+    data: {
+      name,
+      address: "E2E 生命周期路 7 号",
+      room_no: "701",
+      // 界面新建合同按资产自动计价（S2）：配月租才能保存。
+      rent_scheme: "natural_month",
+      monthly_rent: 1500,
+    },
   });
   expect(response.ok()).toBeTruthy();
   const payload = (await response.json()) as { item: { id: string; name: string } };
@@ -213,37 +220,44 @@ test.describe("场景 G：终止 → 重新出租 → 续签", () => {
   });
 
   test("租期 30 天内到期的生效合同在台账标记「即将到期」，不改状态", async ({
-    app,
     page,
   }, testInfo) => {
     const consoleErrors = trackConsoleErrors(page);
-    const stamp = Date.now().toString(36);
-    const tenant = await seedParty(page, app, `E2E 到期租户 ${stamp}`, `EX${stamp}`);
-    const asset = await seedAsset(page, app, `E2E 到期房产 ${stamp}`);
-    const soon = new Date();
-    soon.setDate(soon.getDate() + 10);
-    const end = soon.toISOString().slice(0, 10);
-    const contract = await seedContract(page, app, tenant.id, asset.id, {
-      year: new Date().getFullYear(),
-      title: `E2E 即将到期合同 ${stamp}`,
-      lease_start: new Date().toISOString().slice(0, 10),
-      lease_end: end,
-      status: "active",
-    });
+    // worker 级夹具的数据目录会被同一 worker 的其他 spec 文件复用，精确计数
+    // （即将到期 1 份）必须在独占临时数据目录的服务上断言。
+    const app = await startApp();
+    try {
+      const stamp = Date.now().toString(36);
+      const tenant = await seedParty(page, app, `E2E 到期租户 ${stamp}`, `EX${stamp}`);
+      const asset = await seedAsset(page, app, `E2E 到期房产 ${stamp}`);
+      const soon = new Date();
+      soon.setDate(soon.getDate() + 10);
+      const end = soon.toISOString().slice(0, 10);
+      const contract = await seedContract(page, app, tenant.id, asset.id, {
+        year: new Date().getFullYear(),
+        title: `E2E 即将到期合同 ${stamp}`,
+        lease_start: new Date().toISOString().slice(0, 10),
+        lease_end: end,
+        status: "active",
+      });
 
-    await openLedger(page, app);
-    const row = page.locator(`#contractTable tr[data-id="${contract.id}"]`);
-    await expect(row).toContainText("即将到期");
-    await expect(page.locator("#contractSummary")).toContainText("即将到期 1 份");
-    // 顶栏计数同样来自 bootstrap 的 stats（REQ-002）。
-    await expect(page.locator("#meta")).toContainText("即将到期 1 份");
-    // 提醒不改状态。
-    expect((await contractStatus(page, app, contract.id)).status).toBe("active");
-    await shot(page, testInfo, "04-到期提醒徽标");
+      await openLedger(page, app);
+      const row = page.locator(`#contractTable tr[data-id="${contract.id}"]`);
+      await expect(row).toContainText("即将到期");
+      await expect(page.locator("#contractSummary")).toContainText("即将到期 1 份");
+      // 顶栏计数同样来自 bootstrap 的 stats（REQ-002）。
+      await expect(page.locator("#meta")).toContainText("即将到期 1 份");
+      // 提醒不改状态。
+      expect((await contractStatus(page, app, contract.id)).status).toBe("active");
+      await shot(page, testInfo, "04-到期提醒徽标");
 
-    expect(
-      consoleErrors,
-      `浏览器控制台出现错误：\n${consoleErrors.join("\n")}`,
-    ).toEqual([]);
+      // 控制台断言放在停服之前：停服会让页面 SSE 连接断开并记一条资源错误。
+      expect(
+        consoleErrors,
+        `浏览器控制台出现错误：\n${consoleErrors.join("\n")}`,
+      ).toEqual([]);
+    } finally {
+      await app.stop();
+    }
   });
 });

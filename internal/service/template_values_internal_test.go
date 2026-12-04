@@ -58,9 +58,58 @@ func TestValidateBindingAcceptsAssetBuiltins(t *testing.T) {
 	for _, key := range []string{
 		"contract.lease_start", "contract.lease_end", "contract.asset_name",
 		"contract.asset_address", "contract.asset_room_no", "contract.asset_area",
+		"contract.assets", "contract.deposit",
 	} {
 		if err := validateBinding(key, contractFields, partyFields); err != nil {
 			t.Fatalf("%s rejected: %v", key, err)
 		}
+	}
+}
+
+// 白盒：S2.10 资产清单（多行）与押金绑定。资产清单按 position 顺序，每行
+// 含档案位置与签约租金/全额应收；押金为 0 时返回空串（与金额绑定一致）。
+func TestTemplateAssetListAndDepositValues(t *testing.T) {
+	rc := &templateRenderContext{
+		contract: model.Contract{
+			PricingMode: model.PricingModeAssets,
+			Deposit:     3000,
+			Assets: []model.ContractAsset{
+				{
+					AssetID: "a1", Position: 0, RentScheme: model.RentSchemeNaturalMonth,
+					MonthlyRent: 3000, Amount: 36000,
+					Asset: &model.Asset{Name: "幸福里 501", Data: map[string]any{
+						"address": "幸福路 1 号", "room_no": "501", "area_sqm": 88.5,
+					}},
+				},
+				{
+					AssetID: "a2", Position: 1, RentScheme: model.RentSchemeDailyToMonth,
+					DailyRent: 150, Amount: 2700,
+					Asset: &model.Asset{Name: "幸福里 502", Data: map[string]any{"address": "幸福路 1 号"}},
+				},
+				{
+					AssetID: "a3", Position: 2, RentScheme: model.RentSchemeAnnualAverage,
+					AnnualRent: 36000, DailyRent: 150, Amount: 36000,
+				},
+			},
+		},
+		assetFields: map[string]model.FieldDefinition{},
+	}
+	got := rc.textValue("contract.assets")
+	want := "1. 幸福里 501（幸福路 1 号，房号 501，面积 88.5 ㎡）：月租 3,000.00 元，本期应收 36,000.00 元\n" +
+		"2. 幸福里 502（幸福路 1 号）：日租 150.00 元/天，本期应收 2,700.00 元\n" +
+		"3. a3：年租 36,000.00 元，本期应收 36,000.00 元"
+	if got != want {
+		t.Fatalf("contract.assets = %q, want %q", got, want)
+	}
+	if got := rc.textValue("contract.deposit"); got != "3,000.00" {
+		t.Fatalf("contract.deposit = %q", got)
+	}
+	rc.contract.Deposit = 0
+	if got := rc.textValue("contract.deposit"); got != "" {
+		t.Fatalf("zero deposit = %q, want empty", got)
+	}
+	rc.contract.Assets = nil
+	if got := rc.textValue("contract.assets"); got != "" {
+		t.Fatalf("no assets = %q, want empty", got)
 	}
 }

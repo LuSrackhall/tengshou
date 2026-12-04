@@ -8,6 +8,7 @@
 
 import type {
   ContractInput,
+  ContractPricingMode,
   FieldDefinition,
   RenewalDraft,
   TerminationReason,
@@ -23,8 +24,14 @@ export interface ContractSeed {
   party_a_id?: string;
   party_b_id?: string;
   asset_id?: string;
+  /** 合同资产关联（S2）；编辑时用于带出已选资产。 */
+  assets?: Array<{ asset_id: string }>;
   template_id?: string;
   amount?: number;
+  /** 押金（元，S2）；不进入合同金额。 */
+  deposit?: number;
+  /** 计价方式（S2）：manual 手工金额 / assets 按资产自动计价。 */
+  pricing_mode?: ContractPricingMode;
   signed_on?: string;
   lease_start?: string;
   lease_end?: string;
@@ -45,12 +52,15 @@ export function renewalSeed(draft: RenewalDraft): ContractSeed {
     party_a_id: input.party_a_id ?? "",
     party_b_id: input.party_b_id ?? "",
     asset_id: input.asset_id ?? "",
+    // S2.6：续签带出全部资产与押金；租期与签订日期由服务端按上年顺延/
+    // 今天预填，打开后可改。
+    assets: input.assets ?? [],
+    deposit: input.deposit ?? 0,
     template_id: input.template_id ?? "",
     amount: input.amount ?? 0,
-    signed_on: "",
-    // 续签重新约定租期；表单打开时按默认一年带出。
-    lease_start: "",
-    lease_end: "",
+    signed_on: input.signed_on ?? "",
+    lease_start: input.lease_start ?? "",
+    lease_end: input.lease_end ?? "",
     status: "draft",
     data: input.data ?? {},
   };
@@ -161,7 +171,12 @@ export interface ContractInputExtras {
   partyAID: string;
   partyBID: string;
   partyBName: string;
-  assetID: string;
+  /** 已选资产（按选择顺序，S2）；第一件作为 asset_id 兼容镜像。 */
+  assetIDs: string[];
+  /** 兼容单值入口（旧调用方）；assetIDs 为空时回退。 */
+  assetID?: string;
+  /** 押金（元，S2）；0 为默认。 */
+  deposit: number;
   terminatedOn?: string;
   terminationReason?: string;
   terminationNote?: string;
@@ -179,10 +194,13 @@ export function collectContractInput(
   seed: ContractSeed | null,
   extras: ContractInputExtras,
 ): ContractInput {
+  const firstAssetID = extras.assetIDs[0] ?? extras.assetID ?? seed?.asset_id ?? "";
   const input: ContractInput = {
     data: {},
     party_a_id: extras.partyAID || seed?.party_a_id || "",
-    asset_id: extras.assetID || seed?.asset_id || "",
+    asset_id: firstAssetID,
+    assets: extras.assetIDs.map((id) => ({ asset_id: id })),
+    deposit: Number.isFinite(extras.deposit) && extras.deposit > 0 ? extras.deposit : 0,
     template_id: seed?.template_id ?? "",
     year: 0,
     title: "",

@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -29,11 +30,19 @@ type ContractInput struct {
 	// AssetID links the contract to one property archive (v0.2 three-party
 	// model). Empty is allowed for historical contracts; an update that omits
 	// it keeps the existing link.
-	AssetID    string `json:"asset_id"`
-	Status     string `json:"status"`
-	SignedOn   string `json:"signed_on"`
-	LeaseStart string `json:"lease_start"`
-	LeaseEnd   string `json:"lease_end"`
+	AssetID string `json:"asset_id"`
+	// Assets is the write-side contract→asset link list (S2): nil keeps the
+	// stored links, an empty slice clears them, a non-empty list replaces them
+	// in order. Only asset ids are accepted; rents are snapshotted server-side.
+	// Non-empty assets on create switch the pricing mode to assets.
+	Assets []ContractAssetInput `json:"assets"`
+	// Deposit is the free-form deposit amount (REQ-004); 0 by default. It is
+	// not part of the contract amount, receivable or arrears.
+	Deposit    float64 `json:"deposit"`
+	Status     string  `json:"status"`
+	SignedOn   string  `json:"signed_on"`
+	LeaseStart string  `json:"lease_start"`
+	LeaseEnd   string  `json:"lease_end"`
 	// TerminatedOn / TerminationReason / TerminationNote are required (date
 	// and reason) while Status is "已终止": 提前退租 / 作废 / 其他, plus 续签
 	// written by the renewal linkage. They are cleared when the contract leaves
@@ -81,6 +90,17 @@ func (s *Service) SaveContract(ctx context.Context, in ContractInput) (model.Con
 		contract, sourceNo, warnings, err = s.buildContract(ctx, in, existing, false)
 		if err != nil {
 			return model.Contract{}, nil, err
+		}
+		// 终止结算（S2.6）：编辑表单/Excel 把状态改为已终止同样进入 terminated，
+		// 与专用终止动作共用同一核算，避免 termination_receivable 缺失导致应收
+		// 按全额计算。已在 terminated 的保存保留首次结算值。
+		if existing != nil && existing.Status != model.ContractTerminated &&
+			contract.Status == model.ContractTerminated {
+			receivable, err := settlementReceivable(&contract, contract.TerminatedOn)
+			if err != nil {
+				return model.Contract{}, nil, err
+			}
+			contract.TerminationReceivable = &receivable
 		}
 		err = s.st.PutContract(ctx, &contract)
 		if err == nil {
@@ -251,6 +271,11 @@ func (s *Service) buildContract(ctx context.Context, in ContractInput, existing 
 	if contract.Status == "" {
 		contract.Status = model.ContractDraft
 	}
+	// 生命周期只能前进（LIFE-5）：非草稿不能改回草稿，已终止/归档不能复效。
+	if existing != nil && contractStatusRank[contract.Status] < contractStatusRank[existing.Status] {
+		return model.Contract{}, "", nil, business("invalid_status",
+			"合同状态不能回退/复效；需要重来请终止后重新签订")
+	}
 
 	for _, item := range []struct {
 		field string
@@ -315,6 +340,10 @@ func (s *Service) buildContract(ctx context.Context, in ContractInput, existing 
 	} else {
 		contract.Amount = math.Round(in.Amount*100) / 100
 	}
+	// 押金（REQ-004）：单一自由填写金额，非负、2 位小数；不进入合同金额与应收。
+	if math.IsNaN(in.Deposit) || math.IsInf(in.Deposit, 0) || in.Deposit < 0 {
+		validation.add("deposit", "押金", "必须是非负数字")
+	}
 
 	if id := strings.TrimSpace(in.PartyAID); id != "" {
 		if _, err := s.rd.GetParty(ctx, id); err != nil {
@@ -327,23 +356,11 @@ func (s *Service) buildContract(ctx context.Context, in ContractInput, existing 
 			contract.PartyAID = id
 		}
 	}
-	assetName := ""
-	if id := strings.TrimSpace(in.AssetID); id != "" {
-		if asset, err := s.rd.GetAsset(ctx, id); err != nil {
-			if isNotFound(err) {
-				validation.add(model.FieldAssetID, "房产", "档案不存在")
-			} else {
-				return model.Contract{}, "", nil, err
-			}
-		} else {
-			contract.AssetID = asset.ID
-			assetName = asset.Name
-		}
-	} else if existing != nil {
-		// Historical contracts (and callers that omit the field) keep their
-		// asset link; an empty value never silently unlinks a property.
-		contract.AssetID = existing.AssetID
-		assetName = s.assetName(ctx, existing.AssetID)
+	// 资产关联与计价模式（S2.4）：先解析关联目标与存在性（字段校验的一部分），
+	// 快照与金额在占用校验之后统一物化（校验顺序：字段 → 续签来源 → 占用 → 计价）。
+	pricing, err := s.resolveContractAssetLinks(ctx, in, existing, validation)
+	if err != nil {
+		return model.Contract{}, "", nil, err
 	}
 	if id := strings.TrimSpace(in.TemplateID); id != "" {
 		if _, err := s.rd.GetTemplate(ctx, id); err != nil {
@@ -447,68 +464,25 @@ func (s *Service) buildContract(ctx context.Context, in ContractInput, existing 
 		linkRenewal = true
 	}
 
-	// Asset occupancy (te-x54oj): saving an effective (active) contract whose
-	// lease period overlaps another effective, non-terminated contract for the
-	// same asset is blocked. Historical rows without a complete lease period do
-	// not participate and only produce a reminder. The renewal source is
-	// excluded because the renewal linkage terminates it in this same save.
-	if contract.AssetID != "" {
-		exclude := ""
-		if existing != nil {
-			exclude = existing.ID
-		}
-		others, err := s.rd.ContractsForAsset(ctx, contract.AssetID, exclude)
-		if err != nil {
-			return model.Contract{}, "", nil, err
-		}
-		label := assetName
-		if label == "" {
-			label = contract.AssetID
-		}
-		active := []string{}
-		overlaps := []string{}
-		legacy := []string{}
-		for _, other := range others {
-			if linkRenewal && other.ID == renewalSource.ID {
-				continue
-			}
-			if other.Status != model.ContractActive {
-				continue
-			}
-			if other.LeaseStart == "" || other.LeaseEnd == "" {
-				legacy = append(legacy, other.ContractNo)
-				continue
-			}
-			active = append(active, other.ContractNo)
-			if leasePeriodsOverlap(contract, other) {
-				overlaps = append(overlaps, other.ContractNo)
-			}
-		}
-		if contract.Status == model.ContractActive {
-			if contract.LeaseStart == "" || contract.LeaseEnd == "" {
-				warnings = append(warnings, fmt.Sprintf(
-					"本合同未填写完整租期（起租日/到期日），未做租期重叠硬校验；请补全后再改为生效",
-				))
-			}
-			if len(overlaps) > 0 {
-				return model.Contract{}, "", nil, business("lease_conflict",
-					"房产「%s」的租期与生效合同（编号 %s）重叠，不能保存；请先终止冲突合同或调整租期",
-					label, strings.Join(overlaps, "、"))
-			}
-			if len(active) > 0 {
-				warnings = append(warnings, fmt.Sprintf(
-					"房产「%s」当前有生效中的合同（编号 %s），请确认不是同一租期内的重复录入",
-					label, strings.Join(active, "、")))
-			}
-		} else if len(overlaps) > 0 {
-			warnings = append(warnings, fmt.Sprintf(
-				"房产「%s」的租期与生效合同（编号 %s）重叠；合同改为「生效」时将被拦截",
-				label, strings.Join(overlaps, "、")))
-		}
-		if len(legacy) > 0 {
-			warnings = append(warnings, fmt.Sprintf(
-				"房产「%s」的合同（编号 %s）缺少完整租赁日期，未参与租期重叠校验",
-				label, strings.Join(legacy, "、")))
+	// 资产占用（S2.5）：逐资产校验租期重叠。生效合同硬拦、草稿只提示；
+	// 缺少完整租期的历史合同不参与；续签来源排除（本次保存会联动终止它）。
+	occupancyWarnings, err := s.validateAssetOccupancy(ctx, &contract, existing, renewalSource, linkRenewal, pricing)
+	if err != nil {
+		return model.Contract{}, "", nil, err
+	}
+	warnings = append(warnings, occupancyWarnings...)
+
+	// 计价与快照（S2.4）：草稿按资产档案当前租金重新取快照并计算金额；已签约
+	// 沿用已存签约快照。金额由服务端计算，客户端提交的金额被忽略（PRICE-1）。
+	if err := materializeContractPricing(&contract, in, existing, pricing, &warnings); err != nil {
+		return model.Contract{}, "", nil, err
+	}
+
+	// 内容锁（LIFE-5）：合同签订后内容全部锁定，只有模板可以更换；状态只能
+	// 按生命周期前进，终止日期/原因/备注属于生命周期记录，不参与内容比对。
+	if existing != nil && existing.Status != model.ContractDraft {
+		if changes := contractContentDiff(existing, &contract); len(changes) > 0 {
+			return model.Contract{}, "", nil, business("immutable_content", immutableContentMessage)
 		}
 	}
 	return contract, sourceNo, warnings, nil
@@ -715,6 +689,8 @@ func (s *Service) diffContract(ctx context.Context, before, after *model.Contrac
 	newName := s.partyName(ctx, after.PartyBID)
 	labels := s.fieldLabels(ctx, model.FieldEntityContract)
 	labels[model.FieldAssetID] = "房产"
+	labels["assets"] = "租赁资产"
+	labels["deposit"] = "押金"
 	labels["terminated_on"] = "终止日期"
 	labels["termination_reason"] = "终止原因"
 	labels["termination_note"] = "终止备注"
@@ -739,10 +715,19 @@ func (s *Service) contractChanges(ctx context.Context, contract *model.Contract)
 		}
 		changes = append(changes, model.FieldChange{Field: field.Key, Label: field.Label, Old: "", New: value})
 	}
-	if value := values[model.FieldAssetID]; value != "" {
-		changes = append(changes, model.FieldChange{
-			Field: model.FieldAssetID, Label: "房产", Old: "", New: value,
-		})
+	for _, item := range []struct {
+		key   string
+		label string
+	}{
+		{model.FieldAssetID, "房产"},
+		{"assets", "租赁资产"},
+		{"deposit", "押金"},
+	} {
+		if value := values[item.key]; value != "" {
+			changes = append(changes, model.FieldChange{
+				Field: item.key, Label: item.label, Old: "", New: value,
+			})
+		}
 	}
 	return changes
 }
@@ -754,6 +739,8 @@ func (s *Service) contractValues(ctx context.Context, contract *model.Contract, 
 		model.FieldTitle:      contract.Title,
 		model.FieldPartyB:     partyBName,
 		model.FieldAssetID:    s.assetName(ctx, contract.AssetID),
+		"assets":              s.contractAssetSummary(ctx, contract.Assets),
+		"deposit":             displayValue(contract.Deposit),
 		model.FieldAmount:     displayValue(contract.Amount),
 		model.FieldSignedOn:   contract.SignedOn,
 		model.FieldLeaseStart: contract.LeaseStart,
@@ -787,4 +774,73 @@ func (s *Service) partyName(ctx context.Context, id string) string {
 		return ""
 	}
 	return party.Name
+}
+
+// immutableContentMessage is the user-facing content-lock rejection (LIFE-5).
+const immutableContentMessage = "合同已签订，内容不可修改；只有模板可以更换，改内容请终止后重新签订"
+
+// contractStatusRank orders the lifecycle; a lower rank than the stored row
+// means a rollback/resurrection attempt.
+var contractStatusRank = map[string]int{
+	model.ContractDraft:      0,
+	model.ContractActive:     1,
+	model.ContractTerminated: 2,
+	model.ContractArchived:   3,
+}
+
+// contractContentDiff compares the locked content of two contract versions.
+// TemplateID, status, termination fields, provenance and timestamps are
+// lifecycle metadata and are deliberately excluded (LIFE-5): the template may
+// be swapped for a differently formatted PDF, and the termination record is
+// written by the terminate action.
+func contractContentDiff(before, after *model.Contract) []model.FieldChange {
+	changes := []model.FieldChange{}
+	add := func(field, label, oldValue, newValue string) {
+		if oldValue != newValue {
+			changes = append(changes, model.FieldChange{
+				Field: field, Label: label, Old: oldValue, New: newValue,
+			})
+		}
+	}
+	add(model.FieldContractNo, "合同编号", before.ContractNo, after.ContractNo)
+	add(model.FieldYear, "年度", strconv.Itoa(before.Year), strconv.Itoa(after.Year))
+	add(model.FieldTitle, "合同名称", before.Title, after.Title)
+	add("party_a_id", "甲方", before.PartyAID, after.PartyAID)
+	add(model.FieldPartyB, "相对方", before.PartyBID, after.PartyBID)
+	add(model.FieldSignedOn, "签订日期", before.SignedOn, after.SignedOn)
+	add(model.FieldLeaseStart, "租赁起租日", before.LeaseStart, after.LeaseStart)
+	add(model.FieldLeaseEnd, "租赁到期日", before.LeaseEnd, after.LeaseEnd)
+	add(model.FieldAmount, "金额", displayValue(before.Amount), displayValue(after.Amount))
+	add("deposit", "押金", displayValue(before.Deposit), displayValue(after.Deposit))
+	add("pricing_mode", "计价方式", before.PricingMode, after.PricingMode)
+	add("assets", "租赁资产", contractAssetsFingerprint(before.Assets), contractAssetsFingerprint(after.Assets))
+	add("data", "动态字段", dataFingerprint(before.Data), dataFingerprint(after.Data))
+	return changes
+}
+
+// contractAssetsFingerprint serializes the ordered snapshot list canonically
+// (ids, scheme, rents and the signed per-asset receivable).
+func contractAssetsFingerprint(links []model.ContractAsset) string {
+	if len(links) == 0 {
+		return ""
+	}
+	var b strings.Builder
+	for _, link := range links {
+		fmt.Fprintf(&b, "%s|%s|%.2f|%.2f|%.2f|%.2f;",
+			link.AssetID, link.RentScheme, link.MonthlyRent, link.DailyRent, link.AnnualRent, link.Amount)
+	}
+	return b.String()
+}
+
+// dataFingerprint canonicalizes the dynamic data object for equality
+// comparison; encoding/json sorts map keys, so equal objects hash equal.
+func dataFingerprint(data map[string]any) string {
+	if len(data) == 0 {
+		return ""
+	}
+	raw, err := json.Marshal(data)
+	if err != nil {
+		return fmt.Sprintf("%v", data)
+	}
+	return string(raw)
 }

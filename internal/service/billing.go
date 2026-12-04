@@ -13,6 +13,7 @@ package service
 //   - 计费规则只在本文件实现，前端只做展示（PRICE 口径唯一实现点）。
 
 import (
+	"fmt"
 	"math"
 	"strings"
 	"time"
@@ -40,6 +41,18 @@ type AssetBilling struct {
 	Amount      float64
 }
 
+// AssetBillingDetail is one asset's receivable plus a display-only breakdown:
+// full natural months, billed partial days and a readable formula
+// ("12 个月 × 3,000.00" / "1 个月 × 3,000.00 + 17/31 × 3,000.00"). The formula
+// never participates in calculation; amounts come from the same walk as
+// BillAssets.
+type AssetBillingDetail struct {
+	AssetBilling
+	Months      int
+	PartialDays int
+	Formula     string
+}
+
 // MoneyToCents converts yuan to integer cents (round half away from zero).
 func MoneyToCents(v float64) int64 { return int64(math.Round(v * 100)) }
 
@@ -51,6 +64,20 @@ func CentsToMoney(c int64) float64 { return float64(c) / 100 }
 // input asset in the same order. Malformed dates, an inverted interval and a
 // scheme missing its required amount are business errors that name the asset.
 func BillAssets(assets []BillingAsset, start, endInclusive string) ([]AssetBilling, error) {
+	details, err := BillAssetsDetailed(assets, start, endInclusive)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]AssetBilling, 0, len(details))
+	for _, d := range details {
+		out = append(out, d.AssetBilling)
+	}
+	return out, nil
+}
+
+// BillAssetsDetailed is BillAssets plus the per-asset display breakdown used
+// by the price-preview API.
+func BillAssetsDetailed(assets []BillingAsset, start, endInclusive string) ([]AssetBillingDetail, error) {
 	startDate, err := parseBillingDate("起租日", start)
 	if err != nil {
 		return nil, err
@@ -63,13 +90,13 @@ func BillAssets(assets []BillingAsset, start, endInclusive string) ([]AssetBilli
 		return nil, business("invalid_lease_period", "计费结束日 %s 早于起租日 %s",
 			endDate.Format(billingDateLayout), startDate.Format(billingDateLayout))
 	}
-	out := make([]AssetBilling, 0, len(assets))
+	out := make([]AssetBillingDetail, 0, len(assets))
 	for _, a := range assets {
-		cents, err := billAsset(a, startDate, endDate)
+		detail, err := billAssetDetail(a, startDate, endDate)
 		if err != nil {
 			return nil, err
 		}
-		out = append(out, AssetBilling{AssetID: a.AssetID, AmountCents: cents, Amount: CentsToMoney(cents)})
+		out = append(out, detail)
 	}
 	return out, nil
 }
@@ -104,55 +131,101 @@ func settlementEndInclusive(leaseEnd, terminatedOn string) (string, error) {
 	return term.Format(billingDateLayout), nil
 }
 
-func billAsset(a BillingAsset, start, end time.Time) (int64, error) {
+// billAssetDetail bills one asset and reports the display breakdown alongside
+// the amount. Both come from the same segment walk so the formula can never
+// disagree with the charged cents.
+func billAssetDetail(a BillingAsset, start, end time.Time) (AssetBillingDetail, error) {
 	scheme := a.RentScheme
 	if scheme == "" {
 		scheme = model.RentSchemeNaturalMonth
 	}
+	detail := AssetBillingDetail{AssetBilling: AssetBilling{AssetID: a.AssetID}}
 	switch scheme {
 	case model.RentSchemeNaturalMonth:
 		monthly, err := requiredCents(a.MonthlyRent, a.AssetID, "月租金")
 		if err != nil {
-			return 0, err
+			return detail, err
 		}
 		if years, ok := wholeYearCount(start, end); ok {
-			return int64(years) * 12 * monthly, nil
-		}
-		return eachMonthSegment(start, end, func(seg monthSegment) int64 {
-			if seg.full {
-				return monthly
+			months := years * 12
+			detail.Months = months
+			detail.AmountCents = int64(months) * monthly
+			detail.Formula = fmt.Sprintf("%d 个月 × %s", months, moneySpan(monthly))
+		} else {
+			parts := []string{}
+			months := 0
+			detail.AmountCents = eachMonthSegment(start, end, func(seg monthSegment) int64 {
+				if seg.full {
+					months++
+					return monthly
+				}
+				detail.PartialDays += seg.days
+				parts = append(parts, fmt.Sprintf("%d/%d × %s", seg.days, seg.daysInMonth, moneySpan(monthly)))
+				return roundHalfUp(float64(monthly) * float64(seg.days) / float64(seg.daysInMonth))
+			})
+			detail.Months = months
+			if months > 0 {
+				parts = append([]string{fmt.Sprintf("%d 个月 × %s", months, moneySpan(monthly))}, parts...)
 			}
-			return roundHalfUp(float64(monthly) * float64(seg.days) / float64(seg.daysInMonth))
-		}), nil
+			detail.Formula = strings.Join(parts, " + ")
+		}
+		detail.Amount = CentsToMoney(detail.AmountCents)
+		return detail, nil
 	case model.RentSchemeDailyToMonth:
 		daily, err := requiredCents(a.DailyRent, a.AssetID, "日租金")
 		if err != nil {
-			return 0, err
+			return detail, err
 		}
-		return daily * int64(daysInclusive(start, end)), nil
+		days := daysInclusive(start, end)
+		detail.PartialDays = days
+		detail.AmountCents = daily * int64(days)
+		detail.Amount = CentsToMoney(detail.AmountCents)
+		detail.Formula = fmt.Sprintf("%d 天 × %s", days, moneySpan(daily))
+		return detail, nil
 	case model.RentSchemeAnnualAverage:
 		annual, err := requiredCents(a.AnnualRent, a.AssetID, "年租金")
 		if err != nil {
-			return 0, err
+			return detail, err
 		}
 		daily, err := requiredCents(a.DailyRent, a.AssetID, "日租金")
 		if err != nil {
-			return 0, err
+			return detail, err
 		}
 		if years, ok := wholeYearCount(start, end); ok {
-			return int64(years) * annual, nil
+			detail.Months = years * 12
+			detail.AmountCents = int64(years) * annual
+			detail.Amount = CentsToMoney(detail.AmountCents)
+			detail.Formula = fmt.Sprintf("%d 年 × %s", years, moneySpan(annual))
+			return detail, nil
 		}
 		// 非整年：月租 = 年租 ÷ 12 四舍五入到分，残月按日租 × 天数。
 		monthly := roundHalfUp(float64(annual) / 12)
-		return eachMonthSegment(start, end, func(seg monthSegment) int64 {
+		parts := []string{}
+		months := 0
+		detail.AmountCents = eachMonthSegment(start, end, func(seg monthSegment) int64 {
 			if seg.full {
+				months++
 				return monthly
 			}
+			detail.PartialDays += seg.days
+			parts = append(parts, fmt.Sprintf("%d 天 × %s", seg.days, moneySpan(daily)))
 			return daily * int64(seg.days)
-		}), nil
+		})
+		detail.Months = months
+		if months > 0 {
+			parts = append([]string{fmt.Sprintf("%d 个月 × %s", months, moneySpan(monthly))}, parts...)
+		}
+		detail.Amount = CentsToMoney(detail.AmountCents)
+		detail.Formula = strings.Join(parts, " + ")
+		return detail, nil
 	default:
-		return 0, business("invalid_pricing", "%s 的租金方案 %q 无效", billingAssetLabel(a.AssetID), a.RentScheme)
+		return detail, business("invalid_pricing", "%s 的租金方案 %q 无效", billingAssetLabel(a.AssetID), a.RentScheme)
 	}
+}
+
+// moneySpan renders cents as a plain two-decimal yuan string for formulas.
+func moneySpan(cents int64) string {
+	return formatMoneyValue(CentsToMoney(cents))
 }
 
 // monthSegment is one natural-month slice of the billed interval.

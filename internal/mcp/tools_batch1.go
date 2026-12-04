@@ -72,7 +72,7 @@ func batch1ToolDefinitions() []toolDefinition {
 				"confirm":       boolProp("必须显式为 true，表示用户已确认终止这份合同"),
 			}, []string{"contract_id", "terminated_on", "reason", "confirm"})),
 		writeTool(toolRenewContract, "续签合同",
-			"基于源合同带出相对方、房产、模板、金额与动态字段，新建一份续签草稿（status 固定 draft，保留 source_contract_id 溯源）。可覆盖续签租期、金额、年度、名称并浅合并 data。新合同为草稿；源合同在草稿激活前不会被终止。写操作以 actor=tengshou-mcp 记入变更记录。",
+			"基于源合同带出相对方、资产清单、模板、押金与动态字段，新建一份续签草稿（status 固定 draft，保留 source_contract_id 溯源）。租期默认按源合同起止日期各顺延一年，可覆盖；金额由服务端按当前资产租金重新计算（自动计价），amount 仅对纯手工合同生效。新合同为草稿；源合同在草稿激活前不会被终止。写操作以 actor=tengshou-mcp 记入变更记录。",
 			objectSchema(map[string]any{
 				"contract_id":                 stringProp("源合同 id"),
 				"lease_start":                 dateProp("续签起租日 YYYY-MM-DD（建议填写）"),

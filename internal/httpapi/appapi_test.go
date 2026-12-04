@@ -221,7 +221,7 @@ func TestAppContractLifecycle(t *testing.T) {
 	f := newFixture(t)
 	resp, body := f.appRequest(t, http.MethodPost, "/app/api/v1/contracts", map[string]any{
 		"year": 2026, "title": "应用接口合同", "party_b_id": f.partyID,
-		"amount": 1200, "status": "active", "data": map[string]any{},
+		"amount": 1200, "status": "draft", "data": map[string]any{},
 	}, nil)
 	if resp.StatusCode != 200 {
 		t.Fatalf("create contract: %d %s", resp.StatusCode, body)
@@ -241,7 +241,7 @@ func TestAppContractLifecycle(t *testing.T) {
 	}
 	resp, body = f.appRequest(t, http.MethodPut, "/app/api/v1/contracts/"+id, map[string]any{
 		"contract_no": number, "year": 2026, "title": "改名后的合同", "party_b_id": f.partyID,
-		"amount": 1500, "status": "active", "data": map[string]any{},
+		"amount": 1500, "status": "draft", "data": map[string]any{},
 	}, nil)
 	if resp.StatusCode != 200 {
 		t.Fatalf("update contract: %d %s", resp.StatusCode, body)
@@ -335,7 +335,9 @@ func TestAppExcelEndpoints(t *testing.T) {
 // B14 over HTTP: the exported ledger round-trips, conflicts are reported with
 // both sides' values, and an unresolved conflict maps to 422.
 func TestAppExcelRoundTripEndpoints(t *testing.T) {
-	f := newFixture(t)
+	// 夹具合同用草稿态：内容锁（LIFE-5）下生效合同不能再改内容，
+	// Excel 往返与系统侧编辑冲突检测都在草稿阶段完成。
+	f := newFixtureWithOptions(t, fixtureOptions{draftContract: true})
 	resp, ledger := f.get(t, "/app/api/v1/excel/ledger", false)
 	if resp.StatusCode != 200 || len(ledger) == 0 {
 		t.Fatalf("ledger: %d", resp.StatusCode)

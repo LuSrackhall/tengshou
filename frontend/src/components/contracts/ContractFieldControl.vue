@@ -24,8 +24,10 @@ const props = withDefaults(
     wordsValue?: string;
     /** 校验失败：红框高亮（汇总条由 ContractFormModal 的 FormErrors 渲染）。 */
     invalid?: boolean;
+    /** 下拉选项覆盖（如状态列在已签订合同里只允许生命周期前进的选项）。 */
+    optionOverride?: string[];
   }>(),
-  { readonly: false, mode: "edit", wordsValue: "", invalid: false },
+  { readonly: false, mode: "edit", wordsValue: "", invalid: false, optionOverride: undefined },
 );
 
 const emit = defineEmits<{
@@ -36,7 +38,7 @@ const emit = defineEmits<{
 const id = computed(() => `f_contract_${props.field.key}`);
 const wordsId = computed(() => `f_contract_words_${props.field.key}`);
 const isFull = computed(() => props.field.type === "longtext");
-const options = computed(() => props.field.options ?? []);
+const options = computed(() => props.optionOverride ?? props.field.options ?? []);
 
 /** 金额自动大写预览（非法/空金额为空串，界面显示占位符）。 */
 const autoWords = computed(() => moneyWords(props.modelValue));

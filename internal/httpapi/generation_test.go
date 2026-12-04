@@ -75,7 +75,9 @@ func b4HTTPSetup(t *testing.T, f *fixture) (templateID string, digest string) {
 }
 
 func TestGenerationHistoryContentGateAndBatchAPI(t *testing.T) {
-	f := newFixture(t)
+	// 草稿夹具：内容锁（LIFE-5）下内容变更只能在草稿阶段发生，这里验证
+	// 内容变化使已保留签名失效（content_changed）。
+	f := newFixtureWithOptions(t, fixtureOptions{draftContract: true})
 	templateID, contentSHA := b4HTTPSetup(t, f)
 
 	// Preflight reports readiness plus the digest generation must echo.

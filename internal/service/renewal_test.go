@@ -5,6 +5,7 @@ import (
 	"errors"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/LuSrackhall/tengshou/internal/model"
 	"github.com/LuSrackhall/tengshou/internal/service"
@@ -76,8 +77,21 @@ func TestRenewalDraftPrefillRules(t *testing.T) {
 		in.PartyAID != partyA.ID || in.PartyBID != partyB.ID || in.TemplateID != tpl.ID {
 		t.Fatalf("copied fields = %+v", in)
 	}
-	if in.SignedOn != "" {
-		t.Fatalf("draft dates should be cleared: %+v", in)
+	// S2.6：签订日期默认今天；租期按源合同起止各顺延一年，源合同没有
+	// 完整租期时回退为今天 → 一年后前一天（头尾都算）。
+	today := svc.Now().UTC().Format("2006-01-02")
+	if in.SignedOn != today {
+		t.Fatalf("draft signed_on = %q, want today %q", in.SignedOn, today)
+	}
+	if in.LeaseStart != today {
+		t.Fatalf("draft lease_start = %q, want today %q (source has no lease)", in.LeaseStart, today)
+	}
+	start, err := time.Parse("2006-01-02", in.LeaseStart)
+	if err != nil {
+		t.Fatalf("draft lease_start invalid: %v", err)
+	}
+	if want := start.AddDate(1, 0, -1).Format("2006-01-02"); in.LeaseEnd != want {
+		t.Fatalf("draft lease_end = %q, want %q", in.LeaseEnd, want)
 	}
 	if in.Status != model.ContractDraft {
 		t.Fatalf("draft status = %q, want draft", in.Status)
@@ -106,8 +120,8 @@ func TestRenewalDraftPrefillRules(t *testing.T) {
 	if renewed.ContractNo == "" || renewed.ContractNo == source.ContractNo {
 		t.Fatalf("renewal contract number = %q", renewed.ContractNo)
 	}
-	if renewed.Status != model.ContractDraft || renewed.SignedOn != "" {
-		t.Fatalf("renewal should start as an unsigned draft: %+v", renewed)
+	if renewed.Status != model.ContractDraft || renewed.SignedOn == "" {
+		t.Fatalf("renewal should start as an unsigned draft with today's signing date: %+v", renewed)
 	}
 	detail, err := rd.GetContractDetail(ctx, renewed.ID)
 	if err != nil {

@@ -167,6 +167,13 @@ v0.2 租户档案升级新增（同样仅限回环的应用写入面）：
 （`person` / `organization`，缺省 `person`）、姓名、`doc_type`、证件号、
 证件照正反面与手写签名，手机页的证件类型默认跟随档案类型，可手动切换。
 
+多资产自动计价（S2）新增只读预览端点：
+`POST /app/api/v1/contracts/price-preview`，请求
+`{contract_id?, lease_start?, lease_end?, terminated_on?, assets: [{asset_id}]}`，
+返回逐资产的租金快照、整月数 / 尾段天数、可读公式、小计与合计（`amount`），
+不写库；保存时服务端会重新计价。草稿/新建按资产档案当前租金，已签约合同
+沿用存库快照。规则见 [rental-billing.md](rental-billing.md)。
+
 ## 稳定性
 
 - 字段只增不改名；删除或改名会提升 `schema` 版本。

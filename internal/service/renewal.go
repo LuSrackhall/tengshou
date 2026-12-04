@@ -4,9 +4,25 @@ import (
 	"context"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/LuSrackhall/tengshou/internal/model"
 )
+
+// shiftLeaseYear moves a stored lease date by N years (leap days clamp to the
+// month end); empty or malformed dates return "" so the caller falls back to
+// the default window.
+func shiftLeaseYear(date string, years int) string {
+	date = strings.TrimSpace(date)
+	if date == "" {
+		return ""
+	}
+	parsed, err := time.Parse(billingDateLayout, date)
+	if err != nil {
+		return ""
+	}
+	return addYearsClamped(parsed, years).Format(billingDateLayout)
+}
 
 // RenewalSource identifies the contract a renewal draft was built from.
 type RenewalSource struct {
@@ -39,11 +55,15 @@ type RenewalDraft struct {
 // contract (B7 layer one and two: counterparty archive reuse plus generating
 // a new contract draft from a previous one).
 //
-// Prefill rules:
-//   - copied: title, party A/B, template, amount, and every dynamic
-//     data value (including the ordinary contract-type field);
-//   - cleared: contract number (auto-allocated on save), signing date
-//     and lease dates, and the status (back to draft);
+// Prefill rules (S2.6 / LIFE-3):
+//   - copied: title, party A/B, the whole asset list, template, deposit and
+//     every dynamic data value (including the ordinary contract-type field);
+//   - dates: lease start/end shift one year from the source (clamped to the
+//     real month length); a missing/invalid source date falls back to today /
+//     today + 1 year - 1 day; signed_on defaults to today; everything stays
+//     editable;
+//   - cleared: contract number (auto-allocated on save) and the status (back
+//     to draft);
 //   - recorded: source_contract_id, so the saved contract keeps provenance.
 //
 // Signatures, seals and output documents are never copied. The third D3 layer
@@ -61,21 +81,49 @@ func (s *Service) RenewalDraft(ctx context.Context, contractID string) (RenewalD
 		return RenewalDraft{}, err
 	}
 
+	today := s.now().UTC().Format(billingDateLayout)
+	leaseStart := shiftLeaseYear(source.LeaseStart, 1)
+	if leaseStart == "" {
+		leaseStart = today
+	}
+	leaseEnd := shiftLeaseYear(source.LeaseEnd, 1)
+	if leaseEnd == "" {
+		if start, err := time.Parse(billingDateLayout, leaseStart); err == nil {
+			leaseEnd = addYearsClamped(start, 1).AddDate(0, 0, -1).Format(billingDateLayout)
+		}
+	}
+	assets := toContractAssetInputs(source.Assets)
+	firstAssetID := ""
+	if len(assets) > 0 {
+		firstAssetID = assets[0].AssetID
+	}
+	// 自动计价合同的金额由新日期与当前租金重算，不沿用原金额；纯手工
+	// 合同（无资产）保留原金额供用户修改。
+	amount := source.Amount
+	if len(assets) > 0 {
+		amount = 0
+	}
+
 	input := ContractInput{
 		Year:             s.now().Year(),
 		Title:            source.Title,
 		PartyAID:         source.PartyAID,
 		PartyBID:         source.PartyBID,
 		PartyB:           s.partyName(ctx, source.PartyBID),
-		AssetID:          source.AssetID,
+		AssetID:          firstAssetID,
+		Assets:           assets,
+		Deposit:          source.Deposit,
 		Status:           model.ContractDraft,
-		Amount:           source.Amount,
+		SignedOn:         today,
+		LeaseStart:       leaseStart,
+		LeaseEnd:         leaseEnd,
+		Amount:           amount,
 		TemplateID:       source.TemplateID,
 		SourceContractID: source.ID,
 		Data:             copyData(source.Data),
 	}
 
-	reused := make([]string, 0, 6+len(input.Data))
+	reused := make([]string, 0, 8+len(input.Data))
 	for _, item := range []struct {
 		key   string
 		value string
@@ -89,6 +137,12 @@ func (s *Service) RenewalDraft(ctx context.Context, contractID string) (RenewalD
 		if strings.TrimSpace(item.value) != "" {
 			reused = append(reused, item.key)
 		}
+	}
+	if len(input.Assets) > 0 {
+		reused = append(reused, "assets")
+	}
+	if input.Deposit != 0 {
+		reused = append(reused, "deposit")
 	}
 	if input.Amount != 0 {
 		reused = append(reused, model.FieldAmount)

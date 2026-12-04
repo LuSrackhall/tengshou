@@ -559,6 +559,7 @@ var contractBindableBuiltins = map[string]string{
 	"lease_start": "租赁起租日", "lease_end": "租赁到期日",
 	"asset_name": "房产名称", "asset_address": "房产地址",
 	"asset_room_no": "房号", "asset_area": "面积（㎡）",
+	"assets": "资产清单", "deposit": "押金",
 }
 
 // partyBindableBuiltins lists the kernel party fields. Contact fields such as
@@ -961,6 +962,13 @@ func (rc *templateRenderContext) contractValue(rest string) string {
 		return rc.assetFieldValue("room_no")
 	case "asset_area":
 		return rc.assetFieldValue("area_sqm")
+	case "assets":
+		return rc.assetListText()
+	case "deposit":
+		if rc.contract.Deposit == 0 {
+			return ""
+		}
+		return formatMoneyValue(rc.contract.Deposit)
 	case "status":
 		return StatusLabel(rc.contract.Status)
 	}
@@ -996,7 +1004,12 @@ func (rc *templateRenderContext) assetFieldValue(key string) string {
 	if rc.asset == nil {
 		return ""
 	}
-	value, ok := rc.asset.Data[key]
+	return rc.assetDataText(rc.asset, key)
+}
+
+// assetDataText formats one asset data field for template text.
+func (rc *templateRenderContext) assetDataText(asset *model.Asset, key string) string {
+	value, ok := asset.Data[key]
 	if !ok {
 		return ""
 	}
@@ -1004,6 +1017,54 @@ func (rc *templateRenderContext) assetFieldValue(key string) string {
 		return formatDynamicValue(field, value)
 	}
 	return displayValue(value)
+}
+
+// assetListText renders the ordered asset list for the contract.assets
+// template binding (S2.10): one line per asset with the archive location and
+// the signed rent / full-term receivable. Missing archive fields are omitted
+// from the parenthetical; overlay.wrapText supports the embedded newlines.
+func (rc *templateRenderContext) assetListText() string {
+	links := rc.contract.Assets
+	if len(links) == 0 {
+		return ""
+	}
+	lines := make([]string, 0, len(links))
+	for i, link := range links {
+		name := link.AssetID
+		meta := []string{}
+		if link.Asset != nil {
+			name = link.Asset.Name
+			if value := rc.assetDataText(link.Asset, "address"); value != "" {
+				meta = append(meta, value)
+			}
+			if value := rc.assetDataText(link.Asset, "room_no"); value != "" {
+				meta = append(meta, "房号 "+value)
+			}
+			if value := rc.assetDataText(link.Asset, "area_sqm"); value != "" {
+				meta = append(meta, "面积 "+value+" ㎡")
+			}
+		}
+		line := fmt.Sprintf("%d. %s", i+1, name)
+		if len(meta) > 0 {
+			line += "（" + strings.Join(meta, "，") + "）"
+		}
+		line += "：" + contractAssetRentShort(link) + "，本期应收 " + formatMoneyValue(link.Amount) + " 元"
+		lines = append(lines, line)
+	}
+	return strings.Join(lines, "\n")
+}
+
+// contractAssetRentShort renders the signed rent for the asset list text
+// ("月租 3,000.00 元" / "日租 150.00 元/天" / "年租 36,000.00 元").
+func contractAssetRentShort(link model.ContractAsset) string {
+	switch link.RentScheme {
+	case model.RentSchemeDailyToMonth:
+		return "日租 " + formatMoneyValue(link.DailyRent) + " 元/天"
+	case model.RentSchemeAnnualAverage:
+		return "年租 " + formatMoneyValue(link.AnnualRent) + " 元"
+	default:
+		return "月租 " + formatMoneyValue(link.MonthlyRent) + " 元"
+	}
 }
 
 func (rc *templateRenderContext) partyValue(party *model.Party, rest string) string {
@@ -1437,17 +1498,24 @@ func (s *Service) sampleContract(ctx context.Context) (model.Contract, error) {
 		}
 	}
 	return model.Contract{
-		ID:         "sample-contract",
-		ContractNo: "HT-2026-0001",
-		Year:       2026,
-		Title:      "示例合同（预览）",
-		Status:     model.ContractActive,
-		SignedOn:   "2026-01-01",
-		AssetID:    "sample-asset",
-		LeaseStart: "2026-02-01",
-		LeaseEnd:   "2027-01-31",
-		Amount:     12000,
-		Data:       data,
+		ID:          "sample-contract",
+		ContractNo:  "HT-2026-0001",
+		Year:        2026,
+		Title:       "示例合同（预览）",
+		Status:      model.ContractActive,
+		SignedOn:    "2026-01-01",
+		AssetID:     "sample-asset",
+		LeaseStart:  "2026-02-01",
+		LeaseEnd:    "2027-01-31",
+		Amount:      12000,
+		PricingMode: model.PricingModeAssets,
+		Deposit:     3000,
+		// 样例资产清单（S2.10）：12 个整月 × 1,000.00 = 12,000.00，与合同金额一致。
+		Assets: []model.ContractAsset{{
+			AssetID: "sample-asset", Position: 0, RentScheme: model.RentSchemeNaturalMonth,
+			MonthlyRent: 1000, Amount: 12000, Asset: sampleAsset(),
+		}},
+		Data: data,
 	}, nil
 }
 
@@ -1460,6 +1528,7 @@ func sampleAsset() *model.Asset {
 			"address": "示例路 3 号", "room_no": "2 单元 501", "area_sqm": 88.5,
 		},
 		Enabled: true, LeaseStatus: model.LeaseStatusVacant,
+		RentScheme: model.RentSchemeNaturalMonth, MonthlyRent: 1000,
 	}
 }
 

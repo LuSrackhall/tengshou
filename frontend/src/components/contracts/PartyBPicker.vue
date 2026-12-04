@@ -20,6 +20,8 @@ const props = defineProps<{
   fields: FieldDefinition[];
   fallback?: Party | null;
   invalid?: boolean;
+  /** 合同已签订：只读，不允许更换乙方或内联新建。 */
+  disabled?: boolean;
 }>();
 
 const emit = defineEmits<{
@@ -133,6 +135,9 @@ const duplicate = computed(() => {
 });
 
 function choose(party: Party): void {
+  if (props.disabled) {
+    return;
+  }
   emit("update:modelValue", party.id);
   rememberRecent(party.id);
   open.value = false;
@@ -140,6 +145,9 @@ function choose(party: Party): void {
 }
 
 function clear(): void {
+  if (props.disabled) {
+    return;
+  }
   emit("update:modelValue", "");
   open.value = true;
 }
@@ -166,7 +174,7 @@ function onCreated(party: Party): void {
           <strong>{{ selected.name }}</strong>
           <span class="badge">{{ kindLabel(selected.kind) }}</span>
           <span v-if="selected.is_self" class="badge self">本方</span>
-          <button type="button" class="link" @click="clear">更换</button>
+          <button v-if="!disabled" type="button" class="link" @click="clear">更换</button>
         </div>
         <span class="help">
           证件号：{{ partyPrimaryDocumentText(selected) || "未补录" }}
@@ -198,9 +206,10 @@ function onCreated(party: Party): void {
         type="search"
         placeholder="搜索姓名 / 证件号 / 电话，或选择最近使用"
         autocomplete="off"
-        @focus="open = true"
+        :disabled="disabled"
+        @focus="open = !disabled"
       >
-      <ul v-if="open" id="partyBPickerList" class="picker-list">
+      <ul v-if="open && !disabled" id="partyBPickerList" class="picker-list">
         <template v-if="!query && recentParties.length">
           <li class="picker-caption">最近使用</li>
           <li v-for="party in recentParties" :key="`recent-${party.id}`">
@@ -222,12 +231,12 @@ function onCreated(party: Party): void {
       <span v-if="!allParties.length" id="partyBEmptyHint" class="help">
         暂无档案，可新建一条
       </span>
-      <div class="picker-actions">
+      <div v-if="!disabled" class="picker-actions">
         <button type="button" id="quickCreatePartyBtn" class="link" @click="creating = !creating">
           {{ creating ? "收起新建乙方档案" : "新建乙方档案" }}
         </button>
       </div>
-      <div v-if="creating" class="picker-create">
+      <div v-if="creating && !disabled" class="picker-create">
         <InlineArchiveForm
           entity="party"
           id-prefix="partyB"

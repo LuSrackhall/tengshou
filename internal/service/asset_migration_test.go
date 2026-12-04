@@ -190,6 +190,18 @@ func TestMigrateAssetsCreatesLinksMergesAndSkips(t *testing.T) {
 	if linkedC10.AssetID != linkedC1.AssetID {
 		t.Fatalf("dedicated address field did not win over the clause: %q", linkedC10.AssetID)
 	}
+	// S2.4：迁移写 asset_id 的同时必须落 contract_assets 关联快照，否则
+	// nil 保持语义下详情/模板/续签看不到资产。
+	links, err := rd.ListContractAssetsForContracts(ctx, []string{c1.ID, c3.ID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(links[c1.ID]) != 1 || links[c1.ID][0].AssetID != linkedC1.AssetID {
+		t.Fatalf("migration did not persist contract_assets row: %+v", links[c1.ID])
+	}
+	if len(links[c3.ID]) != 1 || links[c3.ID][0].AssetID != existing.ID {
+		t.Fatalf("migration did not persist reused-archive row: %+v", links[c3.ID])
+	}
 	for _, skipped := range []model.Contract{c5, c6, c8, c9, c11} {
 		if got := reloadContract(t, rd, skipped.ID).AssetID; got != "" {
 			t.Fatalf("skipped contract %s got asset_id %q", skipped.Title, got)

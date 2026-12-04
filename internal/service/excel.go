@@ -976,6 +976,16 @@ func (s *Service) planImportRow(ctx context.Context, row xlsx.Row, existing *mod
 			immutableNo = existing.ContractNo
 			continue
 		}
+		if existing != nil && existing.PricingMode == model.PricingModeAssets && field.Key == model.FieldAmount {
+			// 自动计价合同的金额由资产租金计算（PRICE-1），Excel 不能改。
+			if value, ok := parseNumber(cell); !ok || MoneyToCents(value) != MoneyToCents(existing.Amount) {
+				plan.errs = append(plan.errs, FieldError{
+					Field: model.FieldAmount, Label: field.Label,
+					Message: "自动计价合同的金额由资产租金计算，Excel 修改无效",
+				})
+				continue
+			}
+		}
 		if err := applyRawField(&plan.in, field, cell, existingName); err != nil {
 			plan.errs = append(plan.errs, FieldError{Field: field.Key, Label: field.Label, Message: err.Error()})
 		}
@@ -1068,6 +1078,9 @@ func contractInputFromExisting(c *model.Contract, partyName string) ContractInpu
 		PartyBID:   c.PartyBID,
 		PartyB:     partyName,
 		AssetID:    c.AssetID,
+		// 资产关联与押金随导入回传，更新既有合同时不丢多资产快照（S2.12）。
+		Assets:     toContractAssetInputs(c.Assets),
+		Deposit:    c.Deposit,
 		Status:     StatusLabel(c.Status),
 		SignedOn:   c.SignedOn,
 		LeaseStart: c.LeaseStart,

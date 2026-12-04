@@ -185,10 +185,11 @@ func TestValidationChangeLogAndDeletion(t *testing.T) {
 	ctx := context.Background()
 	party := mustParty(t, svc, "张三")
 	contract := mustContract(t, svc, service.ContractInput{
-		Year: 2026, Title: "租赁合同", PartyBID: party.ID, Amount: 1000, Status: "active",
+		Year: 2026, Title: "租赁合同", PartyBID: party.ID, Amount: 1000,
 	})
+	// 内容锁（LIFE-5）：金额变更只能在草稿阶段发生。
 	if _, _, err := svc.SaveContract(ctx, service.ContractInput{
-		ID: contract.ID, Year: 2026, Title: "租赁合同", PartyBID: party.ID, Amount: 2000, Status: "active",
+		ID: contract.ID, Year: 2026, Title: "租赁合同", PartyBID: party.ID, Amount: 2000,
 	}); err != nil {
 		t.Fatalf("update: %v", err)
 	}

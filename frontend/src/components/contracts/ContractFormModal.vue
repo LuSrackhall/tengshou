@@ -12,12 +12,6 @@
 // （ContractGenerationPanel / BatchGenerateDialog），「已关联公章」摘要用
 // 公章域的 SealSummary 渲染。
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from "vue";
-import { ApiError } from "../../api/client";
-import {
-  createContract,
-  deleteContract as deleteContractRequest,
-  updateContract,
-} from "../../api/endpoints";
 import type {
   Asset,
   Contract,
@@ -27,8 +21,6 @@ import type {
   RenewalDraft,
 } from "../../api/types";
 import {
-  errorMessage,
-  refreshAfterWrite,
   subscribeChange,
   toast,
   type AppChangeNotice,
@@ -38,7 +30,8 @@ import SealSummary from "../seals/SealSummary.vue";
 import SignatureSummary from "../signatures/SignatureSummary.vue";
 import FormErrors from "../../ui/FormErrors.vue";
 import { useFieldErrors } from "../../ui/useFieldErrors";
-import AssetPicker from "./AssetPicker.vue";
+import ContractAssetSection from "./ContractAssetSection.vue";
+import ContractPricingSummary from "./ContractPricingSummary.vue";
 import { dedupeByID } from "./archiveOptions";
 import ContractArchiveReusePair from "./ContractArchiveReusePair.vue";
 import ContractAuditHistory from "./ContractAuditHistory.vue";
@@ -49,9 +42,11 @@ import ContractRenewalBanners from "./ContractRenewalBanners.vue";
 import PartyAPicker from "./PartyAPicker.vue";
 import PartyBPicker from "./PartyBPicker.vue";
 import TerminationFields from "./TerminationFields.vue";
-import { missingContractRequiredFields } from "./contractFormValidation";
+import { useContractPricing } from "./useContractPricing";
+import { useContractFormSubmit } from "./useContractFormSubmit";
 import {
   CONTRACT_GROUP_BASIC,
+  CONTRACT_GROUP_MONEY,
   contractFormEntryKey,
   groupContractFields,
 } from "./fieldGroups";
@@ -64,7 +59,6 @@ import {
 import { isAgentActor } from "../../ui/format";
 import { partyName } from "./format";
 import {
-  collectContractInput,
   renewalSeed,
   syncContractValues,
   syncWordsValues,
@@ -98,7 +92,6 @@ const emit = defineEmits<{
 }>();
 
 const values = reactive<Record<string, string>>({});
-const saving = ref(false);
 const bodyEl = ref<HTMLDivElement | null>(null);
 // 汇总条 + 字段红框 + 滚动定位（合同自身的错误不滚进内联新建块）。
 const { fieldErrors, errorText, showErrors, showError } = useFieldErrors(bodyEl, {
@@ -131,15 +124,34 @@ const seed = computed<ContractSeed | null>(() => {
 });
 
 const createdParties = ref<Party[]>([]);
-const createdAssets = ref<Asset[]>([]);
 
 const allParties = computed(() =>
   dedupeByID([...props.parties, ...createdParties.value, props.detail?.party_b, props.detail?.party_a]),
 );
 
-const allAssets = computed(() =>
-  dedupeByID([...props.assets, ...createdAssets.value, props.detail?.asset]),
-);
+// S2 计价接线：资产多选、押金、自动/手工计价与内容锁（useContractPricing）。
+const {
+  assetIDs,
+  deposit,
+  formLocked,
+  autoPriced,
+  assetMax,
+  fallbackAssets,
+  statusOptions,
+  amountHint,
+  onPreviewState,
+} = useContractPricing(() => ({
+  mode: props.mode,
+  contract: props.contract,
+  detail: props.detail,
+  renewal: props.renewal,
+}));
+
+function onAmountPreview(amount: number): void {
+  if (autoPriced.value) {
+    values.amount = amount > 0 ? String(amount) : "";
+  }
+}
 
 function initialPartyAID(): string {
   if (props.mode === "edit") {
@@ -227,18 +239,6 @@ usePartyIDBackfill(
   () => allParties.value,
 );
 
-function initialAssetID(): string {
-  if (props.mode === "edit") {
-    return props.contract?.asset_id ?? props.detail?.asset?.id ?? "";
-  }
-  if (props.renewal) {
-    return props.renewal.input.asset_id ?? "";
-  }
-  return "";
-}
-
-const assetID = ref(initialAssetID());
-
 const title = computed(() => {
   if (props.mode === "edit" && props.contract) {
     return `编辑合同 · ${props.contract.contract_no}`;
@@ -294,10 +294,6 @@ function onPartyCreated(party: Party): void {
   createdParties.value = [party, ...createdParties.value];
 }
 
-function onAssetCreated(asset: Asset): void {
-  createdAssets.value = [asset, ...createdAssets.value];
-}
-
 function onKeydown(event: KeyboardEvent): void {
   if (event.key === "Escape") {
     emit("close");
@@ -317,116 +313,30 @@ function onChange(notice: AppChangeNotice): void {
   }
 }
 
-async function submit(confirmRenewal = false): Promise<void> {
-  if (saving.value) {
-    return;
-  }
-  // 客户端必填预校验（te-oirel）：与服务端 422 同一套汇总条 + 红框 + 定位。
-  const missing = missingContractRequiredFields(props.fields, values, {
-    create: props.mode === "create",
-  });
-  if (missing.length) {
-    showErrors(missing, "");
-    return;
-  }
-  // 续签起租日早于原合同到期日：先在本地确认，避免一次注定失败的请求；
-  // 服务端仍会校验同样的规则，数据在确认后变化时回退到错误确认。
-  if (!confirmRenewal && values.status === "生效") {
-    const confirmed = confirmEarlyRenewal(
-      values.lease_start ?? "",
-      props.renewal?.source ?? renewalSource.value ?? null,
-    );
-    if (confirmed === null) {
-      return;
-    }
-    confirmRenewal = confirmed;
-  }
-  saving.value = true;
-  fieldErrors.value = [];
-  errorText.value = "";
-  const input = collectContractInput(props.fields, values, seed.value, {
-    partyAID: partyAID.value,
-    partyBID: partyBID.value,
-    partyBName: partyBName.value,
-    assetID: assetID.value,
-    ...terminationExtras(confirmRenewal),
-  });
-  try {
-    if (props.mode === "edit" && props.contract) {
-      const result = await updateContract(props.contract.id, input);
-      emit("close");
-      toast("合同已保存");
-      const warnings = result.warnings ?? [];
-      if (warnings.length) {
-        window.setTimeout(() => toast(warnings.join("；")), 350);
-      }
-      await refreshAfterWrite();
-      return;
-    }
-    if (props.renewal) {
-      input.source_contract_id = props.renewal.source.id;
-    }
-    const result = await createContract(input);
-    if (props.renewal) {
-      toast(`合同已创建（续签自 ${props.renewal.source.contract_no}）`);
-      const warnings = result.warnings ?? [];
-      if (warnings.length) {
-        window.setTimeout(() => toast(warnings.join("；")), 350);
-      }
-      await archiveReuseRef.value?.apply(result.item.id);
-      await refreshAfterWrite();
-      emit("created", result.item);
-      return;
-    }
-    // 先取到复用任务再关弹窗：弹窗关闭会卸载子组件，但已开始的 Promise 不受影响。
-    const reusePromise = archiveReuseRef.value?.apply(result.item.id) ?? Promise.resolve();
-    emit("close");
-    toast("合同已保存");
-    const warnings = result.warnings ?? [];
-    if (warnings.length) {
-      window.setTimeout(() => toast(warnings.join("；")), 350);
-    }
-    await reusePromise;
-    await refreshAfterWrite();
-  } catch (error) {
-    // 续签起租日早于原合同到期日：确认后按新起租日前一天终止原合同，重新保存。
-    if (
-      !confirmRenewal &&
-      error instanceof ApiError &&
-      error.code === "renewal_termination_confirm"
-    ) {
-      saving.value = false;
-      if (window.confirm(error.message)) {
-        await submit(true);
-      }
-      return;
-    }
-    saving.value = false;
-    showError(error);
-  }
-}
-
-async function remove(): Promise<void> {
-  const contract = props.contract;
-  if (!contract) {
-    return;
-  }
-  if (
-    !window.confirm(
-      `确定删除合同 ${contract.contract_no}「${contract.title}」吗？删除会记入变更记录。`,
-    )
-  ) {
-    return;
-  }
-  try {
-    await deleteContractRequest(contract.id);
-    emit("close");
-    toast("合同已删除");
-    await refreshAfterWrite();
-  } catch (error) {
-    toast(errorMessage(error), true);
-  }
-}
+// 保存/删除动作在 useContractFormSubmit（S2 拆分，守住单文件行数上限）。
+const { saving, submit, remove } = useContractFormSubmit({
+  mode: () => props.mode,
+  contract: () => props.contract,
+  renewal: () => props.renewal,
+  fields: () => props.fields,
+  values,
+  seed: () => seed.value,
+  fieldErrors,
+  errorText,
+  showErrors,
+  showError,
+  partyAID: () => partyAID.value,
+  partyBID: () => partyBID.value,
+  partyBName: () => partyBName.value,
+  assetIDs: () => assetIDs.value,
+  deposit: () => Number(deposit.value) || 0,
+  terminationExtras,
+  confirmEarlyRenewal,
+  renewalSource: () => renewalSource.value,
+  archiveReuse: () => archiveReuseRef.value,
+  close: () => emit("close"),
+  created: (contract) => emit("created", contract),
+});
 
 function renew(): void {
   if (props.contract) {
@@ -492,11 +402,14 @@ onBeforeUnmount(() => {
           <div v-if="mode === 'edit'" class="warning-list">
             合同编号创建后不可修改。修改会写入变更记录。
           </div>
+          <div v-if="formLocked" id="contractLockNotice" class="warning-list">
+            已签订，内容锁定；仅可更换模板生成不同格式，或终止。需要修改内容请终止后重新签订。
+          </div>
 
-          <div v-if="detail && detail.signatures && detail.signatures.length" id="contractSignatures">
+          <div v-if="mode === 'edit' && detail && detail.signatures && detail.signatures.length" id="contractSignatures">
             <SignatureSummary :detail="detail" />
           </div>
-          <div v-if="detail && detail.seals && detail.seals.length" id="contractSealSummary">
+          <div v-if="mode === 'edit' && detail && detail.seals && detail.seals.length" id="contractSealSummary">
             <SealSummary :seals="detail.seals" />
           </div>
 
@@ -514,6 +427,7 @@ onBeforeUnmount(() => {
                 :fields="partyFields"
                 :fallback="detail?.party_a ?? null"
                 :invalid="invalidKeys.has('party_a')"
+                :disabled="formLocked"
                 @created="onPartyCreated"
               />
               <PartyBPicker
@@ -523,16 +437,25 @@ onBeforeUnmount(() => {
                 :fields="partyFields"
                 :fallback="detail?.party_b ?? null"
                 :invalid="invalidKeys.has('party_b')"
+                :disabled="formLocked"
                 @created="onPartyCreated"
               />
-              <AssetPicker
+              <ContractAssetSection
                 v-else-if="entry.kind === 'asset'"
-                v-model="assetID"
-                :assets="allAssets"
-                :fields="assetFields"
+                v-model="assetIDs"
+                :assets="assets"
                 :fallback="detail?.asset ?? null"
-                :invalid="invalidKeys.has('asset')"
-                @created="onAssetCreated"
+                :fallback-assets="fallbackAssets"
+                :fields="assetFields"
+                :lease-start="values.lease_start ?? ''"
+                :lease-end="values.lease_end ?? ''"
+                :contract-id="mode === 'edit' ? contract?.id ?? '' : ''"
+                :invalid="invalidKeys.has('assets') || invalidKeys.has('asset')"
+                :disabled="formLocked"
+                :max="assetMax"
+                :auto-priced="autoPriced"
+                @amount-preview="onAmountPreview"
+                @preview-state="onPreviewState"
               />
               <ContractFieldControl
                 v-else
@@ -540,12 +463,24 @@ onBeforeUnmount(() => {
                 :mode="mode"
                 :model-value="values[entry.field.key] ?? ''"
                 :words-value="values[moneyWordsKey(entry.field.key)] ?? ''"
-                :readonly="mode === 'edit' && entry.field.key === 'contract_no'"
+                :readonly="
+                  (mode === 'edit' && entry.field.key === 'contract_no') ||
+                  (formLocked && entry.field.key !== 'status') ||
+                  (entry.field.key === 'amount' && autoPriced)
+                "
+                :option-override="entry.field.key === 'status' ? statusOptions : undefined"
                 :invalid="invalidKeys.has(entry.field.key)"
                 @update:model-value="setFieldValue(entry.field.key, $event)"
                 @update:words-value="values[moneyWordsKey(entry.field.key)] = $event"
               />
             </template>
+            <ContractPricingSummary
+              v-if="group.name === CONTRACT_GROUP_MONEY"
+              v-model:deposit="deposit"
+              :amount-hint="amountHint"
+              :disabled="formLocked"
+              :invalid="invalidKeys.has('deposit')"
+            />
             <TerminationFields
               v-if="group.name === CONTRACT_GROUP_BASIC && values.status === '已终止'"
               v-model:terminated-on="terminatedOn"

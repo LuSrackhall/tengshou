@@ -56,6 +56,7 @@ func (s *Server) handleAppAPIRoot(w http.ResponseWriter, r *http.Request) {
 			"/app/api/v1/settings/archive-reuse",
 			"/app/api/v1/settings/converter",
 			"/app/api/v1/contracts",
+			"/app/api/v1/contracts/price-preview",
 			"/app/api/v1/contracts/years",
 			"/app/api/v1/contracts/{id}",
 			"/app/api/v1/contracts/{id}/renewal-draft",
@@ -358,6 +359,26 @@ func (s *Server) handleAppContractRenewalDraft(w http.ResponseWriter, r *http.Re
 		return
 	}
 	writeJSON(w, http.StatusOK, draft)
+}
+
+// handleAppPreviewContractPrice computes the per-asset and total receivable
+// for the contract form (S2.9). It never writes; the billing rules live in Go
+// only and the frontend renders the response.
+func (s *Server) handleAppPreviewContractPrice(w http.ResponseWriter, r *http.Request) {
+	svc, ok := s.appService(w)
+	if !ok {
+		return
+	}
+	var in service.PricePreviewInput
+	if !s.readAppJSON(w, r, &in) {
+		return
+	}
+	preview, err := svc.PreviewContractPrice(r.Context(), in)
+	if err != nil {
+		s.writeServiceError(w, "preview contract price", err)
+		return
+	}
+	writeJSON(w, http.StatusOK, preview)
 }
 
 func (s *Server) handleAppSaveContract(w http.ResponseWriter, r *http.Request) {

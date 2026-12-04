@@ -16,6 +16,8 @@ const props = defineProps<{
   fields: FieldDefinition[];
   fallback?: Party | null;
   invalid?: boolean;
+  /** 合同已签订：只读，不允许更换甲方或内联新建。 */
+  disabled?: boolean;
 }>();
 
 const emit = defineEmits<{
@@ -68,6 +70,9 @@ const quickCreatedSelected = computed(() =>
 );
 
 function toggleCreate(): void {
+  if (props.disabled) {
+    return;
+  }
   creating.value = !creating.value;
 }
 
@@ -86,7 +91,7 @@ function onCreated(party: Party): void {
     data-key="party_a"
   >
     <label for="f_contract_party_a">甲方（本方）</label>
-    <select id="f_contract_party_a" v-model="partyAID">
+    <select id="f_contract_party_a" v-model="partyAID" :disabled="disabled">
       <option value="">（未设置）</option>
       <option v-if="modelValue && !inList" :value="modelValue">{{ missingLabel }}</option>
       <option v-for="party in orderedParties" :key="party.id" :value="party.id">
@@ -96,12 +101,12 @@ function onCreated(party: Party): void {
     <span v-if="!allParties.length" id="partyAEmptyHint" class="help">
       暂无档案，可新建一条
     </span>
-    <div class="picker-actions">
+    <div v-if="!disabled" class="picker-actions">
       <button type="button" id="quickCreatePartyABtn" class="link" @click="toggleCreate">
         {{ creating ? "收起新建甲方档案" : "新建甲方档案" }}
       </button>
     </div>
-    <div v-if="creating" class="picker-create">
+    <div v-if="creating && !disabled" class="picker-create">
       <InlineArchiveForm
         entity="party"
         id-prefix="partyA"

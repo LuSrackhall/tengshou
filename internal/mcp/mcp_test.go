@@ -685,3 +685,52 @@ func TestWriteGateShortCircuitsWriteTools(t *testing.T) {
 		t.Fatalf("create after gate opened = %v", created)
 	}
 }
+
+// S2.13：create_contract_draft 的 asset_ids/deposit —— 多资产自动计价、
+// 金额由服务端计算（amount 被忽略），押金写入合同。
+func TestCreateContractDraftWithAssetsAndDeposit(t *testing.T) {
+	env := newTestEnv(t, true)
+	srv := serverFor(t, env)
+	ctx := context.Background()
+	monthly := 3000.0
+	scheme := model.RentSchemeNaturalMonth
+	a1, _, err := env.svc.SaveAsset(ctx, service.AssetInput{
+		Name: "MCP 房产甲", RentScheme: &scheme, MonthlyRent: &monthly,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	daily := 150.0
+	dailyScheme := model.RentSchemeDailyToMonth
+	a2, _, err := env.svc.SaveAsset(ctx, service.AssetInput{
+		Name: "MCP 房产乙", RentScheme: &dailyScheme, DailyRent: &daily,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	draft := callToolJSON(t, srv, toolCreateContractDraft, map[string]any{
+		"title": "MCP 多资产合同", "year": 2027, "party_b_id": env.partyBID,
+		"asset_ids": []string{a1.ID, a2.ID}, "deposit": 3000, "amount": 1,
+		"lease_start": "2027-01-01", "lease_end": "2027-12-31",
+	})
+	contract := draft["item"].(map[string]any)
+	if contract["pricing_mode"] != model.PricingModeAssets {
+		t.Fatalf("pricing mode = %v", contract["pricing_mode"])
+	}
+	// 金额 = 12 × 3,000 + 365 天 × 150 = 90,750；客户端 amount=1 被忽略。
+	if contract["amount"] != float64(90750) {
+		t.Fatalf("amount = %v, want 90750", contract["amount"])
+	}
+	if contract["deposit"] != float64(3000) {
+		t.Fatalf("deposit = %v", contract["deposit"])
+	}
+	contractID, _ := contract["id"].(string)
+	stored, err := env.reader.GetContract(ctx, contractID)
+	if err != nil || len(stored.Assets) != 2 || stored.AssetID != a1.ID {
+		t.Fatalf("stored links = %+v err=%v", stored.Assets, err)
+	}
+	if stored.Assets[0].Amount != 36000 || stored.Assets[1].Amount != 54750 {
+		t.Fatalf("stored snapshots = %+v", stored.Assets)
+	}
+}

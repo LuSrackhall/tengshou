@@ -83,6 +83,12 @@ export interface AssetInput {
 
 // ---------- 合同 ----------
 
+/** ContractAssetInput：写入面的资产关联（S2）。只收 asset_id；租金快照
+ * 与金额由服务端从资产档案读取，客户端无法伪造。 */
+export interface ContractAssetInput {
+  asset_id: string;
+}
+
 /** ContractInput：保存合同；编号留空时由服务端分配。 */
 export interface ContractInput {
   id?: string;
@@ -91,8 +97,13 @@ export interface ContractInput {
   title: string;
   party_a_id?: string;
   party_b_id?: string;
-  /** 租赁资产档案 id；留空的历史合同保持原值。 */
+  /** 租赁资产档案 id（第一件资产的兼容镜像；留空的历史合同保持原值）。 */
   asset_id?: string;
+  /** 合同资产关联：省略保持原关联；[] 清空；非空按顺序替换。
+   * 新建时非空自动切换为按资产自动计价（pricing_mode=assets）。 */
+  assets?: ContractAssetInput[];
+  /** 押金（元），非负，默认 0；不进入合同金额、应收与欠款。 */
+  deposit?: number;
   /** 相对方名称；用于无档案时的提示。 */
   party_b?: string;
   status?: ContractStatus;
@@ -112,6 +123,42 @@ export interface ContractInput {
   data?: Record<string, unknown>;
   /** 允许依据 party_b 名称自动建档。 */
   create_party?: boolean;
+}
+
+/** POST /contracts/price-preview：合同表单的计价预览请求（S2.9）。 */
+export interface ContractPricePreviewInput {
+  /** 草稿合同沿用已存关联并回退已存租期；已签约合同沿用快照。 */
+  contract_id?: string;
+  lease_start?: string;
+  lease_end?: string;
+  /** 提前终止结算预览：计费止于终止日（含）。 */
+  terminated_on?: string;
+  assets: ContractAssetInput[];
+}
+
+/** 预览的每件资产明细（展示用；金额由服务端计算）。 */
+export interface ContractPricePreviewItem {
+  asset_id: string;
+  asset_name: string;
+  rent_scheme: RentScheme;
+  monthly_rent?: number;
+  daily_rent?: number;
+  annual_rent?: number;
+  /** 完整自然月数（方案 B 日租折月恒为 0）。 */
+  months: number;
+  /** 残月计费天数合计（方案 B 为全部天数）。 */
+  partial_days: number;
+  amount: number;
+  /** 可读计算明细，如「12 个月 × 3,000.00」；不参与计算。 */
+  formula?: string;
+}
+
+/** POST /contracts/price-preview 的响应。 */
+export interface ContractPricePreview {
+  items: ContractPricePreviewItem[];
+  amount: number;
+  /** 非阻断提示（如资产停用、待补全租期后计算）。 */
+  warnings: string[];
 }
 
 /** TerminationInput：台账「终止」动作的请求体（POST /contracts/{id}/terminate）。 */

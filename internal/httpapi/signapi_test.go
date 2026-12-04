@@ -120,9 +120,12 @@ func errorCode(t *testing.T, rec *httptest.ResponseRecorder) string {
 }
 
 func TestSignatureSessionFlow(t *testing.T) {
+	// 草稿夹具：内容锁（LIFE-5）下只有草稿能改内容，本测试末尾用一次
+	// 草稿内容修订验证签名会话的 content_changed 检测。
 	f := newFixtureWithOptions(t, fixtureOptions{
-		allowLAN: true,
-		lanHosts: []string{"192.168.1.50"},
+		allowLAN:      true,
+		lanHosts:      []string{"192.168.1.50"},
+		draftContract: true,
 	})
 	item := createSignSession(t, f, map[string]any{
 		"contract_id": f.contractID,

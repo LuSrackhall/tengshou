@@ -281,8 +281,8 @@ false`）。共 26 个：14 个只读、12 个写；其中终止合同、删除�
 | `tengshou_update_asset` | `id` + 可选 `asset_type`、`name`、`data`、`enabled` | 修改资产档案；只覆盖提供的字段，`data` 浅合并、值为 `null` 删除该键（地址、房号、面积、备注等普通字段都在 `data`） |
 | `tengshou_delete_asset`（破坏性） | `id`、`confirm=true` | 删除未被合同引用的房产；被引用返回 `in_use` |
 | `tengshou_import_template` | `file_path`（本机绝对路径，.docx / .pdf）、`name` | 导入模板；docx 由服务端转换，文件上限 40MB，同名自动升版本 |
-| `tengshou_create_contract_draft` | `title`、`year`、`party_b_id` / `party_b`、`amount`、`template_id`、日期、`contract_no`、`data` | 新建合同草稿（状态固定 `draft`）；合同类型等普通字段随 `data` 提交 |
-| `tengshou_renew_contract` | `contract_id` + 可选 `lease_start`、`lease_end`、`amount`、`year`、`title`、`data`、`renewal_termination_confirm` | 基于源合同新建续签**草稿**，保留 `source_contract_id` |
+| `tengshou_create_contract_draft` | `title`、`year`、`party_b_id` / `party_b`、`amount`、`template_id`、日期、`contract_no`、`asset_ids`、`deposit`、`data` | 新建合同草稿（状态固定 `draft`）；合同类型等普通字段随 `data` 提交。`asset_ids` 非空即按资产自动计价（S2）：金额由服务端按资产租金计算，`amount` 被忽略；`deposit` 是押金（不计入金额/应收） |
+| `tengshou_renew_contract` | `contract_id` + 可选 `lease_start`、`lease_end`、`amount`、`year`、`title`、`data`、`renewal_termination_confirm` | 基于源合同新建续签**草稿**，保留 `source_contract_id` 并带出资产清单与押金；租期默认整体平移一年、签订日期为当天；自动计价合同的金额由服务端重新计算 |
 | `tengshou_terminate_contract`（破坏性） | `contract_id`、`terminated_on`、`reason`、`note`、`confirm=true` | 终止生效中的合同（提前退租 / 作废 / 其他），保留台账并释放房产 |
 | `tengshou_generate_contract` | `template_id`、`contract_id`、`allow_stale_signature`、`kind` | 套用 PDF 模板生成合同文件；内部先预检，未通过不写记录、不产文件 |
 

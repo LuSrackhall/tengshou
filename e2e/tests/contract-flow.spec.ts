@@ -141,6 +141,8 @@ test.describe("场景 A：合同主流程", () => {
       await assetDialog.locator("#f_asset_name").fill(assetName);
       await assetDialog.locator("#f_asset_address").fill("E2E 幸福路 1 号");
       await assetDialog.locator("#f_asset_room_no").fill("501");
+      // 自动计价合同要求资产配置租金（S2）：先配标准月租，选中后金额可算。
+      await assetDialog.locator("#f_asset_monthly_rent").fill("3000");
       await assetDialog.getByRole("button", { name: "保存", exact: true }).click();
       await expect(assetDialog).toBeHidden();
       await expect(

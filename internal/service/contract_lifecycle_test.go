@@ -384,18 +384,19 @@ func TestContractTerminationViaEditForm(t *testing.T) {
 		t.Fatalf("form termination = %+v", terminated)
 	}
 
-	// Reverting to active clears the lifecycle fields.
-	reopened := mustContract(t, svc, service.ContractInput{
+	// LIFE-5：状态只能按生命周期前进，已终止合同不能复效/回退；需要重来
+	// 时重新签订（新合同号）。
+	_, _, err = svc.SaveContract(ctx, service.ContractInput{
 		ID: contract.ID, Year: 2026, Title: contract.Title, PartyBID: party.ID,
 		LeaseStart: "2026-01-01", LeaseEnd: "2026-12-31", Status: "生效",
 	})
-	if reopened.Status != model.ContractActive || reopened.TerminatedOn != "" ||
-		reopened.TerminationReason != "" || reopened.TerminationNote != "" {
-		t.Fatalf("reopened contract keeps lifecycle fields: %+v", reopened)
+	if code := businessCode(t, err); code != "invalid_status" {
+		t.Fatalf("reactivating a terminated contract code = %q, want invalid_status", code)
 	}
 	stored, _ := rd.GetContract(ctx, contract.ID)
-	if stored.TerminatedOn != "" || stored.TerminationReason != "" {
-		t.Fatalf("stored reopened contract = %+v", stored)
+	if stored.Status != model.ContractTerminated || stored.TerminatedOn != "2026-03-31" ||
+		stored.TerminationReason != model.TerminationReasonVoid {
+		t.Fatalf("stored reactivated contract = %+v", stored)
 	}
 }
 

@@ -386,6 +386,16 @@ func (s *Service) MigrateAssets(ctx context.Context, dryRun bool) (AssetMigratio
 		}
 		contract := item.contract
 		contract.AssetID = assetID
+		if len(contract.Assets) == 0 {
+			// PutContract 的 nil 保持语义下只写 asset_id 不会建关联（S2.4）；
+			// 这里补一条当前租金快照，让详情/模板/续签立即可见。
+			linked := byAddress[item.key]
+			contract.Assets = []model.ContractAsset{{
+				AssetID: assetID, Position: 0,
+				RentScheme: linked.RentScheme, MonthlyRent: linked.MonthlyRent,
+				DailyRent: linked.DailyRent, AnnualRent: linked.AnnualRent,
+			}}
+		}
 		if err := s.st.PutContract(ctx, &contract); err != nil {
 			return report, fmt.Errorf("关联合同 %s 与资产档案: %w", contract.ContractNo, err)
 		}

@@ -62,8 +62,8 @@ func TestAppRenewalDraftAndSourceTrace(t *testing.T) {
 		t.Fatalf("source status = %q, want active", draft.Source.Status)
 	}
 	if draft.Input.ContractNo != "" || draft.Input.Status != "draft" ||
-		draft.Input.SignedOn != "" {
-		t.Fatalf("draft should clear identity/dates: %+v", draft.Input)
+		draft.Input.SignedOn == "" {
+		t.Fatalf("draft should keep auto number, draft status and today's signing date: %+v", draft.Input)
 	}
 	if draft.Input.SourceContractID != f.contractID ||
 		draft.Input.PartyBID != f.partyBID ||

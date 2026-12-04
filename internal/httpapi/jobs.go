@@ -285,14 +285,17 @@ func describeServiceError(err error) (int, map[string]any) {
 			status = http.StatusNotFound
 		case "conflict", "immutable", "in_use", "duplicate", "ambiguous_party",
 			"preview_required", "missing_asset", "invalid_template", "content_changed",
-			"duplicate_document", "lease_conflict", "renewal_termination_confirm":
+			"duplicate_document", "lease_conflict", "renewal_termination_confirm",
+			"immutable_content", "invalid_status":
 			status = http.StatusConflict
 		case "import_errors", "converter_unavailable", "convert_failed",
 			"converter_selection_required",
 			"invalid_pdf", "invalid_kind", "too_many_placements",
 			"invalid_backup", "confirm_required", "conflict_unresolved",
 			"missing_signature", "missing_field", "missing_party", "missing_seal",
-			"preflight_failed", "too_many_contracts":
+			"preflight_failed", "too_many_contracts",
+			"invalid_assets", "duplicate_asset", "invalid_pricing",
+			"invalid_deposit", "invalid_lease_period":
 			status = http.StatusUnprocessableEntity
 		case "file_too_large", "backup_too_large":
 			status = http.StatusRequestEntityTooLarge

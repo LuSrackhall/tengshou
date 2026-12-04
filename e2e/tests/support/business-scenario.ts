@@ -123,6 +123,9 @@ export const ASSET_VALUES = {
   address: ASSET_ADDRESS,
   room_no: ASSET_ROOM_NO,
   area: ASSET_AREA,
+  /** 标准月租方案（S2 自动计价的取价来源）。 */
+  rent_scheme: "natural_month",
+  monthly_rent: MONTHLY_RENT,
 };
 
 /** 合同动态字段取值；两个大写字段留给 A 珠自动大写，不手填。 */
@@ -143,11 +146,16 @@ export const CONTRACT_VALUES = {
   title: CONTRACT_TITLE,
   type: "房屋租赁",
   partyB: PARTY_B_NAME,
-  amount: MONTHLY_RENT,
   signedOn: SIGNED_ON,
   leaseStart: LEASE_START,
   leaseEnd: LEASE_END,
 };
+
+/**
+ * 合同金额（S2 起由服务端按所选资产租金自动计算）：
+ * 租期 2026-12-01 → 2027-11-30 共 12 个自然月 × 月租 1,500.00 = 18,000.00。
+ */
+export const CONTRACT_AMOUNT = Number(MONTHLY_RENT) * 12;
 
 /**
  * 最终 PDF 必须包含的关键业务值（按模板实际渲染结果）。

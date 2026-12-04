@@ -327,8 +327,12 @@ async function openEdit(contract: Contract, focusGenerate = false): Promise<void
 
 async function openRenew(contract: Contract): Promise<void> {
   try {
-    const draft = await getRenewalDraft(contract.id);
-    openForm({ mode: "create", renewal: draft });
+    // 续签仍是 create 模式；来源详情只作资产/档案兜底，停用资产也能显示名称。
+    const [draft, source] = await Promise.all([
+      getRenewalDraft(contract.id),
+      getContract(contract.id),
+    ]);
+    openForm({ mode: "create", renewal: draft, detail: source });
   } catch (error) {
     toast(errorMessage(error), true);
   }

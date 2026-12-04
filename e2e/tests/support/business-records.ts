@@ -6,6 +6,7 @@ import type { FrameRecorder } from "./business-frames";
 import {
   ASSET_NAME,
   ASSET_VALUES,
+  CONTRACT_AMOUNT,
   CONTRACT_DATA,
   CONTRACT_FIELDS,
   CONTRACT_VALUES,
@@ -168,7 +169,7 @@ export async function createParty(
   return id;
 }
 
-/** 新建出租资产档案（地址/房号/面积），返回资产 id。 */
+/** 新建出租资产档案（地址/房号/面积/标准月租），返回资产 id。 */
 export async function createAsset(
   page: Page,
   frames?: FrameRecorder,
@@ -187,8 +188,11 @@ export async function createAsset(
   await dialog.locator("#f_asset_address").fill(ASSET_VALUES.address);
   await dialog.locator("#f_asset_room_no").fill(ASSET_VALUES.room_no);
   await dialog.locator("#f_asset_area_sqm").fill(ASSET_VALUES.area);
+  // S2：资产配标准月租，合同选中该资产后金额按租金自动计算。
+  await dialog.locator("#f_asset_monthly_rent").fill(ASSET_VALUES.monthly_rent);
   await frames?.capture(
-    `② 录入出租房产：${ASSET_VALUES.name} 房号 ${ASSET_VALUES.room_no}，${ASSET_VALUES.area} 平方米`,
+    `② 录入出租房产：${ASSET_VALUES.name} 房号 ${ASSET_VALUES.room_no}，` +
+      `${ASSET_VALUES.area} 平方米，月租 1,500.00 元`,
     {
       region: dialog,
       targets: [
@@ -196,6 +200,7 @@ export async function createAsset(
         dialog.locator("#f_asset_address"),
         dialog.locator("#f_asset_room_no"),
         dialog.locator("#f_asset_area_sqm"),
+        dialog.locator("#f_asset_monthly_rent"),
       ],
     },
   );
@@ -227,7 +232,8 @@ export interface CreatedContract {
 
 /**
  * 关闭标定编辑器，在合同页新建草稿：甲方下拉选择出租方、乙方从档案选择、
- * 房产从资产档案选择，再填租期与租金押金，核对服务端返回的三方与金额。
+ * 房产从资产档案选择，再填租期与租金押金；合同金额由服务端按资产租金自动
+ * 计算（只读），核对服务端返回的三方与金额。
  */
 export async function createContract(
   page: Page,
@@ -274,7 +280,7 @@ export async function createContract(
       ],
     },
   );
-  await dialog.locator("#f_contract_amount").fill(CONTRACT_VALUES.amount);
+  // S2：选中资产后合同金额由服务端按租金自动计算，输入框只读，不能再手填。
   await dialog.locator("#f_contract_signed_on").fill(CONTRACT_VALUES.signedOn);
   await dialog.locator("#f_contract_lease_start").fill(CONTRACT_VALUES.leaseStart);
   await dialog.locator("#f_contract_lease_end").fill(CONTRACT_VALUES.leaseEnd);
@@ -282,14 +288,20 @@ export async function createContract(
     await dialog.locator(`#f_contract_${key}`).fill(value);
   }
   const rentField = dialog.locator('.field[data-key="monthly_rent"]');
+  await expect(dialog.locator("#f_contract_amount")).toHaveValue(
+    String(CONTRACT_AMOUNT),
+  );
+  await expect(dialog.locator("#f_contract_amount")).toBeDisabled();
   await frames?.capture(
     `③ 租期 ${CONTRACT_VALUES.leaseStart} → ${CONTRACT_VALUES.leaseEnd}；` +
+      `合同金额按资产租金自动计算（12 个月 × 1,500.00 = 18,000.00，只读）；` +
       "月租金/押金填好后，下方自动生成中文大写（可点「改」手填覆盖）",
     {
       region: dialog,
       targets: [
         dialog.locator("#f_contract_lease_start"),
         dialog.locator("#f_contract_lease_end"),
+        dialog.locator("#f_contract_amount"),
         rentField,
       ],
     },
@@ -307,7 +319,7 @@ export async function createContract(
     await page.request.get(appUrl(page, `/app/api/v1/contracts/${contractId}`))
   ).json()) as ContractDetailView;
   expect(detail.contract.status).toBe("draft");
-  expect(detail.contract.amount).toBe(Number(CONTRACT_VALUES.amount));
+  expect(detail.contract.amount).toBe(CONTRACT_AMOUNT);
   expect(detail.party_a?.name).toBe(PARTY_A_NAME);
   expect(detail.party_b?.name).toBe(PARTY_B_NAME);
   expect(detail.asset?.name).toBe(ASSET_NAME);

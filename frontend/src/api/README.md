@@ -99,8 +99,8 @@ async function load(): Promise<void> {
 | --- | --- |
 | `types/bootstrap.ts` | `internal/httpapi/appapi.go`（handleAppBootstrap）、`internal/model/model.go`（Stats/YearCount）、`internal/httpapi/onboarding.go` |
 | `types/common.ts` | `internal/model/model.go`（List/Stats/YearCount/ChangeLog/FieldChange）、`internal/httpapi/handlers.go`（writeError/filter）、`internal/service/service.go`（FieldError/ValidationErrors） |
-| `types/records.ts` | `internal/model/model.go`（Party/Contract/FieldDefinition/Seal/Placement/Template/TemplateUsage/ContractDetail） |
-| `types/assets.ts` | `internal/model/model.go`（Asset/AssetTypeHouse/LeaseStatus*） |
+| `types/records.ts` | `internal/model/model.go`（Party/Contract/ContractAsset/FieldDefinition/Seal/Placement/Template/TemplateUsage/ContractDetail） |
+| `types/assets.ts` | `internal/model/model.go`（Asset/AssetTypeHouse/LeaseStatus*、RentScheme） |
 | `types/documents.ts` | `internal/model/model.go`（Signature/OutputDocument/DocumentSignatureSnapshot）、`internal/overlay/overlay.go`（Warning）、`internal/service/documents.go`（Preflight/Batch） |
 | `types/imports.ts` | `internal/service/excel.go`、`internal/httpapi/appapi.go`（importRequest） |
 | `types/jobs.ts` | `internal/httpapi/jobs.go`（jobSnapshot）、`internal/service/progress.go`（Progress）、`internal/httpapi/jobapi.go`（启动请求体） |
@@ -108,7 +108,7 @@ async function load(): Promise<void> {
 | `types/settings.ts` | `internal/httpapi/appapi.go`（MCP）、`internal/service/backup.go`、`internal/backup/backup.go`、`internal/httpapi/backupapi.go` |
 | `types/signing.ts` | `internal/sign/session.go`、`internal/httpapi/signapi.go` |
 | `types/templates.ts` | `internal/service/onboarding.go`（TemplateCheck）、`internal/service/templates.go`、`internal/doctopdf/convert.go`、`internal/httpapi/templateapi.go` |
-| `types/requests.ts` | `internal/service/parties.go`、`assets.go`、`contracts.go`、`fields.go`、`seals.go`、`renewal.go`、`internal/httpapi/templateapi.go`、`appapi.go`（filter） |
+| `types/requests.ts` | `internal/service/parties.go`、`assets.go`、`contracts.go`、`contract_pricing.go`、`price_preview.go`、`fields.go`、`seals.go`、`renewal.go`、`internal/httpapi/templateapi.go`、`appapi.go`（filter） |
 
 ## 端点覆盖清单
 
@@ -124,7 +124,7 @@ async function load(): Promise<void> {
 | 字段 | `listFields`、`listFieldsForEntity`、`createField`、`updateField`、`archiveField` | GET/POST `/fields`；PUT `/fields/{id}`；POST `/fields/{id}/archive` |
 | 相对方 | `listParties`、`getParty`、`createParty`、`updateParty`、`deleteParty` | GET/POST `/parties`；GET/PUT/DELETE `/parties/{id}` |
 | 房产 | `listAssets`、`getAsset`、`createAsset`、`updateAsset`、`deleteAsset` | GET/POST `/assets`；GET/PUT/DELETE `/assets/{id}` |
-| 合同 | `listContracts`、`getContract`、`createContract`、`updateContract`、`deleteContract`、`getContractYears`、`getRenewalDraft` | GET/POST `/contracts`；GET/PUT/DELETE `/contracts/{id}`；GET `/contracts/years`；GET `/contracts/{id}/renewal-draft` |
+| 合同 | `listContracts`、`getContract`、`createContract`、`updateContract`、`deleteContract`、`getContractYears`、`getRenewalDraft`、`previewContractPrice` | GET/POST `/contracts`；GET/PUT/DELETE `/contracts/{id}`；GET `/contracts/years`；GET `/contracts/{id}/renewal-draft`；POST `/contracts/price-preview` |
 | 变更记录 | `listChangelog` | GET `/changelog` |
 | 公章 | `listSeals`、`getSeal`、`importSeal`、`updateSeal`、`replaceSealImage`、`deleteSeal`、`getSealContracts`、`attachSeal`、`detachSeal`、`sealImageUrl` | GET/POST `/seals`；GET/PUT/DELETE `/seals/{id}`；GET `/seals/{id}/image`、`/contracts`；POST `/seals/{id}/replace`、`/attach`、`/detach` |
 | Excel | `excelTemplateUrl`、`excelLedgerUrl`、`downloadExcelTemplate`、`downloadExcelLedger`、`previewExcelImport`、`commitExcelImport` | GET `/excel/template`、`/excel/ledger`；POST `/excel/preview`、`/excel/commit` |
@@ -141,3 +141,8 @@ async function load(): Promise<void> {
 - `GET /app/api/v1`：接口自描述文档，界面不需要；
 - `/api/v1/...`（无 app 前缀）与 `/sign/{token}`：分别面向 MCP/agent 与
   手机签名页，不属于 Vue 前端。
+
+`POST /contracts/price-preview` 只用于表单展示（逐资产月数、尾段天数、
+公式与合计），不落库；保存时服务端会重新计价。自动计价合同
+（`pricing_mode = "assets"`）的金额以服务端快照为准，前端金额只读，
+Excel 导入修改金额会被拒绝。

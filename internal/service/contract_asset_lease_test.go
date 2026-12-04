@@ -80,13 +80,16 @@ func TestContractAssetLeaseFlow(t *testing.T) {
 		t.Fatalf("缺租期重叠提示: %#v", warnings)
 	}
 
-	// 续签草稿沿用房产，但清空租期，重新约定。
+	// 续签草稿沿用房产，租期按源合同起止各顺延一年（S2.6），可再修改。
 	draft, err := svc.RenewalDraft(ctx, other.ID)
 	if err != nil {
 		t.Fatalf("renewal draft: %v", err)
 	}
-	if draft.Input.AssetID != asset.ID || draft.Input.LeaseStart != "" || draft.Input.LeaseEnd != "" {
+	if draft.Input.AssetID != asset.ID || draft.Input.LeaseStart != "2027-06-01" || draft.Input.LeaseEnd != "2028-05-31" {
 		t.Fatalf("续签草稿房产/租期 = %+v", draft.Input)
+	}
+	if len(draft.Input.Assets) != 1 || draft.Input.Assets[0].AssetID != asset.ID {
+		t.Fatalf("续签草稿资产清单 = %+v", draft.Input.Assets)
 	}
 	found := false
 	for _, key := range draft.Reused {

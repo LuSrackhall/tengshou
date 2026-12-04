@@ -91,10 +91,14 @@ func scanContract(sc scanner) (model.Contract, error) {
 	var contractNo, title, status, signedOn string
 	var leaseStart, leaseEnd, terminatedOn, terminationReason, terminationNote, dataJSON string
 	var sourceContractID, createdAt, updatedAt string
+	var pricingMode string
+	var deposit float64
+	var terminationReceivable sql.NullFloat64
 	if err := sc.Scan(&c.ID, &contractNo, &c.Year, &title, &templateID,
 		&partyAID, &partyBID, &assetID, &status, &signedOn,
 		&leaseStart, &leaseEnd, &terminatedOn, &terminationReason, &terminationNote,
-		&c.Amount, &dataJSON, &sourceContractID, &createdAt, &updatedAt); err != nil {
+		&c.Amount, &dataJSON, &sourceContractID, &createdAt, &updatedAt,
+		&pricingMode, &deposit, &terminationReceivable); err != nil {
 		return c, err
 	}
 	c.ContractNo, c.Title, c.Status = contractNo, title, status
@@ -106,6 +110,14 @@ func scanContract(sc scanner) (model.Contract, error) {
 	c.ExpiryState = deriveExpiryState(status, leaseEnd, time.Now().UTC())
 	c.Data = parseJSONMap(dataJSON)
 	c.SourceContractID = sourceContractID
+	if pricingMode == "" {
+		pricingMode = model.PricingModeManual
+	}
+	c.PricingMode, c.Deposit = pricingMode, deposit
+	if terminationReceivable.Valid {
+		v := terminationReceivable.Float64
+		c.TerminationReceivable = &v
+	}
 	c.CreatedAt, c.UpdatedAt = parseTime(createdAt), parseTime(updatedAt)
 	return c, nil
 }
@@ -113,7 +125,17 @@ func scanContract(sc scanner) (model.Contract, error) {
 const contractColumns = `id, contract_no, year, title, template_id, party_a_id,
 	party_b_id, asset_id, status, signed_on,
 	lease_start, lease_end, terminated_on, termination_reason, termination_note,
-	amount, data_json, source_contract_id, created_at, updated_at`
+	amount, data_json, source_contract_id, created_at, updated_at,
+	pricing_mode, deposit, termination_receivable`
+
+// contractColumnsAliased is contractColumns prefixed for queries that join
+// contracts under the alias c (the asset-occupancy lookups in
+// reader_contracts.go).
+const contractColumnsAliased = `c.id, c.contract_no, c.year, c.title, c.template_id,
+	c.party_a_id, c.party_b_id, c.asset_id, c.status, c.signed_on,
+	c.lease_start, c.lease_end, c.terminated_on, c.termination_reason, c.termination_note,
+	c.amount, c.data_json, c.source_contract_id, c.created_at, c.updated_at,
+	c.pricing_mode, c.deposit, c.termination_receivable`
 
 func scanSignature(sc scanner) (model.Signature, error) {
 	var sig model.Signature
@@ -379,13 +401,27 @@ func (r *Reader) ListContracts(ctx context.Context, f model.ListFilter) (model.L
 	return model.List[model.Contract]{Items: items, Total: total, Limit: f.Limit, Offset: f.Offset}, rows.Err()
 }
 
-// GetContract returns one contract by id.
+// GetContract returns one contract by id, with its ordered asset-link
+// snapshots loaded (S2). Rows written before the association table existed
+// synthetically fall back to the legacy asset_id column so details, forms and
+// template rendering keep seeing the asset; the next save persists the link.
 func (r *Reader) GetContract(ctx context.Context, id string) (model.Contract, error) {
 	c, err := scanContract(r.db.QueryRowContext(ctx, `SELECT `+contractColumns+` FROM contracts WHERE id = ?`, id))
 	if errors.Is(err, sql.ErrNoRows) {
 		return model.Contract{}, ErrNotFound
 	}
-	return c, err
+	if err != nil {
+		return model.Contract{}, err
+	}
+	assets, err := r.listContractAssets(ctx, c.ID)
+	if err != nil {
+		return model.Contract{}, err
+	}
+	if len(assets) == 0 && c.AssetID != "" {
+		assets = r.legacyContractAsset(ctx, c.AssetID)
+	}
+	c.Assets = assets
+	return c, nil
 }
 
 // GetContractByNo returns one contract by its stable contract number.
@@ -568,13 +604,26 @@ func (r *Reader) GetContractDetail(ctx context.Context, id string) (model.Contra
 			return detail, err
 		}
 	}
-	if c.AssetID != "" {
-		if a, err := r.GetAsset(ctx, c.AssetID); err == nil {
-			detail.Asset = &a
-		} else if !errors.Is(err, ErrNotFound) {
+	// S2: contracts link assets through ordered snapshot rows. Fill each
+	// snapshot with the full archive (dangling ids are skipped) and mirror the
+	// first loaded archive into the legacy single Asset field so old readers,
+	// forms and templates keep working unchanged.
+	for i := range c.Assets {
+		a, err := r.GetAsset(ctx, c.Assets[i].AssetID)
+		if err != nil {
+			if errors.Is(err, ErrNotFound) {
+				continue
+			}
 			return detail, err
 		}
+		c.Assets[i].Asset = &a
+		detail.Assets = append(detail.Assets, a)
+		if detail.Asset == nil {
+			first := a
+			detail.Asset = &first
+		}
 	}
+	detail.Contract = c
 	if c.TemplateID != "" {
 		if t, err := r.GetTemplate(ctx, c.TemplateID); err == nil {
 			t.HTML = ""

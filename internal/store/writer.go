@@ -127,7 +127,11 @@ func (s *Store) PutParty(ctx context.Context, p *model.Party) error {
 	return nil
 }
 
-// PutContract inserts or updates a contract.
+// PutContract inserts or updates a contract together with its asset links
+// (S2). The Assets slice is authoritative when non-nil: rows missing from it
+// are deleted and the slice order becomes the stored position, so nil means
+// "associations not provided, keep as stored", while an empty slice clears
+// them. The contract row and its links commit in one transaction.
 func (s *Store) PutContract(ctx context.Context, c *model.Contract) error {
 	if c == nil {
 		return fmt.Errorf("contract is nil")
@@ -150,6 +154,14 @@ func (s *Store) PutContract(ctx context.Context, c *model.Contract) error {
 	default:
 		return fmt.Errorf("invalid contract status %q", c.Status)
 	}
+	if c.PricingMode == "" {
+		c.PricingMode = model.PricingModeManual
+	}
+	switch c.PricingMode {
+	case model.PricingModeManual, model.PricingModeAssets:
+	default:
+		return fmt.Errorf("invalid contract pricing mode %q", c.PricingMode)
+	}
 	if c.ContractNo == "" {
 		// Direct store callers bypass the service numbering; keep a stable,
 		// unique fallback so the uniqueness index never sees an empty number
@@ -168,33 +180,79 @@ func (s *Store) PutContract(ctx context.Context, c *model.Contract) error {
 	if err != nil {
 		return err
 	}
-	_, err = s.db.ExecContext(ctx, `
-		INSERT INTO contracts (id, contract_no, year, title, template_id, party_a_id,
-			party_b_id, asset_id, status, signed_on,
-			lease_start, lease_end, terminated_on, termination_reason, termination_note,
-			amount, data_json, source_contract_id, created_at, updated_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-		ON CONFLICT (id) DO UPDATE SET
-			contract_no = excluded.contract_no, year = excluded.year,
-			title = excluded.title,
-			template_id = excluded.template_id,
-			party_a_id = excluded.party_a_id, party_b_id = excluded.party_b_id,
-			asset_id = excluded.asset_id,
-			status = excluded.status, signed_on = excluded.signed_on,
-			lease_start = excluded.lease_start, lease_end = excluded.lease_end,
-			terminated_on = excluded.terminated_on,
-			termination_reason = excluded.termination_reason,
-			termination_note = excluded.termination_note,
-			amount = excluded.amount,
-			data_json = excluded.data_json, updated_at = excluded.updated_at`,
-		c.ID, c.ContractNo, c.Year, c.Title, nullString(c.TemplateID),
-		nullString(c.PartyAID), nullString(c.PartyBID), nullString(c.AssetID),
-		c.Status, c.SignedOn, c.LeaseStart, c.LeaseEnd,
-		c.TerminatedOn, c.TerminationReason, c.TerminationNote,
-		c.Amount, string(data), c.SourceContractID,
-		formatTime(c.CreatedAt), formatTime(c.UpdatedAt))
+	var terminationReceivable any
+	if c.TerminationReceivable != nil {
+		terminationReceivable = *c.TerminationReceivable
+	}
+	err = s.tx(ctx, func(tx *sql.Tx) error {
+		_, err := tx.ExecContext(ctx, `
+			INSERT INTO contracts (id, contract_no, year, title, template_id, party_a_id,
+				party_b_id, asset_id, status, signed_on,
+				lease_start, lease_end, terminated_on, termination_reason, termination_note,
+				amount, data_json, source_contract_id, created_at, updated_at,
+				pricing_mode, deposit, termination_receivable)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+			ON CONFLICT (id) DO UPDATE SET
+				contract_no = excluded.contract_no, year = excluded.year,
+				title = excluded.title,
+				template_id = excluded.template_id,
+				party_a_id = excluded.party_a_id, party_b_id = excluded.party_b_id,
+				asset_id = excluded.asset_id,
+				status = excluded.status, signed_on = excluded.signed_on,
+				lease_start = excluded.lease_start, lease_end = excluded.lease_end,
+				terminated_on = excluded.terminated_on,
+				termination_reason = excluded.termination_reason,
+				termination_note = excluded.termination_note,
+				amount = excluded.amount,
+				data_json = excluded.data_json,
+				pricing_mode = excluded.pricing_mode,
+				deposit = excluded.deposit,
+				termination_receivable = excluded.termination_receivable,
+				updated_at = excluded.updated_at`,
+			c.ID, c.ContractNo, c.Year, c.Title, nullString(c.TemplateID),
+			nullString(c.PartyAID), nullString(c.PartyBID), nullString(c.AssetID),
+			c.Status, c.SignedOn, c.LeaseStart, c.LeaseEnd,
+			c.TerminatedOn, c.TerminationReason, c.TerminationNote,
+			c.Amount, string(data), c.SourceContractID,
+			formatTime(c.CreatedAt), formatTime(c.UpdatedAt),
+			c.PricingMode, c.Deposit, terminationReceivable)
+		if err != nil {
+			return err
+		}
+		if c.Assets == nil {
+			return nil
+		}
+		if _, err := tx.ExecContext(ctx,
+			`DELETE FROM contract_assets WHERE contract_id = ?`, c.ID); err != nil {
+			return fmt.Errorf("clear contract assets: %w", err)
+		}
+		for i := range c.Assets {
+			a := &c.Assets[i]
+			// The slice order is authoritative: normalize position to it so a
+			// round-trip through GetContract reproduces the same order even if
+			// the caller never set Position.
+			a.Position = i
+			if a.RentScheme == "" {
+				a.RentScheme = model.RentSchemeNaturalMonth
+			}
+			if _, err := tx.ExecContext(ctx, `
+				INSERT INTO contract_assets
+					(contract_id, asset_id, position, rent_scheme,
+					 monthly_rent, daily_rent, annual_rent, amount)
+				VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+				c.ID, a.AssetID, a.Position, a.RentScheme,
+				a.MonthlyRent, a.DailyRent, a.AnnualRent, a.Amount); err != nil {
+				return fmt.Errorf("put contract asset: %w", err)
+			}
+		}
+		return nil
+	})
 	if err != nil {
-		if strings.Contains(err.Error(), "UNIQUE constraint failed") {
+		msg := err.Error()
+		if strings.Contains(msg, "UNIQUE constraint failed") {
+			if strings.Contains(msg, "contract_assets") {
+				return fmt.Errorf("put contract: 合同 %s 存在重复的关联资产: %w", c.ContractNo, err)
+			}
 			return fmt.Errorf("%w: %s", ErrDuplicateContractNo, c.ContractNo)
 		}
 		return fmt.Errorf("put contract: %w", err)

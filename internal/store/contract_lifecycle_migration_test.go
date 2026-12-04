@@ -89,6 +89,11 @@ func TestMigrationRebuildsContractLifecycleTable(t *testing.T) {
 	if _, err := db.Exec(`DELETE FROM schema_migrations WHERE version = 12`); err != nil {
 		t.Fatal(err)
 	}
+	// 0012 按固定列清单重建 contracts，会丢掉 0022 新增的计价列；把 0022
+	// 一并退回，让重开数据库时在重建之后补回这些列。
+	if _, err := db.Exec(`DELETE FROM schema_migrations WHERE version = 22`); err != nil {
+		t.Fatal(err)
+	}
 	db.Close()
 
 	reopened, err := store.Open(path)

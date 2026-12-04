@@ -62,7 +62,8 @@
 | 表 | 作用 |
 | --- | --- |
 | `parties` | 档案（个人 / 组织），`data_json` 存动态字段；带类型证件在 `party_documents`，单位负责人在 `rep_party_id` |
-| `contracts` | 合同台账（内核列 `contract_no` 唯一不可变、`year`、名称、金额、双方、状态、租期与签订日期；合同类型等普通字段存 `data_json`；`source_contract_id` 记录续签来源，仅创建时写入且不进入内容指纹） |
+| `contracts` | 合同台账（内核列 `contract_no` 唯一不可变、`year`、名称、金额、双方、状态、租期与签订日期；合同类型等普通字段存 `data_json`；`source_contract_id` 记录续签来源，仅创建时写入且不进入内容指纹；S2 新增 `pricing_mode`（manual 手工金额 / assets 按资产自动计价）、`deposit`（押金，不计入应收）与 `termination_receivable`（终止结算金额，NULL=未结算）；`asset_id` 保留为第一件资产的兼容镜像） |
+| `contract_assets` | 合同→资产 1:N 关联与签约租金快照（S2）：每行保存该资产的 `rent_scheme` 与三种租金快照、`position` 顺序和本次租期的全额应收 `amount`；合同删除时 `ON DELETE CASCADE` 级联清理，资产被任何合同引用时禁止删除 |
 | `assets` | 资产档案（v0.2 仅房产 `asset_type=house`）：只有名称是内核列；地址 / 房号 / 面积 / 备注是普通字段，值与自定义字段一起存 `data_json`；在租 / 空置由合同派生，不落库 |
 | `field_definitions` | 可配置字段定义（实体 contract / party / asset、键、类型、必填、默认值、台账/模板开关、内置、归档、排序、适用资产类型） |
 | `change_log` | 追加式变更记录（谁、何时、改了什么、字段级 diff） |

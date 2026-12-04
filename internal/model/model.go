@@ -274,6 +274,21 @@ type Contract struct {
 	ExpiryState string         `json:"expiry_state,omitempty"`
 	Amount      float64        `json:"amount"`
 	Data        map[string]any `json:"data"`
+	// Assets is the contract→asset link list with signed rent snapshots (S2).
+	// nil means "not loaded or not provided" on writes (associations stay as
+	// stored); an empty non-nil slice clears them. AssetID above is kept as a
+	// compatibility mirror of the first asset.
+	Assets []ContractAsset `json:"assets,omitempty"`
+	// PricingMode is manual (default; amount is user-typed) or assets (amount
+	// is computed by the billing engine from the snapshots).
+	PricingMode string `json:"pricing_mode,omitempty"`
+	// Deposit is a free-form deposit amount; it is not part of the contract
+	// amount, receivable or arrears (REQ-004).
+	Deposit float64 `json:"deposit,omitempty"`
+	// TerminationReceivable is the settled receivable when a contract is
+	// terminated early. nil means "not settled" (or a manual contract);
+	// 0 is a valid settlement (terminated on the lease start day).
+	TerminationReceivable *float64 `json:"termination_receivable,omitempty"`
 	// SourceContractID records the contract this one was renewed from (B7).
 	// It is provenance metadata: set once at creation, never changed, and
 	// deliberately excluded from ContentSHA256 so an existing signature's
@@ -339,10 +354,13 @@ type YearCount struct {
 
 // ContractDetail bundles a contract with its related records.
 type ContractDetail struct {
-	Contract   Contract         `json:"contract"`
-	PartyA     *Party           `json:"party_a,omitempty"`
-	PartyB     *Party           `json:"party_b,omitempty"`
+	Contract Contract `json:"contract"`
+	PartyA   *Party   `json:"party_a,omitempty"`
+	PartyB   *Party   `json:"party_b,omitempty"`
+	// Asset mirrors the first linked asset for legacy readers; Assets lists
+	// every linked archive in contract order (S2).
 	Asset      *Asset           `json:"asset,omitempty"`
+	Assets     []Asset          `json:"assets,omitempty"`
 	Template   *Template        `json:"template,omitempty"`
 	Signatures []Signature      `json:"signatures"`
 	Seals      []Seal           `json:"seals"`

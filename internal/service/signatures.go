@@ -291,6 +291,11 @@ func (s *Service) ExportSignature(ctx context.Context, id string) ([]byte, strin
 // ContentSHA256 returns the content version digest of a contract: SHA-256 over
 // the canonical JSON of its stable fields and dynamic data. Timestamps are
 // excluded so the digest changes only when the contract content changes.
+//
+// S2 compatibility (REQ-010): manual contracts keep the pre-S2 payload
+// byte-for-byte — Assets only joins the digest for assets-priced contracts,
+// and the new fields are omitted while zero. Legacy signatures therefore stay
+// valid after the upgrade.
 func ContentSHA256(c model.Contract) (string, error) {
 	payload := struct {
 		ID         string `json:"id"`
@@ -308,6 +313,10 @@ func ContentSHA256(c model.Contract) (string, error) {
 		AssetID    string         `json:"asset_id,omitempty"`
 		Amount     float64        `json:"amount"`
 		Data       map[string]any `json:"data"`
+		// The new keys are appended after the legacy fields: when they stay
+		// zero/nil they serialize to nothing, so old digests are unchanged.
+		Assets  []contentContractAsset `json:"assets,omitempty"`
+		Deposit float64                `json:"deposit,omitempty"`
 	}{
 		ID:         c.ID,
 		ContractNo: c.ContractNo,
@@ -322,6 +331,10 @@ func ContentSHA256(c model.Contract) (string, error) {
 		AssetID:    c.AssetID,
 		Amount:     c.Amount,
 		Data:       nonNilData(c.Data),
+		Deposit:    c.Deposit,
+	}
+	if c.PricingMode == model.PricingModeAssets {
+		payload.Assets = contentContractAssets(c.Assets)
 	}
 	raw, err := json.Marshal(payload)
 	if err != nil {
@@ -329,6 +342,36 @@ func ContentSHA256(c model.Contract) (string, error) {
 	}
 	sum := sha256.Sum256(raw)
 	return hex.EncodeToString(sum[:]), nil
+}
+
+// contentContractAsset is the digest-normalized snapshot. It deliberately
+// excludes the read-time Asset detail: the same contract must hash the same
+// whether it was loaded through a list read (Asset nil) or a detail read
+// (Asset filled).
+type contentContractAsset struct {
+	AssetID     string  `json:"asset_id"`
+	Position    int     `json:"position"`
+	RentScheme  string  `json:"rent_scheme"`
+	MonthlyRent float64 `json:"monthly_rent,omitempty"`
+	DailyRent   float64 `json:"daily_rent,omitempty"`
+	AnnualRent  float64 `json:"annual_rent,omitempty"`
+	Amount      float64 `json:"amount,omitempty"`
+}
+
+func contentContractAssets(in []model.ContractAsset) []contentContractAsset {
+	out := make([]contentContractAsset, 0, len(in))
+	for _, a := range in {
+		out = append(out, contentContractAsset{
+			AssetID:     a.AssetID,
+			Position:    a.Position,
+			RentScheme:  a.RentScheme,
+			MonthlyRent: a.MonthlyRent,
+			DailyRent:   a.DailyRent,
+			AnnualRent:  a.AnnualRent,
+			Amount:      a.Amount,
+		})
+	}
+	return out
 }
 
 func nonNilData(m map[string]any) map[string]any {

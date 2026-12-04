@@ -55,6 +55,9 @@ func TestMigrationV17FieldKernel(t *testing.T) {
 		// migration record before the replay.
 		`DELETE FROM schema_migrations WHERE version = 19`,
 		`DELETE FROM schema_migrations WHERE version = 20`,
+		// v17 按固定列清单重建 contracts，会丢掉 0022 新增的计价列；把 0022
+		// 一并退回，让重开数据库时在重建之后补回这些列。
+		`DELETE FROM schema_migrations WHERE version = 22`,
 		`DROP TABLE party_documents`,
 		`ALTER TABLE contracts ADD COLUMN type TEXT NOT NULL DEFAULT ''`,
 		`ALTER TABLE contracts ADD COLUMN valid_from TEXT NOT NULL DEFAULT ''`,

@@ -57,16 +57,23 @@ func trimContractNoPrefix(number, prefix string) (string, bool) {
 // block saving) and for non-blocking hints. Archived contracts are excluded
 // because they no longer occupy the asset; terminated contracts are returned
 // so callers can distinguish them from active conflicts.
+//
+// S2: a contract references the asset through the contract_assets link; the
+// legacy contracts.asset_id column stays as a fallback for rows the backfill
+// could not reach.
 func (r *Reader) ContractsForAsset(ctx context.Context, assetID, excludeID string) ([]model.Contract, error) {
 	assetID = strings.TrimSpace(assetID)
 	if assetID == "" {
 		return []model.Contract{}, nil
 	}
 	rows, err := r.db.QueryContext(ctx,
-		`SELECT `+contractColumns+` FROM contracts
-		 WHERE asset_id = ? AND id <> ? AND status <> ?
-		 ORDER BY lease_start, contract_no LIMIT 50`,
-		assetID, excludeID, model.ContractArchived)
+		`SELECT DISTINCT `+contractColumnsAliased+` FROM contracts c
+		 WHERE c.id <> ? AND c.status <> ?
+		   AND (c.asset_id = ? OR EXISTS (
+		     SELECT 1 FROM contract_assets ca
+		     WHERE ca.contract_id = c.id AND ca.asset_id = ?))
+		 ORDER BY c.lease_start, c.contract_no LIMIT 50`,
+		excludeID, model.ContractArchived, assetID, assetID)
 	if err != nil {
 		return nil, err
 	}
@@ -124,10 +131,16 @@ func deriveExpiryState(status, leaseEnd string, now time.Time) string {
 }
 
 // CountContractsByAsset returns how many contracts reference an asset,
-// including archived ones, so deletion cannot orphan history.
+// including archived ones, so deletion cannot orphan history. S2: the
+// contract_assets link counts first; the legacy asset_id column remains a
+// fallback.
 func (r *Reader) CountContractsByAsset(ctx context.Context, assetID string) (int, error) {
 	var count int
 	err := r.db.QueryRowContext(ctx,
-		`SELECT COUNT(*) FROM contracts WHERE asset_id = ?`, strings.TrimSpace(assetID)).Scan(&count)
+		`SELECT COUNT(*) FROM contracts c
+		 WHERE c.asset_id = ? OR EXISTS (
+		   SELECT 1 FROM contract_assets ca
+		   WHERE ca.contract_id = c.id AND ca.asset_id = ?)`,
+		strings.TrimSpace(assetID), strings.TrimSpace(assetID)).Scan(&count)
 	return count, err
 }

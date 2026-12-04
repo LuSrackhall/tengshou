@@ -1,6 +1,6 @@
-// 资产在租视图（S3 / REQ-007）：资产台账显示当前租户、合同到期、剩余天数、
-// 空置天数与租赁状态；支持「全部 / 在租 / 空置」筛选、按租户名称搜索与
-// 在租月租金合计汇总。
+// 资产在租视图（S3 / REQ-007）：资产台账显示当前租户、当前合同编号、合同到期、
+// 剩余天数、空置天数与租赁状态；支持「全部 / 在租 / 空置」筛选、按租户名称搜索与
+// 在租月租金合计汇总（标准月租 / 日租折月 / 年租平摊三种方案的折算值均有断言）。
 //
 // 业务含义：在租/空置由存在生效合同派生，不手工维护；剩余天数 = 到期日 −
 // 今天（逐日递减）；终止合同后房产恢复空置，空置天数从终止日期起算。
@@ -29,14 +29,25 @@ async function seedTenant(page: Page, app: { baseURL: string }, name: string): P
   return payload.item.id;
 }
 
-async function seedAsset(page: Page, app: { baseURL: string }, name: string): Promise<string> {
+interface SeedRent {
+  rent_scheme: string;
+  monthly_rent?: number;
+  daily_rent?: number;
+  annual_rent?: number;
+}
+
+async function seedAsset(
+  page: Page,
+  app: { baseURL: string },
+  name: string,
+  rent: SeedRent = { rent_scheme: "natural_month", monthly_rent: 1500 },
+): Promise<string> {
   const response = await page.request.post(`${app.baseURL}/app/api/v1/assets`, {
     headers: API_HEADERS,
     data: {
       name,
       data: { address: "E2E 在租视图路 9 号", room_no: "901" },
-      rent_scheme: "natural_month",
-      monthly_rent: 1500,
+      ...rent,
     },
   });
   expect(response.ok(), "新建资产失败").toBeTruthy();
@@ -48,13 +59,13 @@ async function seedContract(
   page: Page,
   app: { baseURL: string },
   data: Record<string, unknown>,
-): Promise<{ id: string }> {
+): Promise<{ id: string; contract_no: string }> {
   const response = await page.request.post(`${app.baseURL}/app/api/v1/contracts`, {
     headers: API_HEADERS,
     data,
   });
   expect(response.ok(), `新建合同失败：${await response.text()}`).toBeTruthy();
-  const payload = (await response.json()) as { item: { id: string } };
+  const payload = (await response.json()) as { item: { id: string; contract_no: string } };
   return payload.item;
 }
 
@@ -77,17 +88,43 @@ test.describe("资产在租视图", () => {
     const stamp = Date.now().toString(36);
     const tenantName = `E2E 在租租户 ${stamp}`;
     const assetName = `E2E 在租房产 ${stamp}`;
+    const dailyAssetName = `E2E 日租房产 ${stamp}`;
+    const annualAssetName = `E2E 年租房产 ${stamp}`;
     const tenantID = await seedTenant(page, app, tenantName);
     const assetID = await seedAsset(page, app, assetName);
-    const contract = await seedContract(page, app, {
+    // B/C 折算覆盖（ASSETVIEW-2）：日租 100（月租 = 日租 × 当月天数）与
+    // 年租 36,000（月租 = 年租 ÷ 12），与 A 同租户，供租户搜索收窄后断言合计。
+    const dailyAssetID = await seedAsset(page, app, dailyAssetName, {
+      rent_scheme: "daily_to_month",
+      daily_rent: 100,
+    });
+    const annualAssetID = await seedAsset(page, app, annualAssetName, {
+      rent_scheme: "annual_average",
+      annual_rent: 36000,
+      daily_rent: 120,
+    });
+    const leasePeriod = {
       party_b_id: tenantID,
       year: new Date().getFullYear(),
-      title: `E2E 在租视图合同 ${stamp}`,
       status: "active",
       signed_on: utcDay(-100),
       lease_start: utcDay(-100),
       lease_end: utcDay(12),
+    };
+    const contract = await seedContract(page, app, {
+      ...leasePeriod,
+      title: `E2E 在租视图合同 ${stamp}`,
       assets: [{ asset_id: assetID }],
+    });
+    await seedContract(page, app, {
+      ...leasePeriod,
+      title: `E2E 日租合同 ${stamp}`,
+      assets: [{ asset_id: dailyAssetID }],
+    });
+    await seedContract(page, app, {
+      ...leasePeriod,
+      title: `E2E 年租合同 ${stamp}`,
+      assets: [{ asset_id: annualAssetID }],
     });
 
     await page.goto(`${app.baseURL}/app/`, { waitUntil: "domcontentloaded" });
@@ -96,14 +133,16 @@ test.describe("资产在租视图", () => {
     const row = page.locator(`#assetTable tbody tr[data-id]:has-text("${assetName}")`);
     await expect(row).toBeVisible();
 
-    await test.step("在租派生：当前租户、合同到期、剩余天数、空置天数", async () => {
-      await expect(await cellByHeader(page, row, "当前租户")).toContainText(tenantName);
+    await test.step("在租派生：当前租户、当前合同编号、合同到期、剩余天数、空置天数", async () => {
+      const tenantCell = await cellByHeader(page, row, "当前租户");
+      await expect(tenantCell).toContainText(tenantName);
+      await expect(tenantCell.locator(".contract-no")).toHaveText(contract.contract_no);
       await expect(await cellByHeader(page, row, "合同到期")).toHaveText(utcDay(12));
       await expect(await cellByHeader(page, row, "剩余天数")).toHaveText("12");
       await expect(await cellByHeader(page, row, "空置天数")).toHaveText("—");
       await expect(await cellByHeader(page, row, "租赁状态")).toHaveText("在租");
-      // 汇总行给出在租 / 空置数量与在租资产月租金合计（数值受共享数据影响，
-      // 只断言口径标题存在）。
+      // 汇总行给出在租 / 空置数量与在租资产月租金合计；数值受共享数据影响，
+      // 这里只断言口径标题存在，数值在租户搜索收窄后断言。
       await expect(page.locator("#assetSummary")).toContainText("在租月租金合计");
     });
 
@@ -119,10 +158,27 @@ test.describe("资产在租视图", () => {
       await expect(row).toBeVisible();
     });
 
-    await test.step("按当前租户名称搜索资产", async () => {
+    await test.step("按当前租户名称搜索资产，收窄后核对 A/B/C 三方案的月租金合计", async () => {
       await page.locator("#assetSearch").fill(tenantName);
       await expect(row).toBeVisible();
+      await expect(
+        page.locator(`#assetTable tbody tr[data-id]:has-text("${dailyAssetName}")`),
+      ).toBeVisible();
+      await expect(
+        page.locator(`#assetTable tbody tr[data-id]:has-text("${annualAssetName}")`),
+      ).toBeVisible();
       await expect(page.locator("#assetSummary")).toContainText(`搜索「${tenantName}」`);
+      // 收窄到同一租户的三件在租资产后合计是确定值：
+      // A 标准月租 1500 + B 日租 100 × 当月天数 + C 年租 36000 ÷ 12。
+      const now = new Date();
+      const daysThisMonth = new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate();
+      const expectedTotal = (1500 + 100 * daysThisMonth + 36000 / 12).toLocaleString(
+        "zh-CN",
+        { minimumFractionDigits: 2, maximumFractionDigits: 2 },
+      );
+      await expect(page.locator("#assetSummary")).toContainText(
+        `在租月租金合计 ${expectedTotal} 元`,
+      );
       await page.locator("#assetSearch").fill("");
       await expect(row).toBeVisible();
     });
@@ -137,7 +193,9 @@ test.describe("资产在租视图", () => {
       await page.locator('#tabs button[data-tab="assets"]').click();
       await expect(row).toBeVisible();
       await expect(await cellByHeader(page, row, "租赁状态")).toHaveText("空置");
-      await expect(await cellByHeader(page, row, "当前租户")).toHaveText("—");
+      const tenantCell = await cellByHeader(page, row, "当前租户");
+      await expect(tenantCell).toHaveText("—");
+      await expect(tenantCell.locator(".contract-no")).toHaveCount(0);
       await expect(await cellByHeader(page, row, "剩余天数")).toHaveText("—");
       await expect(await cellByHeader(page, row, "空置天数")).toHaveText("0");
     });

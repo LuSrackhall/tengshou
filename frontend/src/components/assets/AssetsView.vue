@@ -7,8 +7,8 @@
 // 字段架构（te-pqv67）：只有名称是内核列；表单与台账都按资产字段定义
 // （entity=asset）渲染，地址、房号、面积、备注与自定义字段一样读 data。
 // 台账列由字段页的「出现在台账」开关决定，随后固定追加租金（S1，方案 +
-// 金额）与在租视图列（S3：当前租户 / 合同到期 / 剩余天数 / 空置天数）、
-// 派生状态与操作列。
+// 金额）与在租视图列（S3：当前租户 / 当前合同编号 / 合同到期 / 剩余天数 /
+// 空置天数）、派生状态与操作列。
 //
 // 实时刷新：shell/realtime.ts 收到变更后派发 tengshou:data-changed，本组件
 // 据此重取资产与字段定义，外部（后续 MCP/agent）写入数秒内可见。
@@ -259,6 +259,7 @@ onBeforeUnmount(() => {
                   class="badge archived"
                   :title="`同一资产存在多份生效合同，当前显示最早到期的一份`"
                 >另有 {{ extraActiveContracts(asset) }} 份在租合同</span>
+                <span v-if="asset.current_contract_no" class="contract-no">{{ asset.current_contract_no }}</span>
               </td>
               <td>{{ leaseEndLabel(asset) }}</td>
               <td :class="['money', 'days-remaining', daysUrgency(asset.days_remaining)]">

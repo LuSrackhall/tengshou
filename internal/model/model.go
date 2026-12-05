@@ -135,14 +135,16 @@ const (
 	// example turning old contract address fields into property archives);
 	// the entry carries a run-level summary rather than per-row diffs.
 	ChangeEntityMigration = "migration"
-	ChangeActionCreate    = "create"
-	ChangeActionUpdate    = "update"
-	ChangeActionDelete    = "delete"
-	ChangeActionArchive   = "archive"
-	ChangeActionImport    = "import"
-	ChangeActionExport    = "export"
-	ChangeActionRestore   = "restore"
-	ChangeActionGenerate  = "generate"
+	// ChangeEntityPayment records payments, refunds and voids (S4 / PAY-8).
+	ChangeEntityPayment  = "payment"
+	ChangeActionCreate   = "create"
+	ChangeActionUpdate   = "update"
+	ChangeActionDelete   = "delete"
+	ChangeActionArchive  = "archive"
+	ChangeActionImport   = "import"
+	ChangeActionExport   = "export"
+	ChangeActionRestore  = "restore"
+	ChangeActionGenerate = "generate"
 )
 
 // Party ID-photo sides for the archive upgrade (v0.2).
@@ -384,6 +386,10 @@ type ContractDetail struct {
 	Signatures []Signature      `json:"signatures"`
 	Seals      []Seal           `json:"seals"`
 	Documents  []OutputDocument `json:"documents"`
+	// PaymentSummary / Payments are derived from the payments table (S4):
+	// the collection state and every receipt of this contract, newest first.
+	PaymentSummary PaymentSummary `json:"payment_summary"`
+	Payments       []PaymentView  `json:"payments"`
 }
 
 // Signature is a retained handwritten signature image and its metadata.

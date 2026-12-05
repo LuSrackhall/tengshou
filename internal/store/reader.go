@@ -656,6 +656,18 @@ func (r *Reader) GetContractDetail(ctx context.Context, id string) (model.Contra
 		return detail, err
 	}
 	detail.Documents = docs
+	// S4: the detail page shows every receipt and the derived collection state
+	// (PAY-6). Both read from the same cents-based aggregation as the API list.
+	payments, err := r.ListPaymentsByContract(ctx, c.ID)
+	if err != nil {
+		return detail, err
+	}
+	detail.Payments = payments
+	rentCents, depositCents, err := r.PaymentTotalsForContract(ctx, c.ID)
+	if err != nil {
+		return detail, err
+	}
+	detail.PaymentSummary = summarizePaymentCents(receivableCents(c), rentCents, depositCents)
 	return detail, nil
 }
 

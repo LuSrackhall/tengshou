@@ -291,10 +291,17 @@ func (s *Server) routes() {
 	m.HandleFunc("GET /app/api/v1/contracts/years", s.handleAppContractYears)
 	m.HandleFunc("GET /app/api/v1/contracts/{id}/renewal-draft", s.handleAppContractRenewalDraft)
 	m.HandleFunc("POST /app/api/v1/contracts/{id}/terminate", s.handleAppTerminateContract)
+	m.HandleFunc("GET /app/api/v1/contracts/{id}/settlement", s.handleAppContractSettlement)
 	m.HandleFunc("GET /app/api/v1/contracts/{id}", s.handleAppGetContract)
 	m.HandleFunc("PUT /app/api/v1/contracts/{id}", s.handleAppSaveContract)
 	m.HandleFunc("DELETE /app/api/v1/contracts/{id}", s.handleAppDeleteContract)
 	m.HandleFunc("POST /app/api/v1/contracts/{id}/signature-reuse", s.handleAppReusePartySignature)
+	// S4 payments: receipts are recorded and voided here; the receipt number is
+	// always assigned by the server.
+	m.HandleFunc("GET /app/api/v1/payments", s.handleAppListPayments)
+	m.HandleFunc("POST /app/api/v1/payments", s.handleAppSavePayment)
+	m.HandleFunc("GET /app/api/v1/payments/{id}", s.handleAppGetPayment)
+	m.HandleFunc("POST /app/api/v1/payments/{id}/void", s.handleAppVoidPayment)
 	m.HandleFunc("GET /app/api/v1/changelog", s.handleAppChangeLog)
 	m.HandleFunc("GET /app/api/v1/seals", s.handleAppListSeals)
 	m.HandleFunc("POST /app/api/v1/seals", s.handleAppImportSeal)

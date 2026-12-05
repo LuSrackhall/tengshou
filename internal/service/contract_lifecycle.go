@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"fmt"
+	"math"
 	"strings"
 	"time"
 
@@ -165,9 +166,10 @@ func (s *Service) renewalTerminationDate(source, renewal model.Contract, confirm
 }
 
 // TerminationSettlement is the settle-up preview for ending a contract on a
-// given day (S2.6). S4's terminate dialog reuses the same computation as the
-// terminate action itself, so the preview and the stored figure can never
-// disagree.
+// given day (S2.6 / S4 PAY-7). S4's terminate dialog reuses the same
+// computation as the terminate action itself, so the preview and the stored
+// figure can never disagree; the collection figures come from the same cents
+// aggregation as the contract payment summary.
 type TerminationSettlement struct {
 	ContractID   string `json:"contract_id"`
 	ContractNo   string `json:"contract_no"`
@@ -178,6 +180,15 @@ type TerminationSettlement struct {
 	// amount for manual contracts and terminations after the lease end).
 	ContractAmount float64 `json:"contract_amount"`
 	Receivable     float64 `json:"receivable"`
+	// Received is the net rent collected so far; Outstanding / RefundDue split
+	// the difference against Receivable (应补缴 / 应退). DepositReceived is
+	// reported separately for reference: the deposit is never merged into the
+	// receivable (REQ-004). Settled means nothing is owed either way.
+	Received        float64 `json:"received"`
+	Outstanding     float64 `json:"outstanding"`
+	RefundDue       float64 `json:"refund_due"`
+	DepositReceived float64 `json:"deposit_received"`
+	Settled         bool    `json:"settled"`
 }
 
 // SettlementPreview computes the receivable as of terminatedOn without
@@ -201,10 +212,27 @@ func (s *Service) SettlementPreview(ctx context.Context, id, terminatedOn string
 	if err != nil {
 		return TerminationSettlement{}, err
 	}
+	rentCents, depositCents, err := s.rd.PaymentTotalsForContract(ctx, contract.ID)
+	if err != nil {
+		return TerminationSettlement{}, fmt.Errorf("统计合同收款: %w", err)
+	}
+	receivableCents := int64(math.Round(receivable * 100))
+	outstanding, refundDue := int64(0), int64(0)
+	if receivableCents > rentCents {
+		outstanding = receivableCents - rentCents
+	}
+	if rentCents > receivableCents {
+		refundDue = rentCents - receivableCents
+	}
 	return TerminationSettlement{
 		ContractID: contract.ID, ContractNo: contract.ContractNo,
 		PricingMode: contract.PricingMode, TerminatedOn: date,
 		ContractAmount: contract.Amount, Receivable: receivable,
+		Received:        CentsToMoney(rentCents),
+		Outstanding:     CentsToMoney(outstanding),
+		RefundDue:       CentsToMoney(refundDue),
+		DepositReceived: CentsToMoney(depositCents),
+		Settled:         outstanding == 0 && refundDue == 0,
 	}, nil
 }
 

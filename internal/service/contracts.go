@@ -645,14 +645,28 @@ func (s *Service) DeleteContract(ctx context.Context, id string) error {
 }
 
 // deleteContract removes a contract record and records the deletion. source
-// "excel" marks import-driven deletes in the audit summary.
+// "excel" marks import-driven deletes in the audit summary. A contract with
+// any payment/refund record cannot be deleted (PAY-9: receipts are financial
+// records; terminate or archive instead); the payments table's ON DELETE
+// RESTRICT is the database-level backstop.
 func (s *Service) deleteContract(ctx context.Context, id, source string) error {
+	unlock := s.writeLock()
+	defer unlock()
+
 	contract, err := s.rd.GetContract(ctx, strings.TrimSpace(id))
 	if err != nil {
 		if isNotFound(err) {
 			return business("not_found", "合同不存在")
 		}
 		return err
+	}
+	payments, err := s.rd.CountPaymentsByContract(ctx, contract.ID)
+	if err != nil {
+		return fmt.Errorf("检查合同收款记录: %w", err)
+	}
+	if payments > 0 {
+		return business("in_use",
+			"该合同有 %d 笔收款/退款记录，不能删除；请终止或归档", payments)
 	}
 	if err := s.st.DeleteContract(ctx, contract.ID); err != nil {
 		if isNotFound(err) {

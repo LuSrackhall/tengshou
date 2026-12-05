@@ -295,7 +295,7 @@ func describeServiceError(err error) (int, map[string]any) {
 			"missing_signature", "missing_field", "missing_party", "missing_seal",
 			"preflight_failed", "too_many_contracts",
 			"invalid_assets", "duplicate_asset", "invalid_pricing",
-			"invalid_deposit", "invalid_lease_period":
+			"invalid_deposit", "invalid_lease_period", "invalid_refund":
 			status = http.StatusUnprocessableEntity
 		case "file_too_large", "backup_too_large":
 			status = http.StatusRequestEntityTooLarge

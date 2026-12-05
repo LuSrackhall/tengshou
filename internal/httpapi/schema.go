@@ -53,6 +53,7 @@ func (s *Server) handleSchema(w http.ResponseWriter, r *http.Request) {
 			"合同内容变化后不能静默复用旧签名重出 PDF；需重新签名或显式确认「保留旧签名重出」。",
 			"合同到期只做提醒（expiry_state 徽标与 days_remaining 倒计时），不会自动改状态或释放房产；终止（terminated）是显式动作，需记录终止日期与原因，续签合同生效时旧合同按续签联动自动终止。",
 			"合同签订后内容全部锁定，只有模板可以更换；自动计价合同的金额由服务端按资产租金计算（客户端提交的 amount 被忽略），终止时按终止日重算并写入 termination_receivable。",
+			"收款/退款记录通过应用接口 /app/api/v1/payments 读写：收据号由服务端按本册连续分配（SJ-01-000001，跨年不重置、写满换下一本、作废不复用），支付方式限 现金/微信/支付宝/银行转账/其他（可空），退款必须关联同一合同同一科目的原收据且不得超过可退余额；有收款/退款记录的合同不能删除。",
 			"局域网签名页使用一次性短时令牌，仅接受局域网来源；令牌不写入数据库。",
 		},
 		Resources: []resourceDoc{
@@ -141,6 +142,8 @@ func (s *Server) handleSchema(w http.ResponseWriter, r *http.Request) {
 					{"signatures", "array", "signature_asset 列表"},
 					{"seals", "array", "显式关联到合同的公章图片元数据（asset_path / sha256 / 尺寸）"},
 					{"documents", "array", "output_document 列表"},
+					{"payment_summary", "object", "合同收款状态（S4）：receivable / rent_received / deposit_received / outstanding / overpaid / state（unpaid|partial|paid|overpaid）；只统计租金净额，押金单独统计"},
+					{"payments", "array", "本合同全部收据（含已作废，按收款日期倒序）：id / receipt_no / direction / category / paid_on / amount / method / note / related_payment_id / voided / voided_label / contract_no / party_a_name / party_b_name"},
 				},
 			},
 			{

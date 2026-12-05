@@ -190,6 +190,16 @@ test.describe("合同台账列设置", () => {
       });
 
       await test.step("默认台账与页面均无横向溢出", async () => {
+        // worker 与其它 spec 共享服务与数据目录：先收窄到本用例自己的两份
+        // 合同，列宽只由本用例的数据决定（其它 spec 的合同标题/租户名更长，
+        // 会把默认列撑宽，与本断言的目标无关）。
+        await page.locator("#contractSearch").fill(stamp);
+        await expect(page.locator("#contractSummary")).toContainText(
+          `搜索「${stamp}」`,
+        );
+        await expect(
+          page.locator(`#contractTable tr[data-id="${contract.id}"]`),
+        ).toBeVisible();
         expect(await tableOverflow(page), "台账表格超出容器宽度").toBeLessThanOrEqual(1);
         const pageOverflow = await page.evaluate(
           () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
@@ -249,6 +259,11 @@ test.describe("合同台账列设置", () => {
           STORAGE_KEY,
         );
         expect(stored).toBeNull();
+        // 与首个溢出断言同口径：刷新已清空搜索，重新收窄到本用例数据再测。
+        await page.locator("#contractSearch").fill(stamp);
+        await expect(page.locator("#contractSummary")).toContainText(
+          `搜索「${stamp}」`,
+        );
         expect(await tableOverflow(page), "恢复默认后台账仍应无横向溢出").toBeLessThanOrEqual(1);
       });
 

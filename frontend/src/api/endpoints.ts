@@ -5,6 +5,7 @@
 
 export * from "./endpoints/assets";
 export * from "./endpoints/onboarding";
+export * from "./endpoints/payments";
 export * from "./endpoints/records";
 export * from "./endpoints/seals";
 export * from "./endpoints/imports";

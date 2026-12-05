@@ -19,6 +19,7 @@ import FieldsView from "./components/fields/FieldsView.vue";
 import ExcelImportHost from "./components/imports/ExcelImportHost.vue";
 import OnboardingView from "./components/onboarding/OnboardingView.vue";
 import PartiesView from "./components/parties/PartiesView.vue";
+import PaymentsView from "./components/payments/PaymentsView.vue";
 import SealsView from "./components/seals/SealsView.vue";
 import SettingsView from "./components/settings/SettingsView.vue";
 import AgentActivityOverlay from "./components/shell/AgentActivityOverlay.vue";
@@ -166,6 +167,10 @@ onBeforeUnmount(() => {
 
     <section id="view-parties" class="view" :class="{ active: currentTab === 'parties' }" aria-label="档案">
       <PartiesView />
+    </section>
+
+    <section id="view-payments" class="view" :class="{ active: currentTab === 'payments' }" aria-label="收款">
+      <PaymentsView />
     </section>
 
     <section id="view-assets" class="view" :class="{ active: currentTab === 'assets' }" aria-label="资产档案">

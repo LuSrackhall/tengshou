@@ -148,6 +148,7 @@ onBeforeUnmount(() => {
       <option value="template">模板</option>
       <option value="party">相对方</option>
       <option value="asset">房产</option>
+      <option value="payment">收款</option>
       <option value="field">字段</option>
       <option value="migration">迁移</option>
       <option value="settings">设置</option>

@@ -15,6 +15,7 @@ export const ENTITY_LABELS: Record<string, string> = {
   settings: "设置",
   import: "导入",
   migration: "迁移",
+  payment: "收款",
 };
 
 export const ACTION_LABELS: Record<string, string> = {

@@ -38,6 +38,7 @@ import ContractAuditHistory from "./ContractAuditHistory.vue";
 import ContractFieldControl from "./ContractFieldControl.vue";
 import ContractFormSection from "./ContractFormSection.vue";
 import ContractGenerationPanel from "./ContractGenerationPanel.vue";
+import ContractPaymentsSection from "./ContractPaymentsSection.vue";
 import ContractRenewalBanners from "./ContractRenewalBanners.vue";
 import PartyAPicker from "./PartyAPicker.vue";
 import PartyBPicker from "./PartyBPicker.vue";
@@ -495,6 +496,11 @@ onBeforeUnmount(() => {
             ref="archiveReuseRef"
             :party-a="partyAArchive"
             :party-b="partyBArchive"
+          />
+
+          <ContractPaymentsSection
+            v-if="mode === 'edit' && contract && detail"
+            :detail="detail"
           />
 
           <ContractGenerationPanel

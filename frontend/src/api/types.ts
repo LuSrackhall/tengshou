@@ -23,6 +23,7 @@ export type * from "./types/documents";
 export type * from "./types/imports";
 export type * from "./types/jobs";
 export type * from "./types/onboarding";
+export type * from "./types/payments";
 export type * from "./types/records";
 export type * from "./types/requests";
 export type * from "./types/settings";
@@ -31,3 +32,4 @@ export type * from "./types/templates";
 
 // 运行时清单是值，barrel 的 `export type *` 不会导出它。
 export { CHANGE_ENTITIES } from "./types/common";
+export { PAYMENT_METHODS } from "./types/payments";

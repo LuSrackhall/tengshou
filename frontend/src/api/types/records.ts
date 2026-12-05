@@ -130,6 +130,12 @@ export interface Contract {
   termination_note?: string;
   /** 后端按租期到期日派生，只读。 */
   expiry_state?: ContractExpiryState;
+  /**
+   * 只读剩余天数（REQ-006 COUNT-1）：仅生效合同且填写了租赁到期日时存在；
+   * = 到期日 − 今天（今天到期为 0，已过期为负数），逐日递减。终止/归档
+   * 合同与无到期日的合同不带该字段。
+   */
+  days_remaining?: number;
   amount: number;
   /** 用户自定义字段的值，键为字段定义的 key。 */
   data: Record<string, unknown>;

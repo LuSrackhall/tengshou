@@ -22,7 +22,7 @@ import type {
   YearCount,
 } from "./common";
 import type { DocumentKind, DocumentStatus } from "./documents";
-import type { AssetType, RentScheme } from "./assets";
+import type { AssetType, LeaseStatus, RentScheme } from "./assets";
 import type {
   ContractStatus,
   FieldDefinition,
@@ -311,8 +311,13 @@ export type PartiesQuery = ListQuery;
 
 export type AssetStatusFilter = "enabled" | "disabled";
 
+/** 资产租赁状态筛选（S3 / REQ-007 ASSETVIEW-6）：在租 / 空置。 */
+export type AssetLeaseStatusFilter = LeaseStatus;
+
 export type AssetsQuery = ListQuery & {
   status?: AssetStatusFilter;
+  /** 租赁状态筛选，与启用/停用（status）叠加。 */
+  lease_status?: AssetLeaseStatusFilter;
 };
 
 export type ContractsQuery = ListQuery & {

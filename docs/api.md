@@ -132,6 +132,13 @@ curl -s -H "Authorization: Bearer $TOKEN" \
 与冲突/删除参数见 [b14-excel-roundtrip.md](b14-excel-roundtrip.md)；签名流程、
 安全边界与端点见 [b5-signature.md](b5-signature.md)。
 
+S3 起合同与资产的读取路径附带只读派生字段（不落库）：合同 `days_remaining`
+（生效合同的租赁到期日 − 今天，今天=0、过期<0）；资产 `current_contract_no`、
+`current_party_b_name`、`current_lease_end`、`days_remaining`、
+`active_contract_count`、`current_asset_amount`、`vacant_days`。
+`GET /app/api/v1/assets` 支持 `lease_status=rented|vacant`（与 `status` 叠加），
+`q` 同时匹配当前租户名称；`GET /app/api/v1/contracts` 的 `q` 同时匹配关联资产名称。
+
 签名会话响应中的 `urls` 是手机可访问的局域网签名页地址，`qr_url` 是二维码
 PNG。二维码中的一次性 token 只出现在 URL 里，不出现在 JSON 响应中。
 

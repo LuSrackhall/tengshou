@@ -44,15 +44,21 @@ test.describe("资产档案", () => {
       await expect(dialog).toBeHidden();
 
       await expect(row).toBeVisible();
-      // 台账列按字段定义排序：名称 / 房号 / 地址 / 面积（㎡）/ 备注 / 租金 / 租赁状态 / 状态。
+      // 台账列按字段定义排序：名称 / 房号 / 地址 / 面积（㎡）/ 备注 / 租金 /
+      // 当前租户 / 合同到期 / 剩余天数 / 空置天数 / 租赁状态 / 状态。
       await expect(row.locator("td").nth(1)).toHaveText("2-501");
       await expect(row.locator("td").nth(2)).toHaveText("幸福路 3 号");
       await expect(row.locator("td").nth(3)).toHaveText("89.5");
       await expect(row.locator("td").nth(4)).toHaveText("临近地铁");
       await expect(row.locator("td").nth(5)).toHaveText("标准月租 3,000.00 元");
-      // 没有合同引用资产（合同侧联动在后续珠），派生状态必须是空置。
-      await expect(row.locator("td").nth(6)).toHaveText("空置");
-      await expect(row.locator("td").nth(7)).toHaveText("启用");
+      // S3 在租视图列：没有合同引用时当前租户/到期/剩余/空置均为占位符，
+      // 派生状态必须是空置（合同侧联动在后续珠）。
+      await expect(row.locator("td").nth(6)).toHaveText("—");
+      await expect(row.locator("td").nth(7)).toHaveText("—");
+      await expect(row.locator("td").nth(8)).toHaveText("—");
+      await expect(row.locator("td").nth(9)).toHaveText("—");
+      await expect(row.locator("td").nth(10)).toHaveText("空置");
+      await expect(row.locator("td").nth(11)).toHaveText("启用");
     });
 
     await test.step("名称必填：空名称保存被后端校验拦截", async () => {
@@ -95,12 +101,12 @@ test.describe("资产档案", () => {
       await expect(row.locator("td").nth(2)).toHaveText("幸福路 3 号（北门）");
       await expect(row.locator("td").nth(3)).toHaveText("92");
       await expect(row.locator("td").nth(5)).toHaveText("标准月租 3,000.00 元");
-      await expect(row.locator("td").nth(6)).toHaveText("空置");
+      await expect(row.locator("td").nth(10)).toHaveText("空置");
     });
 
     await test.step("停用保留档案并可筛选，重新启用后恢复", async () => {
       await row.getByRole("button", { name: "停用", exact: true }).click();
-      await expect(row.locator("td").nth(7)).toHaveText("停用");
+      await expect(row.locator("td").nth(11)).toHaveText("停用");
 
       const statusFilter = page.locator("#assetStatusFilter");
       await statusFilter.selectOption("disabled");
@@ -110,7 +116,7 @@ test.describe("资产档案", () => {
       await statusFilter.selectOption("");
 
       await row.getByRole("button", { name: "启用", exact: true }).click();
-      await expect(row.locator("td").nth(7)).toHaveText("启用");
+      await expect(row.locator("td").nth(11)).toHaveText("启用");
     });
 
     await test.step("变更记录按「房产」对象展示审计摘要", async () => {

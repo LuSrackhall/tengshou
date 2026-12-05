@@ -1,10 +1,11 @@
 // 资产档案域的展示格式化：租赁状态与启用状态的文案、台账单元格取值、
-// 租金方案摘要。与后端派生语义一致：在租/空置只展示，不在前端推断。
+// 租金方案摘要与在租视图（S3）派生字段文案。与后端派生语义一致：在租/
+// 空置、当前租户、剩余/空置天数都由后端派生，前端只展示、不推断。
 // v0.5 字段内核重划后只有名称是内核列，其余字段（含地址、房号、面积、
 // 备注）都按字段定义取值；租金方案与金额（S1）是内核列。
 
 import type { Asset, FieldDefinition, LeaseStatus, RentScheme } from "../../api/types";
-import { formatDynamic } from "../../ui/format";
+import { daysRemainingText, formatDynamic } from "../../ui/format";
 
 export function leaseStatusLabel(status: LeaseStatus): string {
   return status === "rented" ? "在租" : "空置";
@@ -55,11 +56,61 @@ export function assetFieldValue(asset: Asset, field: FieldDefinition): string {
 }
 
 /** 是否命中的当前搜索/筛选（供空态文案区分「还没有」与「没有匹配」）。 */
-export function hasActiveFilter(query: string, status: string): boolean {
-  return query.trim() !== "" || status !== "";
+export function hasActiveFilter(query: string, status: string, leaseStatus = ""): boolean {
+  return query.trim() !== "" || status !== "" || leaseStatus !== "";
 }
 
 /** 编辑弹窗标题。 */
 export function formTitle(asset: Asset | null): string {
   return asset ? `编辑房产 · ${asset.name}` : "新建房产";
+}
+
+// ---------- 在租视图（S3 / REQ-007）----------
+
+/** 当前租户名称；空置 / 无生效合同时显示占位符。 */
+export function tenantLabel(asset: Asset): string {
+  return asset.current_party_b_name || "—";
+}
+
+/** 当前合同到期日；无生效合同或未填到期日时显示占位符。 */
+export function leaseEndLabel(asset: Asset): string {
+  return asset.current_lease_end || "—";
+}
+
+/** 剩余天数数值（后端派生）；在租且有到期日才有值。 */
+export function daysRemainingLabel(asset: Asset): string {
+  return daysRemainingText(asset.days_remaining);
+}
+
+/** 空置天数文案：仅空置且存在终止记录时有值，否则占位符。 */
+export function vacantDaysLabel(asset: Asset): string {
+  return asset.vacant_days === undefined ? "—" : String(asset.vacant_days);
+}
+
+/** 历史冲突提示：除当前合同外仍在租的合同数量（0 表示无冲突）。 */
+export function extraActiveContracts(asset: Asset): number {
+  return Math.max(0, (asset.active_contract_count ?? 0) - 1);
+}
+
+/**
+ * 在租资产月租金合计的折算口径（ASSETVIEW-2）：标准月租按月租、日租折月
+ * 按日租 × 当月实际天数、年租平摊按年租 ÷ 12。返回未取整的元数。
+ */
+export function monthlyRentEquivalent(asset: Asset, date: Date = new Date()): number {
+  switch (asset.rent_scheme ?? "natural_month") {
+    case "daily_to_month":
+      return (asset.daily_rent ?? 0) * new Date(date.getFullYear(), date.getMonth() + 1, 0).getDate();
+    case "annual_average":
+      return (asset.annual_rent ?? 0) / 12;
+    default:
+      return asset.monthly_rent ?? 0;
+  }
+}
+
+/** 在租资产月租金合计文案（元，两位小数 + 千分位）。 */
+export function rentedMonthlyRentTotal(assets: Asset[], date: Date = new Date()): string {
+  const total = assets
+    .filter((asset) => asset.lease_status === "rented")
+    .reduce((sum, asset) => sum + monthlyRentEquivalent(asset, date), 0);
+  return amountText(Math.round(total * 100) / 100);
 }

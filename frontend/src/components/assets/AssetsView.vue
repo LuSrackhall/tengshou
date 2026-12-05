@@ -1,12 +1,14 @@
 <script setup lang="ts">
 // 资产档案（te-to7tr）：工具栏搜索 / 启用状态筛选、台账表格、新建/编辑与
 // 行内停用/启用。在租/空置由后端按「存在生效中且未终止的合同」派生
-// （te-thrth 接入合同引用），本页只读展示。
+// （te-thrth 接入合同引用；S2 起覆盖多资产合同的 contract_assets 关联），
+// 本页只读展示。
 //
 // 字段架构（te-pqv67）：只有名称是内核列；表单与台账都按资产字段定义
 // （entity=asset）渲染，地址、房号、面积、备注与自定义字段一样读 data。
 // 台账列由字段页的「出现在台账」开关决定，随后固定追加租金（S1，方案 +
-// 金额）、派生状态与操作列。
+// 金额）与在租视图列（S3：当前租户 / 当前合同编号 / 合同到期 / 剩余天数 /
+// 空置天数）、派生状态与操作列。
 //
 // 实时刷新：shell/realtime.ts 收到变更后派发 tengshou:data-changed，本组件
 // 据此重取资产与字段定义，外部（后续 MCP/agent）写入数秒内可见。
@@ -15,6 +17,7 @@ import { listAssets, listFieldsForEntity, updateAsset } from "../../api/endpoint
 import type {
   Asset,
   AssetInput,
+  AssetLeaseStatusFilter,
   AssetStatusFilter,
   AssetsQuery,
   FieldDefinition,
@@ -25,14 +28,21 @@ import {
   subscribeDataChanged,
   toast,
 } from "../../bridge/app";
+import { daysUrgency } from "../../ui/format";
 import AssetFormModal from "./AssetFormModal.vue";
 import { toggleAssetInput } from "./form";
 import {
   assetFieldValue,
+  daysRemainingLabel,
   enabledLabel,
+  extraActiveContracts,
   hasActiveFilter,
+  leaseEndLabel,
   leaseStatusLabel,
   rentSummary,
+  rentedMonthlyRentTotal,
+  tenantLabel,
+  vacantDaysLabel,
 } from "./format";
 
 const assets = ref<Asset[]>([]);
@@ -42,6 +52,7 @@ const total = ref(0);
 const activeQuery = ref("");
 const search = ref("");
 const status = ref<AssetStatusFilter | "">("");
+const leaseStatus = ref<AssetLeaseStatusFilter | "">("");
 const loaded = ref(false);
 const formOpen = ref(false);
 const editingAsset = ref<Asset | null>(null);
@@ -55,7 +66,13 @@ const tableFields = computed(() => fields.value.filter((field) => field.in_ledge
 const summary = computed(() => {
   const rented = assets.value.filter((asset) => asset.lease_status === "rented").length;
   const vacant = assets.value.filter((asset) => asset.lease_status === "vacant").length;
-  const parts = [`共 ${total.value} 套房产`, `在租 ${rented}`, `空置 ${vacant}`];
+  const parts = [
+    `共 ${total.value} 套房产`,
+    `在租 ${rented}`,
+    `空置 ${vacant}`,
+    // 在租资产月租金合计（S3 ASSETVIEW-2）：按各资产方案折算成月租金。
+    `在租月租金合计 ${rentedMonthlyRentTotal(assets.value)} 元`,
+  ];
   if (activeQuery.value) {
     parts.push(`搜索「${activeQuery.value}」`);
   }
@@ -64,11 +81,14 @@ const summary = computed(() => {
   } else if (status.value === "disabled") {
     parts.push("仅停用");
   }
+  if (leaseStatus.value !== "") {
+    parts.push(leaseStatus.value === "rented" ? "仅在租" : "仅空置");
+  }
   return parts.join(" · ");
 });
 
 const emptyText = computed(() =>
-  hasActiveFilter(activeQuery.value, status.value)
+  hasActiveFilter(activeQuery.value, status.value, leaseStatus.value)
     ? "没有符合条件的资产档案。"
     : "还没有资产档案。点击「新建房产」建立第一套。",
 );
@@ -82,6 +102,9 @@ async function fetchData(): Promise<void> {
   }
   if (status.value !== "") {
     query.status = status.value;
+  }
+  if (leaseStatus.value !== "") {
+    query.lease_status = leaseStatus.value;
   }
   try {
     const [data, fieldData] = await Promise.all([
@@ -115,7 +138,7 @@ function scheduleFetch(delay: number): void {
   }, delay);
 }
 
-watch([search, status], () => {
+watch([search, status, leaseStatus], () => {
   scheduleFetch(250);
 });
 
@@ -157,6 +180,7 @@ onMounted(() => {
     if (
       entities.length === 0 ||
       entities.includes("asset") ||
+      entities.includes("contract") ||
       entities.includes("field")
     ) {
       scheduleFetch(150);
@@ -180,7 +204,7 @@ onBeforeUnmount(() => {
       id="assetSearch"
       v-model="search"
       type="search"
-      placeholder="搜索名称 / 地址 / 房号"
+      placeholder="搜索名称 / 地址 / 房号 / 租户"
       autocomplete="off"
     >
     <select id="assetStatusFilter" v-model="status" aria-label="启用状态">
@@ -188,11 +212,16 @@ onBeforeUnmount(() => {
       <option value="enabled">启用</option>
       <option value="disabled">停用</option>
     </select>
+    <select id="assetLeaseStatusFilter" v-model="leaseStatus" aria-label="租赁状态">
+      <option value="">全部租赁状态</option>
+      <option value="rented">在租</option>
+      <option value="vacant">空置</option>
+    </select>
     <span class="spacer"></span>
     <button type="button" id="newAssetBtn" class="primary" @click="openCreate">新建房产</button>
   </div>
   <div id="assetSummary" class="summary">{{ loaded ? summary : "" }}</div>
-  <p class="hint">在租 / 空置由「生效中且未终止的合同」自动派生，不手工维护；合同到期不会自动释放房产，需显式归档/终止合同。</p>
+  <p class="hint">在租 / 空置与当前租户、剩余 / 空置天数由合同自动派生，不手工维护；合同到期不会自动释放房产，需显式归档/终止合同。</p>
   <div class="table-wrap">
     <table id="assetTable" class="data-table">
       <template v-if="loaded">
@@ -206,6 +235,10 @@ onBeforeUnmount(() => {
             <tr>
               <th v-for="field in tableFields" :key="field.key">{{ field.label }}</th>
               <th>租金</th>
+              <th>当前租户</th>
+              <th>合同到期</th>
+              <th>剩余天数</th>
+              <th>空置天数</th>
               <th>租赁状态</th>
               <th>状态</th>
               <th>操作</th>
@@ -219,6 +252,20 @@ onBeforeUnmount(() => {
                 :class="{ wrap: field.type === 'longtext' || field.key === 'address' }"
               >{{ assetFieldValue(asset, field) }}</td>
               <td class="wrap">{{ rentSummary(asset) }}</td>
+              <td class="wrap">
+                {{ tenantLabel(asset) }}
+                <span
+                  v-if="extraActiveContracts(asset) > 0"
+                  class="badge archived"
+                  :title="`同一资产存在多份生效合同，当前显示最早到期的一份`"
+                >另有 {{ extraActiveContracts(asset) }} 份在租合同</span>
+                <span v-if="asset.current_contract_no" class="contract-no">{{ asset.current_contract_no }}</span>
+              </td>
+              <td>{{ leaseEndLabel(asset) }}</td>
+              <td :class="['money', 'days-remaining', daysUrgency(asset.days_remaining)]">
+                {{ daysRemainingLabel(asset) }}
+              </td>
+              <td class="money">{{ vacantDaysLabel(asset) }}</td>
               <td>
                 <span class="badge" :class="asset.lease_status === 'rented' ? 'active' : 'archived'">
                   {{ leaseStatusLabel(asset.lease_status) }}
@@ -241,7 +288,7 @@ onBeforeUnmount(() => {
               </td>
             </tr>
             <tr v-if="!assets.length">
-              <td class="empty" :colspan="tableFields.length + 4">{{ emptyText }}</td>
+              <td class="empty" :colspan="tableFields.length + 8">{{ emptyText }}</td>
             </tr>
           </tbody>
         </template>

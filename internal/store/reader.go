@@ -107,7 +107,9 @@ func scanContract(sc scanner) (model.Contract, error) {
 	c.SignedOn = signedOn
 	c.LeaseStart, c.LeaseEnd = leaseStart, leaseEnd
 	c.TerminatedOn, c.TerminationReason, c.TerminationNote = terminatedOn, terminationReason, terminationNote
-	c.ExpiryState = deriveExpiryState(status, leaseEnd, time.Now().UTC())
+	now := time.Now().UTC()
+	c.ExpiryState = deriveExpiryState(status, leaseEnd, now)
+	c.DaysRemaining = deriveDaysRemaining(status, leaseEnd, now)
 	c.Data = parseJSONMap(dataJSON)
 	c.SourceContractID = sourceContractID
 	if pricingMode == "" {
@@ -355,16 +357,23 @@ func (r *Reader) GetParty(ctx context.Context, id string) (model.Party, error) {
 }
 
 // ListContracts returns contracts matching f. Year 0 means all years, so the
-// same query backs both the annual view and cross-year reports.
+// same query backs both the annual view and cross-year reports. The keyword
+// matches the contract number, title, counterparty name and the name of any
+// linked asset (S3 / REQ-007): the contract_assets link first, with the legacy
+// asset_id column as fallback.
 func (r *Reader) ListContracts(ctx context.Context, f model.ListFilter) (model.List[model.Contract], error) {
 	f.Normalize()
 	where := []string{"1=1"}
 	args := []any{}
 	if q := strings.TrimSpace(f.Query); q != "" {
 		where = append(where, `(contract_no LIKE ? OR title LIKE ? OR party_b_id IN
-			(SELECT id FROM parties WHERE name LIKE ?))`)
+			(SELECT id FROM parties WHERE name LIKE ?)
+			OR EXISTS (SELECT 1 FROM contract_assets ca
+				JOIN assets a ON a.id = ca.asset_id
+				WHERE ca.contract_id = contracts.id AND a.name LIKE ?)
+			OR asset_id IN (SELECT id FROM assets WHERE name LIKE ?))`)
 		like := "%" + q + "%"
-		args = append(args, like, like, like)
+		args = append(args, like, like, like, like, like)
 	}
 	if f.Status != "" {
 		where = append(where, "status = ?")

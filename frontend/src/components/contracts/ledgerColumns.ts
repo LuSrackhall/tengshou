@@ -8,7 +8,9 @@ export const LEDGER_COLUMNS_KEY = "tengshou.contractLedgerColumns";
 
 /**
  * 默认关键列：合同编号/年度/合同名称/合同类型/相对方/金额/签订日期/
- * 租赁起租日/租赁到期日/状态。按字段定义的排序展示，与这里的顺序无关。
+ * 租赁起租日/租赁到期日/剩余天数/状态。按字段定义的排序展示，与这里的
+ * 顺序无关；剩余天数是服务端派生的只读列（S3 COUNT-2），同样默认勾选、
+ * 用户可在列设置里自行隐藏。
  */
 export const DEFAULT_LEDGER_COLUMN_KEYS: readonly string[] = [
   "contract_no",
@@ -20,6 +22,7 @@ export const DEFAULT_LEDGER_COLUMN_KEYS: readonly string[] = [
   "signed_on",
   "lease_start",
   "lease_end",
+  "days_remaining",
   "status",
 ];
 

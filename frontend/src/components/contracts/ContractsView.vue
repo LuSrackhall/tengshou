@@ -505,7 +505,7 @@ onBeforeUnmount(() => {
       id="contractSearch"
       v-model="search"
       type="search"
-      placeholder="搜索编号 / 名称 / 相对方"
+      placeholder="搜索编号 / 名称 / 相对方 / 资产"
       autocomplete="off"
     >
     <select id="statusFilter" v-model="statusFilter" aria-label="合同状态" @change="reload(false)">

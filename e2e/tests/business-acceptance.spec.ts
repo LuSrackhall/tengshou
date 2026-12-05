@@ -12,10 +12,15 @@
 // E2E_REQUIRE_DOCX=1，转换器缺失必须失败而不是跳过。
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
-import type { Page } from "@playwright/test";
 import { expect, test } from "./support/business-fixture";
 import { repoRoot } from "./support/app";
-import type { FrameRecorder } from "./support/business-frames";
+import { captureFirstOpen } from "./support/business-first-open";
+import {
+  activateContract,
+  recordPaymentAndPrintReceipt,
+  runAssetLeaseViewStep,
+  runPerformanceDashboardStep,
+} from "./support/business-lease-ops";
 import type { PlacementBox } from "./support/business-pdf";
 import {
   converterNameLabel,
@@ -32,18 +37,16 @@ import {
   ASSET_NAME,
   CONTRACT_TITLE,
   PARTY_A_NAME,
-  PARTY_A_VALUES,
   PARTY_B_NAME,
-  PARTY_B_VALUES,
   PLACEMENTS,
   TEMPLATE_NAME,
 } from "./support/business-scenario";
 import {
   calibrateTemplate,
   createAsset,
+  createBothParties,
   createContract,
   createFields,
-  createParty,
   fetchTemplatePlacements,
   generateContract,
   importAndAttachSeal,
@@ -62,51 +65,6 @@ const REQUIRE_DOCX = process.env.E2E_REQUIRE_DOCX === "1";
 const TUTORIAL = isTutorialMode();
 const OUTPUT_DIR = join(repoRoot(), "e2e", "test-results", "business-acceptance");
 const PDF_NAME = "房屋租赁合同-已签字盖章.pdf";
-
-/**
- * 打开界面后的三张分镜：新手引导 / 合同台账、本机自检的转换器行、右上角
- * 实时状态。全新数据目录默认停在引导页；若不在引导页则记录说明而不是失败。
- */
-async function captureFirstOpen(
-  page: Page,
-  frames: FrameRecorder,
-): Promise<void> {
-  await frames.capture("① 打开腾手（发布形态），首次进入显示新手引导", {
-    wholePage: true,
-  });
-  const onboarding = page.locator("#view-onboarding");
-  await page
-    .waitForFunction(
-      () =>
-        document
-          .querySelector("#view-onboarding")
-          ?.classList.contains("active") ?? false,
-      null,
-      { timeout: 5_000 },
-    )
-    .catch(() => undefined);
-  const onOnboarding = await onboarding
-    .evaluate((element) => element.classList.contains("active"))
-    .catch(() => false);
-  if (onOnboarding) {
-    await page.locator("#onboardRecheckBtn").click();
-    const row = page
-      .locator("#onboardCheckList .onboard-check")
-      .filter({ hasText: "Word 转 PDF（模板导入）" });
-    await expect(row).toBeVisible({ timeout: 20_000 });
-    await frames.capture(
-      "② 本机自检显示转换器可用——第 1 步的界面证据（红框处）",
-      { targets: [row] },
-    );
-  } else {
-    await frames.capture("② 当前不在新手引导页，未展示本机自检面板", {
-      targets: [page.locator("#tabs")],
-    });
-  }
-  await frames.capture("③ 右上角『实时状态』表示界面与后台实时同步", {
-    targets: [page.locator(".live-status")],
-  });
-}
 
 // 教程录制模式（E2E_TUTORIAL=1）为每步加 1 秒标题卡与约 1.2 秒停顿，
 // 整体时长明显变长，单独放宽用例超时；业务断言不变。
@@ -308,13 +266,7 @@ test.describe("场景 C：真实业务场景验收（Word 合同 → 签字盖�
             "出租方（单位）与承租方（个人）的名称、证件号、地址、电话分别保存为两份档案。",
         },
         async (frames) => {
-          partyAId = await createParty(page, PARTY_A_VALUES, frames);
-          const partyBId = await createParty(page, PARTY_B_VALUES, frames);
-          expect(partyAId).not.toBe("");
-          expect(partyBId).not.toBe("");
-          await frames.capture("⑤ 两份档案就绪，后续合同可直接引用", {
-            region: page.locator("#view-parties"),
-          });
+          partyAId = await createBothParties(page, frames);
           return (
             `出租方档案「${PARTY_A_NAME}（单位）」与承租方档案「${PARTY_B_NAME}（个人）」已保存；` +
             "证件号、地址与电话写入各自档案。"
@@ -417,6 +369,19 @@ test.describe("场景 C：真实业务场景验收（Word 合同 → 签字盖�
             "合同金额 18,000.00 元（12 个月 × 1,500.00 自动计算）。台账默认显示 10 个关键列，列设置弹层可增减列。"
           );
         },
+      );
+
+      await report.runStep(
+        page,
+        testInfo,
+        {
+          action: "把合同推进为「生效」（签订）",
+          expected:
+            "在台账点开刚保存的草稿合同，把状态从「草稿」改为「生效」并保存；" +
+            "合同进入生效态后双方、房产、租期、金额、押金等内容全部锁定，房产转为在租。",
+        },
+        async (frames) =>
+          await activateContract(page, contractId, contractNo, frames),
       );
 
       await report.runStep(
@@ -532,8 +497,49 @@ test.describe("场景 C：真实业务场景验收（Word 合同 → 签字盖�
         page,
         testInfo,
         {
+          action: "记录一笔租金收款并打印三联收据",
+          expected:
+            "在「收款」页给已生效合同记一笔 8,000.00 元租金收款，服务端分配首张收据号 SJ-01-000001；" +
+            "收据为一张 A4 三联（存根联/收据联/记账联），金额小写与中文大写一致，注明非财政票据、非发票；" +
+            "合同收款区块显示 已收（租金）¥8,000.00、欠款 ¥10,000.00、状态「部分收」。",
+        },
+        async (frames) =>
+          await recordPaymentAndPrintReceipt(page, contractId, contractNo, frames),
+      );
+
+      await report.runStep(
+        page,
+        testInfo,
+        {
+          action: "打开履约看板核对三维状态",
+          expected:
+            "「履约看板」以三维短徽标（租期/收款/待办）展示合同，汇总卡给出应收/已收/欠款金额；" +
+            "「已到期仍欠款」快捷预设只筛出到期未收款的合同；阈值调整后租期徽标与剩余天数颜色即时变化；" +
+            "行点击打开对应合同。",
+        },
+        async (frames) =>
+          await runPerformanceDashboardStep(page, contractId, contractNo, frames),
+      );
+
+      await report.runStep(
+        page,
+        testInfo,
+        {
+          action: "查看资产在租视图",
+          expected:
+            "资产台账显示 当前租户=王建国、当前合同号、合同到期 2027-11-30、剩余天数、空置天数=—、租赁状态=在租；" +
+            "「在租」筛选与在租月租金合计（1,500.00 元）可用。",
+        },
+        async (frames) => await runAssetLeaseViewStep(page, contractNo, frames),
+      );
+
+      await report.runStep(
+        page,
+        testInfo,
+        {
           action: "检查浏览器控制台",
-          expected: "从打开界面到生成合同，全程没有 console error 或未捕获异常。",
+          expected:
+            "从打开界面到完成收款、看板与资产视图，全程没有 console error 或未捕获异常。",
           allowEmptyFrames: true,
         },
         async (frames) => {

@@ -337,6 +337,9 @@ var (
 	ErrDuplicateContractNo = errors.New("duplicate contract number")
 	// ErrDuplicateTemplateVersion is returned when (name, version) already exists.
 	ErrDuplicateTemplateVersion = errors.New("duplicate template version")
+	// ErrDuplicateReceiptNo is returned when a receipt number is already used.
+	// The service retries allocation; the unique index is the last-resort guard.
+	ErrDuplicateReceiptNo = errors.New("duplicate receipt number")
 )
 
 func formatTime(t time.Time) string {

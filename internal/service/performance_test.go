@@ -201,6 +201,59 @@ func TestDashboardThresholdBoundary(t *testing.T) {
 	}
 }
 
+func TestDashboardCountdownDayBoundaries(t *testing.T) {
+	f := newDashboardFixture(t)
+	party := mustParty(t, f.svc, "倒计时边界租户")
+	today := mkPerfContract(t, f.svc, party.ID, "看板·今天到期", "生效", utcDay(0), 100)
+	yesterday := mkPerfContract(t, f.svc, party.ID, "看板·昨天到期", "生效", utcDay(-1), 100)
+	list, err := f.svc.DashboardContracts(context.Background(), model.PerformanceFilter{})
+	if err != nil {
+		t.Fatalf("dashboard: %v", err)
+	}
+	items := perfItemsByID(t, list)
+	// DASH-7：今天到期（0 天）也算「即将到期」，倒计时数值本身是 0。
+	item := items[today.ID]
+	if days := item.Contract.DaysRemaining; days == nil || *days != 0 {
+		t.Fatalf("today days_remaining = %v, want 0", days)
+	}
+	if item.LeaseState != model.LeaseStateExpiring {
+		t.Fatalf("today lease state = %q, want expiring", item.LeaseState)
+	}
+	// −1 天已是逾期：已到期未续签 + 待续签。
+	yesterdayItem := items[yesterday.ID]
+	if days := yesterdayItem.Contract.DaysRemaining; days == nil || *days != -1 {
+		t.Fatalf("yesterday days_remaining = %v, want -1", days)
+	}
+	if yesterdayItem.LeaseState != model.LeaseStateExpired {
+		t.Fatalf("yesterday lease state = %q, want expired", yesterdayItem.LeaseState)
+	}
+}
+
+func TestDashboardOverpaidRow(t *testing.T) {
+	f := newDashboardFixture(t)
+	party := mustParty(t, f.svc, "多收租户")
+	overpaid := mkPerfContract(t, f.svc, party.ID, "看板·多收应退", "生效", utcDay(60), 1000)
+	mustPayment(t, f.svc, service.PaymentInput{
+		ContractID: overpaid.ID, Direction: "in", Category: "rent",
+		PaidOn: utcDay(0), Amount: 1200,
+	})
+	list, err := f.svc.DashboardContracts(context.Background(), model.PerformanceFilter{})
+	if err != nil {
+		t.Fatalf("dashboard: %v", err)
+	}
+	item := perfItemsByID(t, list)[overpaid.ID]
+	// 应收 1000 / 实收 1200 → 多收应退（S4 摘要原样透传到看板行与汇总卡）。
+	if item.PaymentState != model.PaymentStateOverpaid {
+		t.Fatalf("payment state = %q, want overpaid", item.PaymentState)
+	}
+	if item.PaymentSummary.Overpaid != 200 {
+		t.Fatalf("overpaid amount = %v, want 200", item.PaymentSummary.Overpaid)
+	}
+	if got := list.Summary.PaymentCounts[model.PaymentStateOverpaid]; got != 1 {
+		t.Fatalf("summary overpaid count = %d, want 1", got)
+	}
+}
+
 func TestDashboardFiltersAndSummaryStayStable(t *testing.T) {
 	f := newDashboardFixture(t)
 	ctx := context.Background()
@@ -241,6 +294,34 @@ func TestDashboardFiltersAndSummaryStayStable(t *testing.T) {
 	// 「已到期仍欠款」快捷预设：已到期+部分收（1）与已终止+未收（1）。
 	if combo.Total != 2 {
 		t.Fatalf("overdue-unpaid preset total = %d, want 2", combo.Total)
+	}
+
+	// 待办轴单独窄化（E1）：只选「待续签+待收款」时列表只剩已到期+部分收
+	// 那一条；空过滤下 actions 是唯一设了值的轴，结论不会再被其它轴掩盖。
+	actions, err := f.svc.DashboardContracts(ctx, model.PerformanceFilter{
+		Actions: []string{model.PerformanceActionRenewAndCollect},
+	})
+	if err != nil {
+		t.Fatalf("actions dashboard: %v", err)
+	}
+	if actions.Total != 1 || len(actions.Items) != 1 || actions.Items[0].Contract.ID != f.expiredPartial.ID {
+		t.Fatalf("actions filter total = %d, want 1 (expiredPartial)", actions.Total)
+	}
+
+	// 年度范围窄化（E3）：fixture 合同都在 2026，2025 查不到任何行。
+	year2025, err := f.svc.DashboardContracts(ctx, model.PerformanceFilter{Year: 2025})
+	if err != nil {
+		t.Fatalf("year 2025 dashboard: %v", err)
+	}
+	if year2025.Total != 0 {
+		t.Fatalf("year 2025 total = %d, want 0", year2025.Total)
+	}
+	year2026, err := f.svc.DashboardContracts(ctx, model.PerformanceFilter{Year: 2026})
+	if err != nil {
+		t.Fatalf("year 2026 dashboard: %v", err)
+	}
+	if year2026.Total != base.Total {
+		t.Fatalf("year 2026 total = %d, want %d (all fixture contracts)", year2026.Total, base.Total)
 	}
 
 	keyword, err := f.svc.DashboardContracts(ctx, model.PerformanceFilter{Query: "已到期"})

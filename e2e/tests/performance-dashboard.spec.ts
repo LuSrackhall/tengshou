@@ -214,6 +214,16 @@ test.describe("履约看板", () => {
         await summaryCard("lease", "expired").click();
         await summaryCard("payment", "paid").click();
         await expect(page.locator("#dashboardTotal")).toHaveText("共 5 份合同");
+
+        // 待办轴单独窄化：只点「待续签+待收款」，列表只剩已到期部分收那一条。
+        await summaryCard("action", "renew_and_collect").click();
+        await expect(summaryCard("action", "renew_and_collect")).toHaveAttribute("aria-pressed", "true");
+        await expect(page.locator("#dashboardTotal")).toHaveText("共 1 份合同");
+        await expect(row(expiredPartial.id)).toBeVisible();
+        await expect(row(terminatedDebt.id)).toHaveCount(0);
+        await summaryCard("action", "renew_and_collect").click();
+        await expect(summaryCard("action", "renew_and_collect")).toHaveAttribute("aria-pressed", "false");
+        await expect(page.locator("#dashboardTotal")).toHaveText("共 5 份合同");
       });
 
       await test.step("快捷预设「已到期仍欠款」", async () => {

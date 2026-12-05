@@ -4,6 +4,7 @@
 
 import type { LeaseState, PerformanceAction } from "../../api/types";
 import type { PaymentState } from "../../api/types";
+import { daysUrgency } from "../../ui/format";
 
 /** 徽标/卡片色调（与 app.css 的 .perf-badge 修饰类一一对应）。 */
 export type Tone = "ok" | "warn" | "attention" | "danger" | "muted";
@@ -109,16 +110,11 @@ export function daysTone(days: number | undefined, threshold: number): DaysTone 
   if (days === undefined) {
     return "normal";
   }
-  if (days < 0) {
-    return "overdue";
+  const urgency = daysUrgency(days);
+  if (urgency !== "normal") {
+    return urgency; // overdue / soon
   }
-  if (days <= 7) {
-    return "soon";
-  }
-  if (days <= threshold) {
-    return "attention";
-  }
-  return "normal";
+  return days <= threshold ? "attention" : "normal";
 }
 
 /** 剩余天数数值（不拼长句）；无倒计时（非生效合同/无到期日）显示占位符。 */

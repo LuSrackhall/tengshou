@@ -158,6 +158,20 @@ func TestAppDashboardContracts(t *testing.T) {
 		t.Fatalf("summary moved under filters: %+v", preset.Summary)
 	}
 
+	// 待办轴窄化：合法 actions= 只留「待续签+待收款」那一条。
+	actionNarrowed := getDashboard(t, f, scope+"&actions=renew_and_collect")
+	if actionNarrowed.Total != 1 || len(actionNarrowed.Items) != 1 ||
+		actionNarrowed.Items[0].Contract["title"].(string) != "看板接口·已到期 "+stamp {
+		t.Fatalf("actions filter total = %d, want 1 (expired)", actionNarrowed.Total)
+	}
+	// 年度筛选：合同都在 2026，2025 查不到、2026 返回全量 3 条。
+	if none := getDashboard(t, f, scope+"&year=2025"); none.Total != 0 {
+		t.Fatalf("year 2025 total = %d, want 0", none.Total)
+	}
+	if all := getDashboard(t, f, scope+"&year=2026"); all.Total != 3 {
+		t.Fatalf("year 2026 total = %d, want 3", all.Total)
+	}
+
 	// 分页语义与其它列表接口一致。
 	paged := getDashboard(t, f, scope+"&limit=1&offset=1")
 	if paged.Total != 3 || paged.Limit != 1 || paged.Offset != 1 || len(paged.Items) != 1 {

@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"math"
 	"sort"
-	"strings"
 	"time"
 
 	"github.com/LuSrackhall/tengshou/internal/model"
@@ -78,7 +77,7 @@ func (s *Service) DashboardContracts(ctx context.Context, f model.PerformanceFil
 	items := make([]model.ContractPerformance, 0, len(candidates))
 	for _, contract := range candidates {
 		summary := summaries[contract.ID]
-		leaseState := deriveLeaseState(contract.Status, contract.LeaseEnd, now, f.ThresholdDays)
+		leaseState := deriveLeaseState(contract, f.ThresholdDays)
 		names := assetNames[contract.ID]
 		if names == nil {
 			names = []string{}
@@ -195,28 +194,21 @@ func (s *Service) rentedAssetMonthlyRent(ctx context.Context, now time.Time) (fl
 
 // deriveLeaseState labels one candidate on the lease axis (DASH-7). Today
 // itself and the threshold day both count as 即将到期; expiry never changes
-// the stored status (D4).
-func deriveLeaseState(status, leaseEnd string, now time.Time, thresholdDays int) string {
-	if status != model.ContractActive {
+// the stored status (D4). The countdown is the one the store reader already
+// derived on the row (COUNT-1), so the badge can never disagree with the
+// days_remaining column.
+func deriveLeaseState(contract model.Contract, thresholdDays int) string {
+	if contract.Status != model.ContractActive {
 		return model.LeaseStateTerminated
 	}
-	leaseEnd = strings.TrimSpace(leaseEnd)
-	if leaseEnd == "" {
+	days := contract.DaysRemaining
+	if days == nil {
 		return model.LeaseStatePerforming
 	}
-	end, err := time.Parse("2006-01-02", leaseEnd)
-	if err != nil {
-		return model.LeaseStatePerforming
-	}
-	today, err := time.Parse("2006-01-02", now.UTC().Format("2006-01-02"))
-	if err != nil {
-		return model.LeaseStatePerforming
-	}
-	days := int(end.Sub(today).Hours() / 24)
 	switch {
-	case days < 0:
+	case *days < 0:
 		return model.LeaseStateExpired
-	case days <= thresholdDays:
+	case *days <= thresholdDays:
 		return model.LeaseStateExpiring
 	default:
 		return model.LeaseStatePerforming

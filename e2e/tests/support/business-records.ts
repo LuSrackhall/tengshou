@@ -11,7 +11,9 @@ import {
   CONTRACT_FIELDS,
   CONTRACT_VALUES,
   PARTY_A_NAME,
+  PARTY_A_VALUES,
   PARTY_B_NAME,
+  PARTY_B_VALUES,
   type FieldDraft,
 } from "./business-scenario";
 
@@ -167,6 +169,21 @@ export async function createParty(
     await frames?.capture("③ 出租方档案已保存", { targets: [row] });
   }
   return id;
+}
+
+/** 建立出租方（单位）与承租方（个人）两份档案；返回出租方档案 id。 */
+export async function createBothParties(
+  page: Page,
+  frames?: FrameRecorder,
+): Promise<string> {
+  const partyAID = await createParty(page, PARTY_A_VALUES, frames);
+  const partyBID = await createParty(page, PARTY_B_VALUES, frames);
+  expect(partyAID).not.toBe("");
+  expect(partyBID).not.toBe("");
+  await frames?.capture("⑤ 两份档案就绪，后续合同可直接引用", {
+    region: page.locator("#view-parties"),
+  });
+  return partyAID;
 }
 
 /** 新建出租资产档案（地址/房号/面积/标准月租），返回资产 id。 */

@@ -66,6 +66,7 @@ func (s *Server) handleAppAPIRoot(w http.ResponseWriter, r *http.Request) {
 			"/app/api/v1/payments",
 			"/app/api/v1/payments/{id}",
 			"/app/api/v1/payments/{id}/void",
+			"/app/api/v1/dashboard/contracts",
 			"/app/api/v1/changelog",
 			"/app/api/v1/seals",
 			"/app/api/v1/seals/{id}",

@@ -14,6 +14,7 @@ import LiveStatusBadge from "./components/LiveStatusBadge.vue";
 import AssetsView from "./components/assets/AssetsView.vue";
 import ChangelogView from "./components/changelog/ChangelogView.vue";
 import ContractsView from "./components/contracts/ContractsView.vue";
+import DashboardView from "./components/dashboard/DashboardView.vue";
 import DataSecurityView from "./components/data/DataSecurityView.vue";
 import FieldsView from "./components/fields/FieldsView.vue";
 import ExcelImportHost from "./components/imports/ExcelImportHost.vue";
@@ -151,6 +152,10 @@ onBeforeUnmount(() => {
   <main>
     <section id="view-contracts" class="view" :class="{ active: currentTab === 'contracts' }" aria-label="合同台账">
       <ContractsView />
+    </section>
+
+    <section id="view-dashboard" class="view" :class="{ active: currentTab === 'dashboard' }" aria-label="履约看板">
+      <DashboardView />
     </section>
 
     <section id="view-onboarding" class="view" :class="{ active: currentTab === 'onboarding' }" aria-label="新手引导">

@@ -1,0 +1,279 @@
+// 履约看板（S5 / REQ-009 DASH-1～DASH-7）：三维短徽标、剩余天数数值列、
+// 三组多选筛选与「已到期仍欠款」快捷预设、阈值联动、汇总卡、行点击打开
+// 合同、归档合同默认不出现。
+//
+// 业务口径：看板只展示生效/终止（未归档）合同；租期状态按可调阈值派生
+// （今天与阈值当天都算「即将到期」），收款状态只统计租金净额；汇总卡在
+// 轴过滤之前计数，勾选某一维度不改变其它维度的数字。用例独占数据目录
+// （startApp），汇总卡才能精确断言。
+import { startApp } from "./support/app";
+import { expect, test } from "./support/app-fixture";
+import type { Locator, Page } from "@playwright/test";
+import { trackConsoleErrors } from "./support/ui";
+
+const API_HEADERS = { "X-Tengshou-App": "1" };
+
+/** UTC 日期 +offset 天；与后端日期派生口径一致。 */
+function utcDay(offset: number): string {
+  const date = new Date();
+  date.setUTCDate(date.getUTCDate() + offset);
+  return date.toISOString().slice(0, 10);
+}
+
+async function seedTenant(page: Page, app: { baseURL: string }, name: string): Promise<string> {
+  const response = await page.request.post(`${app.baseURL}/app/api/v1/parties`, {
+    headers: API_HEADERS,
+    data: { kind: "person", name, id_number: `DB${Date.now()}` },
+  });
+  expect(response.ok(), "新建相对方失败").toBeTruthy();
+  const payload = (await response.json()) as { item: { id: string } };
+  return payload.item.id;
+}
+
+interface SeededContract {
+  id: string;
+  contract_no: string;
+}
+
+async function seedContract(
+  page: Page,
+  app: { baseURL: string },
+  data: Record<string, unknown>,
+): Promise<SeededContract> {
+  const response = await page.request.post(`${app.baseURL}/app/api/v1/contracts`, {
+    headers: API_HEADERS,
+    data,
+  });
+  expect(response.ok(), `新建合同失败：${await response.text()}`).toBeTruthy();
+  const payload = (await response.json()) as { item: SeededContract };
+  return payload.item;
+}
+
+async function seedPayment(
+  page: Page,
+  app: { baseURL: string },
+  contractID: string,
+  amount: number,
+): Promise<void> {
+  const response = await page.request.post(`${app.baseURL}/app/api/v1/payments`, {
+    headers: API_HEADERS,
+    data: {
+      contract_id: contractID,
+      direction: "in",
+      category: "rent",
+      paid_on: utcDay(0),
+      amount,
+    },
+  });
+  expect(response.ok(), `记收款失败：${await response.text()}`).toBeTruthy();
+}
+
+test.describe("履约看板", () => {
+  test("三维状态、筛选、阈值与打开合同", async ({ page }) => {
+    const app = await startApp();
+    try {
+      const consoleErrors = trackConsoleErrors(page);
+      const stamp = Date.now().toString(36);
+      const tenantID = await seedTenant(page, app, `E2E 看板租户 ${stamp}`);
+      const year = new Date().getFullYear();
+      const base = {
+        party_b_id: tenantID,
+        year,
+        status: "active",
+        title: `E2E 看板合同 ${stamp}`,
+        amount: 1000,
+        data: {},
+      };
+
+      // 已到期+部分收（待续签+待收款） / 已到期+已收齐（待续签） /
+      // 即将到期+已收齐（无） / 即将到期+部分收（待收款） / 已终止+未收。
+      const expiredPartial = await seedContract(page, app, {
+        ...base, title: `E2E 看板·已到期部分收 ${stamp}`, amount: 1000, lease_end: utcDay(-10),
+      });
+      await seedPayment(page, app, expiredPartial.id, 400);
+      const expiredPaid = await seedContract(page, app, {
+        ...base, title: `E2E 看板·已到期已收齐 ${stamp}`, amount: 500, lease_end: utcDay(-20),
+      });
+      await seedPayment(page, app, expiredPaid.id, 500);
+      const expiringPaid = await seedContract(page, app, {
+        ...base, title: `E2E 看板·即将到期已收齐 ${stamp}`, amount: 800, lease_end: utcDay(10),
+      });
+      await seedPayment(page, app, expiringPaid.id, 800);
+      const expiringPartial = await seedContract(page, app, {
+        ...base, title: `E2E 看板·即将到期部分收 ${stamp}`, amount: 600, lease_end: utcDay(5),
+      });
+      await seedPayment(page, app, expiringPartial.id, 100);
+      const terminatedDebt = await seedContract(page, app, {
+        ...base, title: `E2E 看板·已终止欠款 ${stamp}`, amount: 600,
+      });
+      const terminate = await page.request.post(
+        `${app.baseURL}/app/api/v1/contracts/${terminatedDebt.id}/terminate`,
+        { headers: API_HEADERS, data: { terminated_on: utcDay(0), reason: "early" } },
+      );
+      expect(terminate.ok(), `终止合同失败：${await terminate.text()}`).toBeTruthy();
+      // 归档合同默认不出现。
+      const archived = await seedContract(page, app, {
+        ...base, title: `E2E 看板·归档 ${stamp}`, amount: 100, lease_end: utcDay(3), status: "归档",
+      });
+
+      const row = (id: string): Locator => page.locator(`#dashboardTable tr[data-id="${id}"]`);
+      const summaryCard = (group: string, key: string): Locator =>
+        page.locator(`#dashboardSummary [data-group="${group}"] button[data-${group}-state="${key}"]`);
+
+      async function openDashboard(): Promise<void> {
+        await page.goto(`${app.baseURL}/app/`, { waitUntil: "domcontentloaded" });
+        // 等 bootstrap 落定（全新数据目录会自动切到新手引导，避免点击被覆盖）。
+        await expect(page.locator("#meta")).toContainText("相对方", { timeout: 15_000 });
+        await page.locator('#tabs button[data-tab="dashboard"]').click();
+        await expect(page.locator("#view-dashboard")).toHaveClass(/active/);
+        await expect(page.locator("#dashboardTable")).toBeVisible();
+      }
+
+      await openDashboard();
+
+      await test.step("汇总卡按三维分组计数，金额与明细一致", async () => {
+        await expect(page.locator("#dashboardTotal")).toHaveText("共 5 份合同");
+        // 租期：即将到期 2、已到期未续签 2、已终止 1、履行中 0。
+        await expect(summaryCard("lease", "expiring").locator(".perf-card-count")).toHaveText("2");
+        await expect(summaryCard("lease", "expired").locator(".perf-card-count")).toHaveText("2");
+        await expect(summaryCard("lease", "terminated").locator(".perf-card-count")).toHaveText("1");
+        await expect(summaryCard("lease", "performing").locator(".perf-card-count")).toHaveText("0");
+        // 收款：未收 1、部分收 2、已收齐 2、多收应退 0。
+        await expect(summaryCard("payment", "unpaid").locator(".perf-card-count")).toHaveText("1");
+        await expect(summaryCard("payment", "partial").locator(".perf-card-count")).toHaveText("2");
+        await expect(summaryCard("payment", "paid").locator(".perf-card-count")).toHaveText("2");
+        // 待办：待续签+待收款 1、待收款 2、待续签 1、无 1。
+        await expect(summaryCard("action", "renew_and_collect").locator(".perf-card-count")).toHaveText("1");
+        await expect(summaryCard("action", "collect").locator(".perf-card-count")).toHaveText("2");
+        await expect(summaryCard("action", "renew").locator(".perf-card-count")).toHaveText("1");
+        await expect(summaryCard("action", "none").locator(".perf-card-count")).toHaveText("1");
+        // 金额：应收 3,500 / 已收 1,800 / 欠款 1,700；押金与在租月租金为 0。
+        const amounts = page.locator('#dashboardSummary [data-group="amounts"]');
+        await expect(amounts.locator('[data-amount="receivable"] b')).toHaveText("¥3,500.00");
+        await expect(amounts.locator('[data-amount="received"] b')).toHaveText("¥1,800.00");
+        await expect(amounts.locator('[data-amount="outstanding"] b')).toHaveText("¥1,700.00");
+        await expect(amounts.locator('[data-amount="deposit-received"] b')).toHaveText("¥0.00");
+        await expect(amounts.locator('[data-amount="rented-monthly-rent"] b')).toHaveText("¥0.00");
+      });
+
+      await test.step("三维短徽标与倒计时数值列：颜色按紧急度渐进", async () => {
+        await expect(page.locator("#dashboardTable tbody tr")).toHaveCount(5);
+        await expect(row(archived.id)).toHaveCount(0);
+
+        const first = row(expiredPartial.id);
+        await expect(first.locator(".perf-badge.lease")).toHaveText("已到期未续签");
+        await expect(first.locator(".perf-badge.lease")).toHaveClass(/danger/);
+        await expect(first.locator(".perf-badge.payment")).toHaveText("部分收");
+        await expect(first.locator(".perf-badge.payment")).toHaveClass(/warn/);
+        await expect(first.locator(".perf-badge.action")).toHaveText("待续签+待收款");
+        await expect(first.locator(".perf-badge.action")).toHaveClass(/danger/);
+        await expect(first.locator("td.days-remaining")).toHaveText("-10");
+        await expect(first.locator("td.days-remaining")).toHaveClass(/overdue/);
+        await expect(first.locator("td.money").nth(0)).toHaveText("¥1,000.00");
+        await expect(first.locator("td.money").nth(1)).toHaveText("¥400.00");
+        await expect(first.locator("td.money").nth(2)).toHaveText("¥600.00");
+
+        // 已到期已收齐：待办「待续签」，收款徽标绿色。
+        await expect(row(expiredPaid.id).locator(".perf-badge.action")).toHaveText("待续签");
+        await expect(row(expiredPaid.id).locator(".perf-badge.payment")).toHaveClass(/ok/);
+        // 即将到期+已收齐：橙色临期徽标、无待办；+10 天落在阈值内（attention）。
+        await expect(row(expiringPaid.id).locator(".perf-badge.lease")).toHaveText("即将到期");
+        await expect(row(expiringPaid.id).locator(".perf-badge.lease")).toHaveClass(/attention/);
+        await expect(row(expiringPaid.id).locator(".perf-badge.action")).toHaveText("无");
+        await expect(row(expiringPaid.id).locator("td.days-remaining")).toHaveText("10");
+        await expect(row(expiringPaid.id).locator("td.days-remaining")).toHaveClass(/attention/);
+        // 即将到期+部分收：≤7 天倒计时琥珀色，待办「待收款」。
+        await expect(row(expiringPartial.id).locator("td.days-remaining")).toHaveText("5");
+        await expect(row(expiringPartial.id).locator("td.days-remaining")).toHaveClass(/soon/);
+        await expect(row(expiringPartial.id).locator(".perf-badge.action")).toHaveText("待收款");
+        // 已终止：中性徽标、倒计时占位符；仍有欠款所以待办「待收款」红色。
+        await expect(row(terminatedDebt.id).locator(".perf-badge.lease")).toHaveText("已终止");
+        await expect(row(terminatedDebt.id).locator(".perf-badge.lease")).toHaveClass(/muted/);
+        await expect(row(terminatedDebt.id).locator("td.days-remaining")).toHaveText("—");
+        await expect(row(terminatedDebt.id).locator(".perf-badge.action")).toHaveText("待收款");
+      });
+
+      await test.step("三维多选筛选可叠加，汇总卡不随轴过滤变化", async () => {
+        await summaryCard("lease", "expired").click();
+        await expect(row(expiredPartial.id)).toBeVisible();
+        await expect(row(expiredPaid.id)).toBeVisible();
+        await expect(row(expiringPaid.id)).toHaveCount(0);
+        await expect(page.locator("#dashboardTotal")).toHaveText("共 2 份合同");
+
+        await summaryCard("payment", "paid").click();
+        await expect(row(expiredPaid.id)).toBeVisible();
+        await expect(row(expiredPartial.id)).toHaveCount(0);
+        await expect(page.locator("#dashboardTotal")).toHaveText("共 1 份合同");
+        // 汇总卡仍是全量口径（勾选不改变其它维度/金额）。
+        await expect(summaryCard("lease", "expired").locator(".perf-card-count")).toHaveText("2");
+        await expect(summaryCard("payment", "paid").locator(".perf-card-count")).toHaveText("2");
+        await expect(
+          page.locator('#dashboardSummary [data-group="amounts"] [data-amount="receivable"] b'),
+        ).toHaveText("¥3,500.00");
+
+        await summaryCard("lease", "expired").click();
+        await summaryCard("payment", "paid").click();
+        await expect(page.locator("#dashboardTotal")).toHaveText("共 5 份合同");
+
+        // 待办轴单独窄化：只点「待续签+待收款」，列表只剩已到期部分收那一条。
+        await summaryCard("action", "renew_and_collect").click();
+        await expect(summaryCard("action", "renew_and_collect")).toHaveAttribute("aria-pressed", "true");
+        await expect(page.locator("#dashboardTotal")).toHaveText("共 1 份合同");
+        await expect(row(expiredPartial.id)).toBeVisible();
+        await expect(row(terminatedDebt.id)).toHaveCount(0);
+        await summaryCard("action", "renew_and_collect").click();
+        await expect(summaryCard("action", "renew_and_collect")).toHaveAttribute("aria-pressed", "false");
+        await expect(page.locator("#dashboardTotal")).toHaveText("共 5 份合同");
+      });
+
+      await test.step("快捷预设「已到期仍欠款」", async () => {
+        await page.locator("#dashboardPresetOverdue").click();
+        await expect(page.locator("#dashboardTotal")).toHaveText("共 2 份合同");
+        await expect(row(expiredPartial.id)).toBeVisible();
+        await expect(row(terminatedDebt.id)).toBeVisible();
+        await expect(row(expiringPartial.id)).toHaveCount(0);
+        await expect(summaryCard("lease", "expired")).toHaveAttribute("aria-pressed", "true");
+        await expect(summaryCard("lease", "terminated")).toHaveAttribute("aria-pressed", "true");
+        await expect(summaryCard("payment", "unpaid")).toHaveAttribute("aria-pressed", "true");
+        await expect(summaryCard("payment", "partial")).toHaveAttribute("aria-pressed", "true");
+      });
+
+      await test.step("阈值修改立即生效并保存在本机", async () => {
+        await openDashboard(); // 重新加载清空筛选，同时验证阈值持久化
+        const thresholdInput = page.locator("#dashboardThreshold");
+        await thresholdInput.fill("7");
+        await thresholdInput.press("Tab");
+        // 阈值 7：+10 天移出「即将到期」变履行中，+5 天仍在窗口内。
+        await expect(summaryCard("lease", "expiring").locator(".perf-card-count")).toHaveText("1");
+        await expect(summaryCard("lease", "performing").locator(".perf-card-count")).toHaveText("1");
+        await expect(row(expiringPaid.id).locator(".perf-badge.lease")).toHaveText("履行中");
+        await expect(row(expiringPaid.id).locator("td.days-remaining")).toHaveClass(/normal/);
+        await expect(row(expiringPartial.id).locator(".perf-badge.lease")).toHaveText("即将到期");
+        // 台账倒计时数值不受阈值影响。
+        await expect(row(expiringPaid.id).locator("td.days-remaining")).toHaveText("10");
+
+        await page.reload({ waitUntil: "domcontentloaded" });
+        await expect(page.locator("#meta")).toContainText("相对方", { timeout: 15_000 });
+        await page.locator('#tabs button[data-tab="dashboard"]').click();
+        await expect(page.locator("#dashboardThreshold")).toHaveValue("7");
+        await expect(summaryCard("lease", "expiring").locator(".perf-card-count")).toHaveText("1");
+      });
+
+      await test.step("行点击打开对应合同", async () => {
+        await row(expiredPaid.id).click();
+        await expect(page.locator("#view-contracts")).toHaveClass(/active/);
+        const dialog = page.locator('.modal[role="dialog"]');
+        await expect(dialog).toBeVisible();
+        await expect(dialog.locator(".modal-head h2")).toHaveText(
+          `编辑合同 · ${expiredPaid.contract_no}`,
+        );
+        await dialog.locator(".modal-head .close").click();
+        await expect(dialog).toBeHidden();
+      });
+
+      expect(consoleErrors, "页面不应有控制台错误").toEqual([]);
+    } finally {
+      await app.stop();
+    }
+  });
+});

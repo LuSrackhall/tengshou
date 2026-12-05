@@ -241,6 +241,68 @@ func (r *Reader) PaymentSummaryForContract(ctx context.Context, contractID strin
 	return summarizePaymentCents(receivableCents(contract), rentCents, depositCents), nil
 }
 
+// PaymentSummariesForContracts batch-derives the collection summary of many
+// contracts in one read (S5 dashboard needs the whole candidate set without an
+// N+1). Receivable follows the same口径 as PaymentSummaryForContract; totals
+// are summed in cents per contract so float error never accumulates, and
+// voided rows are excluded.
+func (r *Reader) PaymentSummariesForContracts(ctx context.Context, contracts []model.Contract) (map[string]model.PaymentSummary, error) {
+	out := make(map[string]model.PaymentSummary, len(contracts))
+	if len(contracts) == 0 {
+		return out, nil
+	}
+	ids := make([]any, 0, len(contracts))
+	seen := map[string]bool{}
+	for _, contract := range contracts {
+		id := strings.TrimSpace(contract.ID)
+		if id == "" || seen[id] {
+			continue
+		}
+		seen[id] = true
+		ids = append(ids, id)
+	}
+	rentCents := map[string]int64{}
+	depositCents := map[string]int64{}
+	if len(ids) > 0 {
+		placeholders := strings.TrimSuffix(strings.Repeat("?,", len(ids)), ",")
+		rows, err := r.db.QueryContext(ctx, `
+			SELECT contract_id, direction, category,
+			       COALESCE(SUM(CAST(ROUND(amount * 100) AS INTEGER)), 0)
+			FROM payments
+			WHERE contract_id IN (`+placeholders+`) AND voided = 0
+			GROUP BY contract_id, direction, category`, ids...)
+		if err != nil {
+			return nil, err
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var contractID, direction, category string
+			var cents int64
+			if err := rows.Scan(&contractID, &direction, &category, &cents); err != nil {
+				return nil, err
+			}
+			sign := int64(1)
+			if direction == model.PaymentDirectionOut {
+				sign = -1
+			}
+			switch category {
+			case model.PaymentCategoryRent:
+				rentCents[contractID] += sign * cents
+			case model.PaymentCategoryDeposit:
+				depositCents[contractID] += sign * cents
+			}
+		}
+		if err := rows.Err(); err != nil {
+			return nil, err
+		}
+	}
+	for _, contract := range contracts {
+		out[contract.ID] = summarizePaymentCents(receivableCents(contract),
+			rentCents[contract.ID], depositCents[contract.ID])
+	}
+	return out, nil
+}
+
 // receivableCents is the contract receivable in cents: the stored termination
 // receivable once settled (falling back to the full amount for rows terminated
 // before settlement existed), the full amount otherwise. The pointer decides,

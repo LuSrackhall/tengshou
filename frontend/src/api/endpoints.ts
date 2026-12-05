@@ -4,6 +4,7 @@
 // `api/endpoints` 引入。错误类型与底层 helper 见 ../client.ts。
 
 export * from "./endpoints/assets";
+export * from "./endpoints/dashboard";
 export * from "./endpoints/onboarding";
 export * from "./endpoints/payments";
 export * from "./endpoints/records";

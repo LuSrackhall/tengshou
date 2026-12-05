@@ -31,6 +31,7 @@ export const NAV_GROUPS: readonly NavGroup[] = [
     label: "业务",
     tabs: [
       { id: "contracts", label: "合同台账" },
+      { id: "dashboard", label: "履约看板" },
       { id: "payments", label: "收款" },
       { id: "parties", label: "档案" },
       { id: "assets", label: "资产档案" },

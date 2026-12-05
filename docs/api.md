@@ -199,6 +199,27 @@ v0.2 租户档案升级新增（同样仅限回环的应用写入面）：
 outstanding / overpaid / state）与 `payments`（本合同全部收据，含已作废、
 按收款日期倒序）。
 
+履约看板（S5）新增 1 条只读端点：
+
+| 方法 | 路径 | 说明 |
+| --- | --- | --- |
+| GET | `/app/api/v1/dashboard/contracts` | 履约看板：`year`、`q`（合同编号 / 租户 / 资产）、`lease_states`（performing\|expiring\|expired\|terminated，逗号分隔多选）、`payment_states`（unpaid\|partial\|paid\|overpaid）、`actions`（collect\|renew\|renew_and_collect\|none）、`threshold`（即将到期阈值，1～3650 天，默认 30）、`limit` / `offset` |
+
+看板只返回生效与已终止（未归档）合同，草稿不进看板。响应为
+`{items, total, limit, offset, summary}`：每行是 `contract`（含
+`days_remaining` 倒计时）+ 派生的 `lease_state` / `payment_state` /
+`action_state` 三个正交短状态 + `payment_summary`（与合同详情同口径）+
+`asset_names` / `tenant_name`。`summary` 分 `lease_counts`、`payment_counts`、
+`action_counts` 与 `amounts`（receivable / received / outstanding /
+deposit_received / rented_monthly_rent），计数在轴过滤之前按 year/q 范围
+计算，勾选某一维度不会改变其它维度的卡片。非法状态值或越界阈值返回 400。
+快捷预设「已到期仍欠款」由前端组合
+`lease_states=expired,terminated&payment_states=unpaid,partial`，没有独立枚举。
+三维状态互相正交：租期状态是履行中 / 即将到期（距到期 ≤ 阈值）/ 已到期未续签 /
+已终止；收款状态沿用 S4 的未收 / 部分收 / 已收齐 / 多收应退（只统计租金净额，
+应收=0 视为已收齐）；待办是待收款（欠款>0）/ 待续签（生效且已过到期日）/
+待续签+待收款 / 无。到期与欠款只影响看板展示，不会改变合同状态或释放资产。
+
 ## 稳定性
 
 - 字段只增不改名；删除或改名会提升 `schema` 版本。

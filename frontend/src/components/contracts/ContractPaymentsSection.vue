@@ -3,19 +3,13 @@
 // 押金已收与收款状态，并列出该合同的收据，可「记一笔收款」、退款、作废与
 // 打印。数据来自合同详情的 payment_summary / payments；收款写入后（本域或
 // 外部 agent）经 tengshou:data-changed 重取合同详情，不需要关闭弹窗。
-import { onBeforeUnmount, onMounted, ref, watch } from "vue";
-import { getContract, voidPayment } from "../../api/endpoints";
+import { ref, watch } from "vue";
+import { getContract } from "../../api/endpoints";
 import type {
   ContractDetail,
   PaymentSummary,
   PaymentView,
 } from "../../api/types";
-import {
-  errorMessage,
-  refreshAfterWrite,
-  subscribeDataChanged,
-  toast,
-} from "../../bridge/app";
 import PaymentFormDialog from "../payments/PaymentFormDialog.vue";
 import ReceiptPrintDialog from "../payments/ReceiptPrintDialog.vue";
 import {
@@ -25,23 +19,12 @@ import {
   paymentStateLabel,
   paymentStateClass,
 } from "../payments/format";
+import { useReceiptActions } from "../payments/useReceiptActions";
 
 const props = defineProps<{ detail: ContractDetail }>();
 
 const summary = ref<PaymentSummary>(props.detail.payment_summary);
 const payments = ref<PaymentView[]>(props.detail.payments ?? []);
-const formRequest = ref<{
-  key: number;
-  refundOf: PaymentView | null;
-} | null>(null);
-const printRequest = ref<{
-  key: number;
-  payment: PaymentView;
-  relatedReceiptNo: string;
-} | null>(null);
-const voiding = ref("");
-let unsubscribe: (() => void) | null = null;
-let reloadTimer: ReturnType<typeof setTimeout> | undefined;
 
 watch(
   () => props.detail,
@@ -54,10 +37,6 @@ watch(
 const contractId = props.detail.contract.id;
 const contractNo = props.detail.contract.contract_no;
 
-function receiptNoOf(id: string): string {
-  return payments.value.find((payment) => payment.id === id)?.receipt_no ?? "";
-}
-
 async function refresh(): Promise<void> {
   try {
     const detail = await getContract(contractId);
@@ -68,93 +47,22 @@ async function refresh(): Promise<void> {
   }
 }
 
-function scheduleRefresh(delay: number): void {
-  if (reloadTimer !== undefined) {
-    clearTimeout(reloadTimer);
-  }
-  reloadTimer = setTimeout(() => {
-    reloadTimer = undefined;
-    void refresh();
-  }, delay);
-}
-
-function openCreate(): void {
-  formRequest.value = { key: Date.now(), refundOf: null };
-}
-
-function openRefund(payment: PaymentView): void {
-  formRequest.value = { key: Date.now(), refundOf: payment };
-}
-
-function closeForm(): void {
-  formRequest.value = null;
-}
-
-function onSaved(payment: PaymentView): void {
-  printRequest.value = {
-    key: Date.now(),
-    payment,
-    relatedReceiptNo: payment.related_payment_id
-      ? receiptNoOf(payment.related_payment_id)
-      : "",
-  };
-  scheduleRefresh(0);
-}
-
-function openPrint(payment: PaymentView): void {
-  printRequest.value = {
-    key: Date.now(),
-    payment,
-    relatedReceiptNo: payment.related_payment_id
-      ? receiptNoOf(payment.related_payment_id)
-      : "",
-  };
-}
-
-function closePrint(): void {
-  printRequest.value = null;
-}
-
-async function voidReceipt(payment: PaymentView): Promise<void> {
-  const confirmed = window.confirm(
-    `确定作废收据 ${payment.receipt_no}（¥${amountText(payment.amount)}）吗？作废后号码保留、不可复用。`,
-  );
-  if (!confirmed || voiding.value) {
-    return;
-  }
-  voiding.value = payment.id;
-  try {
-    const result = await voidPayment(payment.id, "");
-    toast(`收据 ${result.item.receipt_no} 已作废`);
-    await refreshAfterWrite();
-    await refresh();
-  } catch (error) {
-    toast(errorMessage(error), true);
-  } finally {
-    voiding.value = "";
-  }
-}
-
-onMounted(() => {
-  unsubscribe = subscribeDataChanged((detail) => {
-    const entities = detail.entities;
-    if (
-      entities.length === 0 ||
-      entities.includes("payment") ||
-      entities.includes("contract")
-    ) {
-      scheduleRefresh(150);
-    }
-  });
-});
-
-onBeforeUnmount(() => {
-  unsubscribe?.();
-  unsubscribe = null;
-  if (reloadTimer !== undefined) {
-    clearTimeout(reloadTimer);
-    reloadTimer = undefined;
-  }
+/** 收据动作与变更订阅共用收款域的 useReceiptActions；本组件只维护详情重取。 */
+const {
+  formRequest,
+  printRequest,
+  voiding,
+  openCreate,
+  openRefund,
+  closeForm,
+  onSaved,
+  openPrint,
+  closePrint,
+  voidReceipt,
+} = useReceiptActions({
+  payments: () => payments.value,
+  reload: () => void refresh(),
+  contractId: () => contractId,
 });
 </script>
 
@@ -241,7 +149,7 @@ onBeforeUnmount(() => {
   <PaymentFormDialog
     v-if="formRequest"
     :key="formRequest.key"
-    :contract-id="contractId"
+    :contract-id="formRequest.contractId"
     :refund-of="formRequest.refundOf"
     @close="closeForm"
     @saved="onSaved"

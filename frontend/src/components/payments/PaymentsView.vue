@@ -6,19 +6,14 @@
 // 数据窗口：新建收款后打开收据打印；外部（MCP/agent）写入经
 // tengshou:data-changed 派发后数秒内刷新。
 import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
-import { listPayments, voidPayment } from "../../api/endpoints";
+import { listPayments } from "../../api/endpoints";
 import type {
   PaymentCategory,
   PaymentDirection,
   PaymentQuery,
   PaymentView,
 } from "../../api/types";
-import {
-  errorMessage,
-  refreshAfterWrite,
-  subscribeDataChanged,
-  toast,
-} from "../../bridge/app";
+import { errorMessage, toast } from "../../bridge/app";
 import PaymentFormDialog from "./PaymentFormDialog.vue";
 import ReceiptPrintDialog from "./ReceiptPrintDialog.vue";
 import {
@@ -26,18 +21,7 @@ import {
   categoryLabel,
   directionLabel,
 } from "./format";
-
-interface FormRequest {
-  key: number;
-  contractId: string;
-  refundOf: PaymentView | null;
-}
-
-interface PrintRequest {
-  key: number;
-  payment: PaymentView;
-  relatedReceiptNo: string;
-}
+import { useReceiptActions } from "./useReceiptActions";
 
 const payments = ref<PaymentView[]>([]);
 const total = ref(0);
@@ -49,13 +33,9 @@ const direction = ref<PaymentDirection | "">("");
 const search = ref("");
 const includeVoided = ref(false);
 const activeQuery = ref("");
-const formRequest = ref<FormRequest | null>(null);
-const printRequest = ref<PrintRequest | null>(null);
-const voiding = ref("");
 
 let loadSeq = 0;
 let reloadTimer: ReturnType<typeof setTimeout> | undefined;
-let unsubscribe: (() => void) | null = null;
 
 const summary = computed(() => {
   const parts = [`共 ${total.value} 张收据`];
@@ -74,13 +54,21 @@ const summary = computed(() => {
   return parts.join(" · ");
 });
 
-/** 收据号映射：退款行与打印显示原收据号（当前列表能查到就带上）。 */
-const receiptNoByID = computed(() => {
-  const map = new Map<string, string>();
-  for (const payment of payments.value) {
-    map.set(payment.id, payment.receipt_no);
-  }
-  return map;
+/** 数据窗口等展示口径由本组件维护；收据动作与刷新接线在 useReceiptActions。 */
+const {
+  formRequest,
+  printRequest,
+  voiding,
+  openCreate,
+  openRefund,
+  closeForm,
+  onSaved,
+  openPrint,
+  closePrint,
+  voidReceipt,
+} = useReceiptActions({
+  payments: () => payments.value,
+  reload: () => void fetchData(),
 });
 
 function buildQuery(): PaymentQuery {
@@ -151,79 +139,11 @@ watch(search, () => {
   }, 250);
 });
 
-function openCreate(): void {
-  formRequest.value = { key: Date.now(), contractId: "", refundOf: null };
-}
-
-function openRefund(payment: PaymentView): void {
-  formRequest.value = {
-    key: Date.now(),
-    contractId: payment.contract_id,
-    refundOf: payment,
-  };
-}
-
-function closeForm(): void {
-  formRequest.value = null;
-}
-
-function onSaved(payment: PaymentView): void {
-  const related = payment.related_payment_id
-    ? receiptNoByID.value.get(payment.related_payment_id) ?? ""
-    : "";
-  printRequest.value = { key: Date.now(), payment, relatedReceiptNo: related };
-}
-
-function openPrint(payment: PaymentView): void {
-  printRequest.value = {
-    key: Date.now(),
-    payment,
-    relatedReceiptNo: payment.related_payment_id
-      ? receiptNoByID.value.get(payment.related_payment_id) ?? ""
-      : "",
-  };
-}
-
-function closePrint(): void {
-  printRequest.value = null;
-}
-
-async function voidReceipt(payment: PaymentView): Promise<void> {
-  const confirmed = window.confirm(
-    `确定作废收据 ${payment.receipt_no}（¥${amountText(payment.amount)}）吗？作废后号码保留、不可复用，收据显示「作废」。`,
-  );
-  if (!confirmed || voiding.value) {
-    return;
-  }
-  voiding.value = payment.id;
-  try {
-    const result = await voidPayment(payment.id, "");
-    toast(`收据 ${result.item.receipt_no} 已作废`);
-    await refreshAfterWrite();
-  } catch (error) {
-    toast(errorMessage(error), true);
-  } finally {
-    voiding.value = "";
-  }
-}
-
 onMounted(() => {
   void fetchData();
-  unsubscribe = subscribeDataChanged((detail) => {
-    const entities = detail.entities;
-    if (
-      entities.length === 0 ||
-      entities.includes("payment") ||
-      entities.includes("contract")
-    ) {
-      scheduleFetch(150);
-    }
-  });
 });
 
 onBeforeUnmount(() => {
-  unsubscribe?.();
-  unsubscribe = null;
   if (reloadTimer !== undefined) {
     clearTimeout(reloadTimer);
     reloadTimer = undefined;

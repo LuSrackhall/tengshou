@@ -27,6 +27,7 @@ import {
   amountText,
   categoryLabel,
   paymentStateLabel,
+  paymentStateClass,
   refundableAmount,
 } from "./format";
 
@@ -317,7 +318,7 @@ onBeforeUnmount(() => {
               </span>
               <span v-else>已结清</span>
               <span>押金已收 ¥{{ amountText(summary.deposit_received) }}</span>
-              <span class="badge" :class="summary.state === 'paid' ? 'active' : 'draft'">
+              <span class="badge" :class="paymentStateClass(summary.state)">
                 {{ paymentStateLabel(summary.state) }}
               </span>
               <span v-if="tenantName" class="pay-tenant">交款人：{{ tenantName }}</span>

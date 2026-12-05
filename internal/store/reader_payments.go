@@ -227,7 +227,7 @@ func (r *Reader) PaymentTotalsForContract(ctx context.Context, contractID string
 
 // PaymentSummaryForContract derives the collection state of one contract. The
 // receivable follows the contract: the full amount, or the stored termination
-// receivable once terminated (PAY-5/PAY-7 share this口径 with the terminate
+// receivable once settled (PAY-5/PAY-7 share this口径 with the terminate
 // dialog).
 func (r *Reader) PaymentSummaryForContract(ctx context.Context, contractID string) (model.PaymentSummary, error) {
 	contract, err := r.GetContract(ctx, contractID)
@@ -242,11 +242,13 @@ func (r *Reader) PaymentSummaryForContract(ctx context.Context, contractID strin
 }
 
 // receivableCents is the contract receivable in cents: the stored termination
-// receivable once terminated (falling back to the full amount for rows
-// terminated before settlement existed), the full amount otherwise.
+// receivable once settled (falling back to the full amount for rows terminated
+// before settlement existed), the full amount otherwise. The pointer decides,
+// not the status: archiving keeps the stored settlement, so an archived row
+// must not regress to the full contract amount.
 func receivableCents(contract model.Contract) int64 {
 	amount := contract.Amount
-	if contract.Status == model.ContractTerminated && contract.TerminationReceivable != nil {
+	if contract.TerminationReceivable != nil {
 		amount = *contract.TerminationReceivable
 	}
 	return int64(math.Round(amount * 100))

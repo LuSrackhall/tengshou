@@ -491,6 +491,22 @@ func TestSettlementPreviewMatchesTermination(t *testing.T) {
 	if summary, _ = svc.PaymentSummaryForContract(ctx, contract.ID); summary.State != model.PaymentStatePaid {
 		t.Fatalf("settled summary = %+v", summary)
 	}
+	// 归档保留已存结算金额：收款摘要应收不回退为合同全额（S4 评审必需修复 1）。
+	archived, _, err := svc.SaveContract(ctx, service.ContractInput{
+		ID: contract.ID, Title: contract.Title, PartyBID: party.ID,
+		LeaseStart: contract.LeaseStart, LeaseEnd: contract.LeaseEnd, Status: "归档",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if archived.Status != model.ContractArchived || archived.TerminationReceivable == nil ||
+		*archived.TerminationReceivable != 18600 {
+		t.Fatalf("archived = %+v", archived)
+	}
+	if summary, err = svc.PaymentSummaryForContract(ctx, contract.ID); err != nil ||
+		summary.Receivable != 18600 || summary.State != model.PaymentStatePaid || summary.Outstanding != 0 {
+		t.Fatalf("archived summary = %+v err=%v", summary, err)
+	}
 	// 未终止合同的预览与手工金额合同口径一致。
 	manual := mustContract(t, svc, service.ContractInput{
 		Year: 2026, Title: "手工结算合同", PartyBID: party.ID,

@@ -181,6 +181,24 @@ v0.2 租户档案升级新增（同样仅限回环的应用写入面）：
 不写库；保存时服务端会重新计价。草稿/新建按资产档案当前租金，已签约合同
 沿用存库快照。规则见 [rental-billing.md](rental-billing.md)。
 
+收款与收据（S4）新增 5 条端点：
+
+| 方法 | 路径 | 说明 |
+| --- | --- | --- |
+| GET | `/app/api/v1/payments` | 收款页列表：`contract_id`、`category`（rent\|deposit\|other）、`direction`（in\|out）、`date_from` / `date_to`、`q`（收据号 / 合同编号 / 租户名）、`include_voided=1`、`limit` / `offset` |
+| POST | `/app/api/v1/payments` | 登记收款（in）或退款（out）；收据号由服务端分配，记录后不可修改，只能作废重开 |
+| GET | `/app/api/v1/payments/{id}` | 单张收据（含合同编号与双方名称，供打印） |
+| POST | `/app/api/v1/payments/{id}/void` | 作废收据（`{"note": "..."}` 可选）；号码保留不复用，存在未作废退款时须先作废退款 |
+| GET | `/app/api/v1/contracts/{id}/settlement` | 终止结算预览（`terminated_on=YYYY-MM-DD`）：合同全额、应收到终止日、已收、应补缴 / 应退与押金，与终止动作存库口径一致 |
+
+收据号规则：`SJ-<本册>-<序号>`，本册内连续、跨年不重置，写满（999999 张）
+换下一本，作废号不再复用。支付方式固定为 现金 / 微信 / 支付宝 / 银行转账 /
+其他（可为空）。退款必须关联同一合同同一科目的原收据，且不得超过可退余额；
+有收款或退款记录（含已作废）的合同不能删除，只能终止或归档。合同详情响应
+新增 `payment_summary`（receivable / rent_received / deposit_received /
+outstanding / overpaid / state）与 `payments`（本合同全部收据，含已作废、
+按收款日期倒序）。
+
 ## 稳定性
 
 - 字段只增不改名；删除或改名会提升 `schema` 版本。

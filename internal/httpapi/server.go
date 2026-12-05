@@ -302,6 +302,9 @@ func (s *Server) routes() {
 	m.HandleFunc("POST /app/api/v1/payments", s.handleAppSavePayment)
 	m.HandleFunc("GET /app/api/v1/payments/{id}", s.handleAppGetPayment)
 	m.HandleFunc("POST /app/api/v1/payments/{id}/void", s.handleAppVoidPayment)
+	// S5 performance dashboard: derived three-axis states over active and
+	// terminated (non-archived) contracts.
+	m.HandleFunc("GET /app/api/v1/dashboard/contracts", s.handleAppDashboardContracts)
 	m.HandleFunc("GET /app/api/v1/changelog", s.handleAppChangeLog)
 	m.HandleFunc("GET /app/api/v1/seals", s.handleAppListSeals)
 	m.HandleFunc("POST /app/api/v1/seals", s.handleAppImportSeal)

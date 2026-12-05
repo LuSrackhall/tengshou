@@ -26,6 +26,7 @@ test.describe("顶栏导航分组", () => {
 
     await expect(groups.nth(0).locator("button")).toHaveText([
       "合同台账",
+      "履约看板",
       "收款",
       "档案",
       "资产档案",

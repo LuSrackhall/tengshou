@@ -7,6 +7,70 @@ import (
 	"github.com/LuSrackhall/tengshou/internal/model"
 )
 
+// ContractAssetNamesForContracts batch-loads the display names of every asset
+// linked to the given contracts (S5 dashboard asset column) in contract
+// position order. Contracts written before contract_assets existed fall back
+// to the legacy asset_id mirror; when the archive row is gone the id itself is
+// shown instead of dropping the link. Contracts without any asset have no map
+// entry.
+func (r *Reader) ContractAssetNamesForContracts(ctx context.Context, contractIDs []string) (map[string][]string, error) {
+	out := map[string][]string{}
+	ids := make([]any, 0, len(contractIDs))
+	seen := map[string]bool{}
+	for _, id := range contractIDs {
+		id = strings.TrimSpace(id)
+		if id == "" || seen[id] {
+			continue
+		}
+		seen[id] = true
+		ids = append(ids, id)
+	}
+	if len(ids) == 0 {
+		return out, nil
+	}
+	placeholders := strings.TrimSuffix(strings.Repeat("?,", len(ids)), ",")
+	rows, err := r.db.QueryContext(ctx,
+		`SELECT ca.contract_id, COALESCE(a.name, ca.asset_id)
+		 FROM contract_assets ca
+		 LEFT JOIN assets a ON a.id = ca.asset_id
+		 WHERE ca.contract_id IN (`+placeholders+`)
+		 ORDER BY ca.contract_id, ca.position, ca.asset_id`, ids...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var contractID, name string
+		if err := rows.Scan(&contractID, &name); err != nil {
+			return nil, err
+		}
+		out[contractID] = append(out[contractID], name)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	// Legacy fallback: rows whose only asset link is the asset_id mirror.
+	legacy, err := r.db.QueryContext(ctx,
+		`SELECT c.id, COALESCE(a.name, c.asset_id)
+		 FROM contracts c
+		 LEFT JOIN assets a ON a.id = c.asset_id
+		 WHERE c.id IN (`+placeholders+`) AND c.asset_id <> ''
+		   AND NOT EXISTS (SELECT 1 FROM contract_assets ca WHERE ca.contract_id = c.id)
+		 ORDER BY c.id`, ids...)
+	if err != nil {
+		return nil, err
+	}
+	defer legacy.Close()
+	for legacy.Next() {
+		var contractID, name string
+		if err := legacy.Scan(&contractID, &name); err != nil {
+			return nil, err
+		}
+		out[contractID] = append(out[contractID], name)
+	}
+	return out, legacy.Err()
+}
+
 // listContractAssets returns one contract's ordered asset-link snapshots.
 // The result is always non-nil: an empty slice means "no stored links", which
 // GetContract may replace with a legacy asset_id fallback.

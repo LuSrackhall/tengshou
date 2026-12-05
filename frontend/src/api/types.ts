@@ -19,6 +19,7 @@
 export type * from "./types/assets";
 export type * from "./types/bootstrap";
 export type * from "./types/common";
+export type * from "./types/dashboard";
 export type * from "./types/documents";
 export type * from "./types/imports";
 export type * from "./types/jobs";

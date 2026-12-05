@@ -200,7 +200,8 @@ func toolDefinitions() []toolDefinition {
 				"kind":                  enumProp("initial", "regenerate", "生成类型；省略时按合同是否已有成功 PDF 自动判断"),
 			}, []string{"template_id", "contract_id"})),
 	}
-	return append(definitions, batch1ToolDefinitions()...)
+	definitions = append(definitions, batch1ToolDefinitions()...)
+	return append(definitions, paymentsToolDefinitions()...)
 }
 
 func readTool(name, title, description string, schema map[string]any) toolDefinition {
@@ -368,6 +369,14 @@ func (s *Server) executeTool(ctx context.Context, name string, args json.RawMess
 		raw, err = s.toolUpdateAsset(ctx, args)
 	case toolDeleteAsset:
 		raw, err = s.toolDeleteAsset(ctx, args)
+	case toolListPayments:
+		raw, err = s.toolListPayments(ctx, args)
+	case toolRecordPayment:
+		raw, err = s.toolRecordPayment(ctx, args)
+	case toolVoidPayment:
+		raw, err = s.toolVoidPayment(ctx, args)
+	case toolGetContractSettlement:
+		raw, err = s.toolGetContractSettlement(ctx, args)
 	default:
 		err = fmt.Errorf("未知工具 %q", name)
 	}

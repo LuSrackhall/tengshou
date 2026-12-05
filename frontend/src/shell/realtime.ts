@@ -39,7 +39,7 @@ function setLiveStatus(mode: LiveStatusMode): void {
 }
 
 function requestCatchUpRefresh(): void {
-  const entities = ["field", "contract", "party", "seal", "template"];
+  const entities = ["field", "contract", "party", "seal", "template", "payment"];
   if (currentTab.value === "settings") {
     entities.push("settings");
   }

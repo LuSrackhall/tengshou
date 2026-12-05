@@ -10,6 +10,7 @@
 import type { ISODateTime } from "./common";
 import type { Asset, RentScheme } from "./assets";
 import type { OutputDocument, Signature } from "./documents";
+import type { PaymentSummary, PaymentView } from "./payments";
 
 // ---------- 相对方 ----------
 
@@ -158,6 +159,10 @@ export interface ContractDetail {
   signatures: Signature[];
   seals: Seal[];
   documents: OutputDocument[];
+  /** 收款摘要（S4，随详情返回）：应收/已收/欠款/应退/押金已收与收款状态。 */
+  payment_summary: PaymentSummary;
+  /** 该合同的收据列表（最新在前，含作废）；可能为 null，展示用 ?? [] 兜底。 */
+  payments: PaymentView[];
 }
 
 // ---------- 字段定义 ----------

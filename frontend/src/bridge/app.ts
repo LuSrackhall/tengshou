@@ -110,7 +110,16 @@ export function toast(message: string, isError = false): void {
 
 /** 本地写入后让各域重取自己的数据；与迁移前 refreshAfterWrite 的实体集一致。 */
 export async function refreshAfterWrite(): Promise<void> {
-  notifyDataChanged(["field", "party", "asset", "contract", "seal", "template"]);
+  notifyDataChanged([
+    "field",
+    "party",
+    "asset",
+    "contract",
+    "seal",
+    "template",
+    // S4：收款/退款/作废后，收款 Tab 与合同收款区块都需要重取。
+    "payment",
+  ]);
 }
 
 /** 切换主 tab：更新壳的激活态并派发 tab-change。 */

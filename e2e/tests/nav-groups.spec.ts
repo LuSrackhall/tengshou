@@ -26,6 +26,7 @@ test.describe("顶栏导航分组", () => {
 
     await expect(groups.nth(0).locator("button")).toHaveText([
       "合同台账",
+      "收款",
       "档案",
       "资产档案",
     ]);
@@ -99,10 +100,10 @@ test.describe("顶栏导航分组", () => {
       timeout: 15_000,
     });
 
-    // 9 个常驻 tab 逐一点击：对应视图与按钮都必须获得 active，其中 data
-    // （数据安全）此前从未被任何 E2E 用例点击过。
+    // 常驻 tab 逐一点击：对应视图与按钮都必须获得 active。
     const tabIds = [
       "contracts",
+      "payments",
       "parties",
       "assets",
       "templates",

@@ -105,6 +105,7 @@ async function load(): Promise<void> {
 | `types/imports.ts` | `internal/service/excel.go`、`internal/httpapi/appapi.go`（importRequest） |
 | `types/jobs.ts` | `internal/httpapi/jobs.go`（jobSnapshot）、`internal/service/progress.go`（Progress）、`internal/httpapi/jobapi.go`（启动请求体） |
 | `types/onboarding.ts` | `internal/httpapi/onboarding.go`、`internal/service/onboarding.go` |
+| `types/payments.ts` | `internal/model/payments.go`（Payment/PaymentView/PaymentSummary/PaymentFilter）、`internal/service/payments.go`（PaymentInput/PaymentMethods）、`internal/service/contract_lifecycle.go`（TerminationSettlement） |
 | `types/settings.ts` | `internal/httpapi/appapi.go`（MCP）、`internal/service/backup.go`、`internal/backup/backup.go`、`internal/httpapi/backupapi.go` |
 | `types/signing.ts` | `internal/sign/session.go`、`internal/httpapi/signapi.go` |
 | `types/templates.ts` | `internal/service/onboarding.go`（TemplateCheck）、`internal/service/templates.go`、`internal/doctopdf/convert.go`、`internal/httpapi/templateapi.go` |
@@ -125,6 +126,7 @@ async function load(): Promise<void> {
 | 相对方 | `listParties`、`getParty`、`createParty`、`updateParty`、`deleteParty` | GET/POST `/parties`；GET/PUT/DELETE `/parties/{id}` |
 | 房产 | `listAssets`、`getAsset`、`createAsset`、`updateAsset`、`deleteAsset` | GET/POST `/assets`；GET/PUT/DELETE `/assets/{id}` |
 | 合同 | `listContracts`、`getContract`、`createContract`、`updateContract`、`deleteContract`、`getContractYears`、`getRenewalDraft`、`previewContractPrice` | GET/POST `/contracts`；GET/PUT/DELETE `/contracts/{id}`；GET `/contracts/years`；GET `/contracts/{id}/renewal-draft`；POST `/contracts/price-preview` |
+| 收款 | `listPayments`、`createPayment`、`getPayment`、`voidPayment`、`getContractSettlement` | GET/POST `/payments`；GET `/payments/{id}`；POST `/payments/{id}/void`；GET `/contracts/{id}/settlement` |
 | 变更记录 | `listChangelog` | GET `/changelog` |
 | 公章 | `listSeals`、`getSeal`、`importSeal`、`updateSeal`、`replaceSealImage`、`deleteSeal`、`getSealContracts`、`attachSeal`、`detachSeal`、`sealImageUrl` | GET/POST `/seals`；GET/PUT/DELETE `/seals/{id}`；GET `/seals/{id}/image`、`/contracts`；POST `/seals/{id}/replace`、`/attach`、`/detach` |
 | Excel | `excelTemplateUrl`、`excelLedgerUrl`、`downloadExcelTemplate`、`downloadExcelLedger`、`previewExcelImport`、`commitExcelImport` | GET `/excel/template`、`/excel/ledger`；POST `/excel/preview`、`/excel/commit` |

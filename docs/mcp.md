@@ -246,8 +246,8 @@ CI 的 tag 发布任务用同一工具打包，并在发布前断言 zip 内容�
 ## 工具清单
 
 工具 schema 由 MCP `tools/list` 直接提供（JSON Schema，`additionalProperties:
-false`）。共 26 个：14 个只读、12 个写；其中终止合同、删除字段、删除相对方、
-删除房产 4 个破坏性写工具标注 `destructiveHint=true`，其余写工具标注
+false`）。共 30 个：16 个只读、14 个写；其中终止合同、删除字段、删除相对方、
+删除房产、作废收据 5 个破坏性写工具标注 `destructiveHint=true`，其余写工具标注
 `readOnlyHint=false, destructiveHint=false`。
 
 ### 只读工具
@@ -260,7 +260,7 @@ false`）。共 26 个：14 个只读、12 个写；其中终止合同、删除�
 | `tengshou_list_parties` | `q`、`limit`、`offset` | 搜索档案 |
 | `tengshou_get_party` | `id` | 单个档案（含 `data`） |
 | `tengshou_list_contracts` | `year`、`status`、`q`、`limit`、`offset` | 合同列表；`status` 支持 draft/active/terminated/archived；`year` 省略即跨年查询 |
-| `tengshou_get_contract` | `id` | 合同详情：双方、模板版本、签名资产、公章关联、PDF 记录 |
+| `tengshou_get_contract` | `id` | 合同详情：双方、模板版本、签名资产、公章关联、PDF 记录，以及收款摘要 `payment_summary` 与收据列表 `payments`（含作废收据） |
 | `tengshou_list_signature_assets` | `contract_id`、`q`、`limit`、`offset` | 签名状态与 `content_sha256`（不含图片内容） |
 | `tengshou_list_templates` | `q`、`limit`、`offset` | 模板列表与版本号（HTML / PDF 两类；不含正文） |
 | `tengshou_get_template` | `id` | 模板详情（含 kind、变量；HTML 模板含正文，PDF 模板含 pdf_path / page_count / placements） |
@@ -268,6 +268,8 @@ false`）。共 26 个：14 个只读、12 个写；其中终止合同、删除�
 | `tengshou_preflight_generation` | `template_id`、`contract_id` | 生成前只读预检：`ready`、`issues`、`warnings`、`preview_sha256`、`signatures`、`previous_documents` |
 | `tengshou_list_assets` | `q`、`limit`、`offset` | 资产档案列表：名称 / 地址 / 房号搜索，含启用、租赁状态与字段值 `data`（地址、房号、面积、备注等普通字段都在 `data` 中） |
 | `tengshou_get_asset` | `id` | 单个资产档案（含 `data`） |
+| `tengshou_list_payments` | `contract_id`、`category`、`direction`、`date_from`、`date_to`、`q`、`include_voided`、`limit`、`offset` | 收款 / 退款收据列表（最新在前）：收据号、方向、科目、日期、金额、方式、作废标记与关联原收据；默认不含作废，`include_voided=true` 时一并返回 |
+| `tengshou_get_contract_settlement` | `contract_id`、`terminated_on` | 终止前结算预览：截至终止日应收、净收、应补缴 `outstanding`、应退 `refund_due`、押金已收与是否结清；与终止时留存的结算金额同一口径 |
 
 ### 写工具
 
@@ -284,6 +286,8 @@ false`）。共 26 个：14 个只读、12 个写；其中终止合同、删除�
 | `tengshou_create_contract_draft` | `title`、`year`、`party_b_id` / `party_b`、`amount`、`template_id`、日期、`contract_no`、`asset_ids`、`deposit`、`data` | 新建合同草稿（状态固定 `draft`）；合同类型等普通字段随 `data` 提交。`asset_ids` 非空即按资产自动计价（S2）：金额由服务端按资产租金计算，`amount` 被忽略；`deposit` 是押金（不计入金额/应收） |
 | `tengshou_renew_contract` | `contract_id` + 可选 `lease_start`、`lease_end`、`amount`、`year`、`title`、`data`、`renewal_termination_confirm` | 基于源合同新建续签**草稿**，保留 `source_contract_id` 并带出资产清单与押金；租期默认整体平移一年、签订日期为当天；自动计价合同的金额由服务端重新计算 |
 | `tengshou_terminate_contract`（破坏性） | `contract_id`、`terminated_on`、`reason`、`note`、`confirm=true` | 终止生效中的合同（提前退租 / 作废 / 其他），保留台账并释放房产 |
+| `tengshou_record_payment` | `contract_id`、`paid_on`、`amount`、`direction`、`category`、`method`、`note`、`related_payment_id` | 记录收款或退款；收据号由服务端按本册连续编号（如 `SJ-01-000001`），不接受客户端指定。退款必须关联同一合同、同科目、未作废的原收据，且不得超过其尚未退完的余额；收款方式限 现金 / 微信 / 支付宝 / 银行转账 / 其他（可留空） |
+| `tengshou_void_payment`（破坏性） | `id`、`note`、`confirm=true` | 作废收据：号码保留、不删除、不复用，打印显示「作废」；原收据还有未作废退款时需先作废退款 |
 | `tengshou_generate_contract` | `template_id`、`contract_id`、`allow_stale_signature`、`kind` | 套用 PDF 模板生成合同文件；内部先预检，未通过不写记录、不产文件 |
 
 写工具的共同约束：

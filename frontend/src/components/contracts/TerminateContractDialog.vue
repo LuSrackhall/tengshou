@@ -1,10 +1,19 @@
 <script setup lang="ts">
 // 台账行内「终止」对话框（te-x54oj）：终止日期与原因必填，备注可选。
 // 终止是主动行为；到期只做提醒，不会自动改状态或释放房产。
-import { onBeforeUnmount, onMounted, ref } from "vue";
-import { terminateContract } from "../../api/endpoints";
-import type { Contract, TerminationReason } from "../../api/types";
+//
+// S4 / PAY-7：日期变化时防抖调用结算预览，提交前显示截至终止日（含当天）
+// 的应收、已收与应补缴 / 应退 / 已结清；押金已收只作参考、不并入应收。
+// 预览与真正终止时服务端留存的结算金额同一口径。
+import { onBeforeUnmount, onMounted, ref, watch } from "vue";
+import { getContractSettlement, terminateContract } from "../../api/endpoints";
+import type {
+  Contract,
+  SettlementPreview,
+  TerminationReason,
+} from "../../api/types";
 import { errorMessage, refreshAfterWrite, toast } from "../../bridge/app";
+import { amountText } from "../payments/format";
 import { todayISO } from "./lease";
 
 const props = defineProps<{ contract: Contract }>();
@@ -25,6 +34,51 @@ const reason = ref<TerminationReason>("early");
 const note = ref("");
 const saving = ref(false);
 const errorText = ref("");
+
+const preview = ref<SettlementPreview | null>(null);
+const previewLoading = ref(false);
+const previewError = ref("");
+let previewSeq = 0;
+let previewTimer: ReturnType<typeof setTimeout> | undefined;
+
+async function loadPreview(): Promise<void> {
+  const date = terminatedOn.value;
+  if (!date) {
+    preview.value = null;
+    previewError.value = "";
+    return;
+  }
+  const seq = ++previewSeq;
+  previewLoading.value = true;
+  try {
+    const result = await getContractSettlement(props.contract.id, date);
+    if (seq !== previewSeq) {
+      return;
+    }
+    preview.value = result;
+    previewError.value = "";
+  } catch (error) {
+    if (seq !== previewSeq) {
+      return;
+    }
+    preview.value = null;
+    previewError.value = errorMessage(error);
+  } finally {
+    if (seq === previewSeq) {
+      previewLoading.value = false;
+    }
+  }
+}
+
+watch(terminatedOn, () => {
+  if (previewTimer !== undefined) {
+    clearTimeout(previewTimer);
+  }
+  previewTimer = setTimeout(() => {
+    previewTimer = undefined;
+    void loadPreview();
+  }, 250);
+});
 
 async function submit(): Promise<void> {
   if (saving.value) {
@@ -62,8 +116,16 @@ function onKeydown(event: KeyboardEvent): void {
   }
 }
 
-onMounted(() => document.addEventListener("keydown", onKeydown));
-onBeforeUnmount(() => document.removeEventListener("keydown", onKeydown));
+onMounted(() => {
+  document.addEventListener("keydown", onKeydown);
+  void loadPreview();
+});
+onBeforeUnmount(() => {
+  document.removeEventListener("keydown", onKeydown);
+  if (previewTimer !== undefined) {
+    clearTimeout(previewTimer);
+  }
+});
 </script>
 
 <template>
@@ -102,6 +164,35 @@ onBeforeUnmount(() => document.removeEventListener("keydown", onKeydown));
               >
             </div>
           </div>
+
+          <section id="terminationSettlementPreview" class="settlement-preview">
+            <h3>结算预览（截至终止日，含当天）</h3>
+            <div v-if="previewLoading" class="help">正在核算…</div>
+            <div v-else-if="previewError" class="help warn">{{ previewError }}</div>
+            <div v-else-if="preview" class="settlement-grid">
+              <span>应收</span>
+              <strong class="money">¥{{ amountText(preview.receivable) }}</strong>
+              <span>已收（租金净额）</span>
+              <strong class="money">¥{{ amountText(preview.received) }}</strong>
+              <template v-if="preview.outstanding > 0">
+                <span class="settlement-due">应补缴</span>
+                <strong class="money settlement-due">¥{{ amountText(preview.outstanding) }}</strong>
+              </template>
+              <template v-else-if="preview.refund_due > 0">
+                <span class="settlement-refund">应退</span>
+                <strong class="money settlement-refund">¥{{ amountText(preview.refund_due) }}</strong>
+              </template>
+              <template v-else>
+                <span class="settlement-settled">已结清</span>
+                <strong class="settlement-settled">无需补缴或退款</strong>
+              </template>
+              <span>押金已收（参考）</span>
+              <strong class="money">¥{{ amountText(preview.deposit_received) }}</strong>
+            </div>
+            <p class="help">
+              押金单独统计、不并入应收；押金退还请另开退款收据。确认后服务端按同一口径重新核算并留存结算金额。
+            </p>
+          </section>
         </div>
         <div class="modal-foot">
           <button type="button" @click="emit('close')">取消</button>
@@ -111,3 +202,42 @@ onBeforeUnmount(() => document.removeEventListener("keydown", onKeydown));
     </div>
   </Teleport>
 </template>
+
+<style scoped>
+.settlement-preview {
+  margin-top: 16px;
+  padding: 10px 14px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+}
+.settlement-preview h3 {
+  font-size: 14px;
+  margin: 0 0 8px;
+}
+.settlement-grid {
+  display: grid;
+  grid-template-columns: auto auto;
+  gap: 4px 24px;
+  justify-content: start;
+  font-size: 13.5px;
+  margin-bottom: 6px;
+}
+.settlement-grid .money {
+  text-align: right;
+}
+.settlement-due {
+  color: var(--danger);
+  font-weight: 600;
+}
+.settlement-refund {
+  color: var(--warn);
+  font-weight: 600;
+}
+.settlement-settled {
+  color: var(--accent, #1f6f4a);
+  font-weight: 600;
+}
+.settlement-preview .help {
+  margin: 4px 0 0;
+}
+</style>

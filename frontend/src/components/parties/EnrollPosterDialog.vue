@@ -276,7 +276,7 @@ onBeforeUnmount(() => {
 /* 打印时只保留海报本身（Teleport 到 body 的宿主）。 */
 @media print {
   body.printing-poster #app,
-  body.printing-poster .toast-host,
+  body.printing-poster #toast,
   body.printing-poster > .modal-backdrop:not(#enrollPosterHost) {
     display: none !important;
   }

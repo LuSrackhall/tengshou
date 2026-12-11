@@ -267,7 +267,7 @@ onBeforeUnmount(() => {
 /* 打印时只保留收据本身（Teleport 到 body 的宿主）。 */
 @media print {
   body.printing-receipt #app,
-  body.printing-receipt .toast-host,
+  body.printing-receipt #toast,
   body.printing-receipt > .modal-backdrop:not(#receiptPrintHost) {
     display: none !important;
   }

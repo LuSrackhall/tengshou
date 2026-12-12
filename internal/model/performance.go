@@ -70,20 +70,24 @@ type ContractPerformance struct {
 	LeaseState   string   `json:"lease_state"`
 	PaymentState string   `json:"payment_state"`
 	ActionState  string   `json:"action_state"`
-	// PaymentSummary carries receivable / rent_received / deposit_received /
-	// outstanding / overpaid for the table columns and matches the contract
-	// detail口径 exactly.
+	// PaymentSummary carries receivable / due_receivable / rent_received /
+	// deposit_received / outstanding / prepaid / overpaid for the table
+	// columns and matches the contract detail口径 exactly.
 	PaymentSummary PaymentSummary `json:"payment_summary"`
 }
 
 // PerformanceAmounts aggregates money over the dashboard candidate set
-// (year/query scope, before axis filters). RentedMonthlyRent is a property of
-// the asset archive like the S3 asset view: all rented assets folded to a
-// monthly equivalent (A 月租 / B 日租×当月天数 / C 年租÷12).
+// (year/query scope, before axis filters). DueReceivable only counts the part
+// already due today; Prepaid is net rent ahead of due but within the contract.
+// RentedMonthlyRent is a property of the asset archive like the S3 asset view:
+// all rented assets folded to a monthly equivalent (A 月租 / B 日租×当月天数 /
+// C 年租÷12).
 type PerformanceAmounts struct {
 	Receivable        float64 `json:"receivable"`
+	DueReceivable     float64 `json:"due_receivable"`
 	Received          float64 `json:"received"`
 	Outstanding       float64 `json:"outstanding"`
+	Prepaid           float64 `json:"prepaid"`
 	DepositReceived   float64 `json:"deposit_received"`
 	RentedMonthlyRent float64 `json:"rented_monthly_rent"`
 }

@@ -90,13 +90,19 @@ const emit = defineEmits<{
       <h3>金额</h3>
       <div class="perf-amounts">
         <div class="perf-amount" data-amount="receivable">
-          <span>应收总额</span><b>{{ money(props.summary.amounts.receivable) }}</b>
+          <span>合同应收总额</span><b>{{ money(props.summary.amounts.receivable) }}</b>
+        </div>
+        <div class="perf-amount" data-amount="due-receivable">
+          <span>到期应收总额</span><b>{{ money(props.summary.amounts.due_receivable) }}</b>
         </div>
         <div class="perf-amount" data-amount="received">
           <span>已收总额</span><b>{{ money(props.summary.amounts.received) }}</b>
         </div>
         <div class="perf-amount" data-amount="outstanding">
           <span>欠款总额</span><b>{{ money(props.summary.amounts.outstanding) }}</b>
+        </div>
+        <div class="perf-amount" data-amount="prepaid">
+          <span>预收总额</span><b>{{ money(props.summary.amounts.prepaid) }}</b>
         </div>
         <div class="perf-amount" data-amount="deposit-received">
           <span>押金实收</span><b>{{ money(props.summary.amounts.deposit_received) }}</b>

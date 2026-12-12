@@ -86,7 +86,7 @@ func toolDefinitions() []toolDefinition {
 				"offset": intProp("偏移量，默认 0"),
 			}, nil)),
 		readTool(toolGetContract, "读取合同详情",
-			"读取合同详情：合同字段与动态 data、双方档案、模板版本、签名资产（签名状态与 content_sha256）、公章关联、已生成 PDF 记录。",
+			"读取合同详情：合同字段与动态 data、双方档案、模板版本、签名资产（签名状态与 content_sha256）、公章关联、已生成 PDF 记录，以及收款摘要 payment_summary（receivable 合同应收 / due_receivable 到期应收 / outstanding 到期欠款 / prepaid 预收 / overpaid 应退 / state）与收据列表 payments。",
 			objectSchema(map[string]any{
 				"id": stringProp("合同 id"),
 			}, []string{"id"})),

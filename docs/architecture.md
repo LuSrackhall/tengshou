@@ -64,7 +64,7 @@
 | `parties` | 档案（个人 / 组织），`data_json` 存动态字段；带类型证件在 `party_documents`，单位负责人在 `rep_party_id` |
 | `contracts` | 合同台账（内核列 `contract_no` 唯一不可变、`year`、名称、金额、双方、状态、租期与签订日期；合同类型等普通字段存 `data_json`；`source_contract_id` 记录续签来源，仅创建时写入且不进入内容指纹；S2 新增 `pricing_mode`（manual 手工金额 / assets 按资产自动计价）、`deposit`（押金，不计入应收）与 `termination_receivable`（终止结算金额，NULL=未结算）；`asset_id` 保留为第一件资产的兼容镜像；读取时派生 `expiry_state` 与剩余天数 `days_remaining`（COUNT-1，不落库、不改状态） |
 | `contract_assets` | 合同→资产 1:N 关联与签约租金快照（S2）：每行保存该资产的 `rent_scheme` 与三种租金快照、`position` 顺序和本次租期的全额应收 `amount`；合同删除时 `ON DELETE CASCADE` 级联清理，资产被任何合同引用时禁止删除 |
-| `payments` | 收款 / 退款收据（S4，0023 迁移）：每笔绑定一份合同（`ON DELETE RESTRICT`，有收款或退款记录的合同不能删除）；`direction`（in/out）与 `category`（rent/deposit/other）带 CHECK，作废只置 `voided=1` 并保留号码；`receipt_no` 部分唯一索引（空串不生效），号码由服务端按本册连续分配（`SJ-01-000001`，跨年不重置、写满换本、作废不复用），本册高水位存 `app_meta`；合同详情读取时派生 `payment_summary`（终止/归档后应收取已存结算金额，否则为合同全额）与收据列表 `payments` |
+| `payments` | 收款 / 退款收据（S4，0023 迁移）：每笔绑定一份合同（`ON DELETE RESTRICT`，有收款或退款记录的合同不能删除）；`direction`（in/out）与 `category`（rent/deposit/other）带 CHECK，作废只置 `voided=1` 并保留号码；`receipt_no` 部分唯一索引（空串不生效），号码由服务端按本册连续分配（`SJ-01-000001`，跨年不重置、写满换本、作废不复用），本册高水位存 `app_meta`；合同详情读取时派生 `payment_summary`（receivable = 合同全额或已存终止结算额；due_receivable = 自动计价合同按自然月期初截至今日的到期应收，手工/历史合同等于 receivable；outstanding 只算到期未收，prepaid 单独展示）与收据列表 `payments` |
 | `assets` | 资产档案（v0.2 仅房产 `asset_type=house`）：只有名称是内核列；地址 / 房号 / 面积 / 备注是普通字段，值与自定义字段一起存 `data_json`；在租 / 空置由合同派生，不落库；S3 起读取时还派生当前租户 / 合同 / 到期日、剩余天数（`days_remaining`）、在租合同数、资产应收快照与空置天数 |
 | `field_definitions` | 可配置字段定义（实体 contract / party / asset、键、类型、必填、默认值、台账/模板开关、内置、归档、排序、适用资产类型） |
 | `change_log` | 追加式变更记录（谁、何时、改了什么、字段级 diff） |
@@ -94,10 +94,12 @@
   前进），占用校验逐资产进行。口径见 [rental-billing.md](rental-billing.md)。
 - **履约看板（S5）**：三维状态（租期 / 收款 / 待办）全部在读取时派生、
   不落库：租期状态按可调阈值（默认 30 天，只影响看板边界与颜色）从状态与
-  到期日判断，收款状态复用 S4 的租金净额摘要，待办由前两者组合。看板候选
-  只含生效与已终止（未归档）合同；汇总卡在轴过滤之前按 year/q 范围计数，
-  勾选某一维度不改变其它维度的卡片。在租资产月租金合计沿用 S3 资产视图的
-  折算口径（A 月租 / B 日租×当月天数 / C 年租÷12）。
+  到期日判断，收款状态复用 S4 的租金净额摘要，待办由前两者组合。收款摘要
+  增加读时派生的「到期应收」（自动计价合同按自然月期初到期，手工合同等于
+  合同应收）与「预收」；欠款只按到期未收计算，未来租金不再计为欠款。看板
+  候选只含生效与已终止（未归档）合同；汇总卡在轴过滤之前按 year/q 范围
+  计数，勾选某一维度不改变其它维度的卡片。在租资产月租金合计沿用 S3 资产
+  视图的折算口径（A 月租 / B 日租×当月天数 / C 年租÷12）。
 - **签名采集与流程解耦**：签名是数据而非流程步骤；手机扫码页只负责采集，
   合同是否生效、什么时候出 PDF 由业务决定。
 - **迁移文件嵌入二进制**：`internal/store/migrations/*.sql` 按版本顺序执行，

@@ -195,9 +195,14 @@ v0.2 租户档案升级新增（同样仅限回环的应用写入面）：
 换下一本，作废号不再复用。支付方式固定为 现金 / 微信 / 支付宝 / 银行转账 /
 其他（可为空）。退款必须关联同一合同同一科目的原收据，且不得超过可退余额；
 有收款或退款记录（含已作废）的合同不能删除，只能终止或归档。合同详情响应
-新增 `payment_summary`（receivable / rent_received / deposit_received /
-outstanding / overpaid / state）与 `payments`（本合同全部收据，含已作废、
-按收款日期倒序）。
+新增 `payment_summary`（receivable / due_receivable / rent_received /
+deposit_received / outstanding / prepaid / overpaid / state）与 `payments`
+（本合同全部收据，含已作废、按收款日期倒序）。`receivable` 是合同应收（合同
+金额或终止结算额）；`due_receivable` 是截至今日按自然月期初到期的应收，
+手工与历史合同等于 `receivable`；`outstanding = max(0, due_receivable −
+租金净收)`；`prepaid` 是租金净收超过 `due_receivable` 但未超过
+`receivable` 的部分（多收应退时预收为 0）；`overpaid = max(0, 租金净收 −
+receivable)`。
 
 履约看板（S5）新增 1 条只读端点：
 
@@ -210,15 +215,18 @@ outstanding / overpaid / state）与 `payments`（本合同全部收据，含已
 `days_remaining` 倒计时）+ 派生的 `lease_state` / `payment_state` /
 `action_state` 三个正交短状态 + `payment_summary`（与合同详情同口径）+
 `asset_names` / `tenant_name`。`summary` 分 `lease_counts`、`payment_counts`、
-`action_counts` 与 `amounts`（receivable / received / outstanding /
-deposit_received / rented_monthly_rent），计数在轴过滤之前按 year/q 范围
-计算，勾选某一维度不会改变其它维度的卡片。非法状态值或越界阈值返回 400。
+`action_counts` 与 `amounts`（receivable / due_receivable / received /
+outstanding / prepaid / deposit_received / rented_monthly_rent），计数在轴
+过滤之前按 year/q 范围计算，勾选某一维度不会改变其它维度的卡片。非法状态值
+或越界阈值返回 400。
 快捷预设「已到期仍欠款」由前端组合
 `lease_states=expired,terminated&payment_states=unpaid,partial`，没有独立枚举。
 三维状态互相正交：租期状态是履行中 / 即将到期（距到期 ≤ 阈值）/ 已到期未续签 /
 已终止；收款状态沿用 S4 的未收 / 部分收 / 已收齐 / 多收应退（只统计租金净额，
 应收=0 视为已收齐）；待办是待收款（欠款>0）/ 待续签（生效且已过到期日）/
-待续签+待收款 / 无。到期与欠款只影响看板展示，不会改变合同状态或释放资产。
+待续签+待收款 / 无。欠款只按到期应收计算：自动计价合同按自然月期初到期，
+未来租金不计入欠款；预收单独汇总，不并入应收。到期与欠款只影响看板展示，
+不会改变合同状态或释放资产。
 
 ## 稳定性
 

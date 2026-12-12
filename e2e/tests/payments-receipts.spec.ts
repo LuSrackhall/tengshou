@@ -87,7 +87,10 @@ test.describe("收款与收据", () => {
       await expect(dialog.locator("#paymentContractSelect")).toBeVisible();
       await dialog.locator("#paymentContractSelect").selectOption(contract.id);
       await expect(dialog.locator("#paymentContractSummary")).toContainText(
-        "应收 ¥1,200.00",
+        "应收（合同）¥1,200.00",
+      );
+      await expect(dialog.locator("#paymentContractSummary")).toContainText(
+        "到期应收 ¥1,200.00",
       );
       await expect(dialog.locator("#paymentContractSummary")).toContainText("未收");
       await dialog.locator("#paymentAmount").fill("800");
@@ -178,7 +181,8 @@ test.describe("收款与收据", () => {
       const section = page.locator("#contractPayments");
       await expect(section).toBeVisible();
       const summary = section.locator("#contractPaymentSummary");
-      await expect(summary).toContainText("应收 ¥1,200.00");
+      await expect(summary).toContainText("应收（合同）¥1,200.00");
+      await expect(summary).toContainText("到期应收 ¥1,200.00");
       // 租金净额 = 300 − 100；作废的 800 不计入。
       await expect(summary).toContainText("已收（租金）¥200.00");
       await expect(summary).toContainText("欠款 ¥1,000.00");

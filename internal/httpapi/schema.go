@@ -142,7 +142,7 @@ func (s *Server) handleSchema(w http.ResponseWriter, r *http.Request) {
 					{"signatures", "array", "signature_asset 列表"},
 					{"seals", "array", "显式关联到合同的公章图片元数据（asset_path / sha256 / 尺寸）"},
 					{"documents", "array", "output_document 列表"},
-					{"payment_summary", "object", "合同收款状态（S4）：receivable / rent_received / deposit_received / outstanding / overpaid / state（unpaid|partial|paid|overpaid）；只统计租金净额，押金单独统计"},
+					{"payment_summary", "object", "合同收款状态（S4/S5）：receivable（合同应收或终止结算应收）/ due_receivable（截至今日按自然月期初到期的应收；手工与历史合同等于 receivable）/ rent_received / deposit_received / outstanding（max(0, due_receivable − 租金净收)）/ prepaid（租金净收超过 due_receivable 但未超过 receivable 的部分）/ overpaid（max(0, 租金净收 − receivable)）/ state（unpaid|partial|paid|overpaid）；只统计租金净额，押金单独统计"},
 					{"payments", "array", "本合同全部收据（含已作废，按收款日期倒序）：id / receipt_no / direction / category / paid_on / amount / method / note / related_payment_id / voided / voided_label / contract_no / party_a_name / party_b_name"},
 				},
 			},

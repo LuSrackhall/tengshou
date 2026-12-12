@@ -117,8 +117,10 @@ func TestAppPaymentsFlow(t *testing.T) {
 	}
 	if detail.PaymentSummary["state"] != "partial" ||
 		detail.PaymentSummary["receivable"] != 1200.0 ||
+		detail.PaymentSummary["due_receivable"] != 1200.0 ||
 		detail.PaymentSummary["rent_received"] != 800.0 ||
 		detail.PaymentSummary["outstanding"] != 400.0 ||
+		detail.PaymentSummary["prepaid"] != 0.0 ||
 		detail.PaymentSummary["deposit_received"] != 0.0 {
 		t.Fatalf("payment summary = %+v", detail.PaymentSummary)
 	}

@@ -43,8 +43,10 @@ type dashboardResponse struct {
 		ActionCounts  map[string]int `json:"action_counts"`
 		Amounts       struct {
 			Receivable        float64 `json:"receivable"`
+			DueReceivable     float64 `json:"due_receivable"`
 			Received          float64 `json:"received"`
 			Outstanding       float64 `json:"outstanding"`
+			Prepaid           float64 `json:"prepaid"`
 			DepositReceived   float64 `json:"deposit_received"`
 			RentedMonthlyRent float64 `json:"rented_monthly_rent"`
 		} `json:"amounts"`
@@ -143,7 +145,8 @@ func TestAppDashboardContracts(t *testing.T) {
 		t.Fatalf("payment counts = %+v", board.Summary.PaymentCounts)
 	}
 	amounts := board.Summary.Amounts
-	if amounts.Receivable != 2400 || amounts.Received != 1200 || amounts.Outstanding != 1200 {
+	if amounts.Receivable != 2400 || amounts.DueReceivable != 2400 ||
+		amounts.Received != 1200 || amounts.Outstanding != 1200 || amounts.Prepaid != 0 {
 		t.Fatalf("amounts = %+v", amounts)
 	}
 

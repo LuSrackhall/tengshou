@@ -4,7 +4,6 @@ import (
 	"context"
 	"database/sql"
 	"errors"
-	"math"
 	"strings"
 
 	"github.com/LuSrackhall/tengshou/internal/model"
@@ -225,29 +224,18 @@ func (r *Reader) PaymentTotalsForContract(ctx context.Context, contractID string
 	return rentCents, depositCents, rows.Err()
 }
 
-// PaymentSummaryForContract derives the collection state of one contract. The
-// receivable follows the contract: the full amount, or the stored termination
-// receivable once settled (PAY-5/PAY-7 share this口径 with the terminate
-// dialog).
-func (r *Reader) PaymentSummaryForContract(ctx context.Context, contractID string) (model.PaymentSummary, error) {
-	contract, err := r.GetContract(ctx, contractID)
-	if err != nil {
-		return model.PaymentSummary{}, err
-	}
-	rentCents, depositCents, err := r.PaymentTotalsForContract(ctx, contractID)
-	if err != nil {
-		return model.PaymentSummary{}, err
-	}
-	return summarizePaymentCents(receivableCents(contract), rentCents, depositCents), nil
+// PaymentTotals is one contract's net rent and deposit received, in cents.
+type PaymentTotals struct {
+	Rent    int64
+	Deposit int64
 }
 
-// PaymentSummariesForContracts batch-derives the collection summary of many
-// contracts in one read (S5 dashboard needs the whole candidate set without an
-// N+1). Receivable follows the same口径 as PaymentSummaryForContract; totals
-// are summed in cents per contract so float error never accumulates, and
-// voided rows are excluded.
-func (r *Reader) PaymentSummariesForContracts(ctx context.Context, contracts []model.Contract) (map[string]model.PaymentSummary, error) {
-	out := make(map[string]model.PaymentSummary, len(contracts))
+// PaymentTotalsForContracts batch-aggregates the net rent and deposit totals
+// of many contracts in one read (S5 dashboard needs the whole candidate set
+// without an N+1). Refunds are subtracted and voided rows excluded; callers
+// derive the summary (and the due-basis outstanding) from these totals.
+func (r *Reader) PaymentTotalsForContracts(ctx context.Context, contracts []model.Contract) (map[string]PaymentTotals, error) {
+	out := make(map[string]PaymentTotals, len(contracts))
 	if len(contracts) == 0 {
 		return out, nil
 	}
@@ -261,89 +249,38 @@ func (r *Reader) PaymentSummariesForContracts(ctx context.Context, contracts []m
 		seen[id] = true
 		ids = append(ids, id)
 	}
-	rentCents := map[string]int64{}
-	depositCents := map[string]int64{}
-	if len(ids) > 0 {
-		placeholders := strings.TrimSuffix(strings.Repeat("?,", len(ids)), ",")
-		rows, err := r.db.QueryContext(ctx, `
-			SELECT contract_id, direction, category,
-			       COALESCE(SUM(CAST(ROUND(amount * 100) AS INTEGER)), 0)
-			FROM payments
-			WHERE contract_id IN (`+placeholders+`) AND voided = 0
-			GROUP BY contract_id, direction, category`, ids...)
-		if err != nil {
+	if len(ids) == 0 {
+		return out, nil
+	}
+	placeholders := strings.TrimSuffix(strings.Repeat("?,", len(ids)), ",")
+	rows, err := r.db.QueryContext(ctx, `
+		SELECT contract_id, direction, category,
+		       COALESCE(SUM(CAST(ROUND(amount * 100) AS INTEGER)), 0)
+		FROM payments
+		WHERE contract_id IN (`+placeholders+`) AND voided = 0
+		GROUP BY contract_id, direction, category`, ids...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var contractID, direction, category string
+		var cents int64
+		if err := rows.Scan(&contractID, &direction, &category, &cents); err != nil {
 			return nil, err
 		}
-		defer rows.Close()
-		for rows.Next() {
-			var contractID, direction, category string
-			var cents int64
-			if err := rows.Scan(&contractID, &direction, &category, &cents); err != nil {
-				return nil, err
-			}
-			sign := int64(1)
-			if direction == model.PaymentDirectionOut {
-				sign = -1
-			}
-			switch category {
-			case model.PaymentCategoryRent:
-				rentCents[contractID] += sign * cents
-			case model.PaymentCategoryDeposit:
-				depositCents[contractID] += sign * cents
-			}
+		sign := int64(1)
+		if direction == model.PaymentDirectionOut {
+			sign = -1
 		}
-		if err := rows.Err(); err != nil {
-			return nil, err
+		total := out[contractID]
+		switch category {
+		case model.PaymentCategoryRent:
+			total.Rent += sign * cents
+		case model.PaymentCategoryDeposit:
+			total.Deposit += sign * cents
 		}
+		out[contractID] = total
 	}
-	for _, contract := range contracts {
-		out[contract.ID] = summarizePaymentCents(receivableCents(contract),
-			rentCents[contract.ID], depositCents[contract.ID])
-	}
-	return out, nil
+	return out, rows.Err()
 }
-
-// receivableCents is the contract receivable in cents: the stored termination
-// receivable once settled (falling back to the full amount for rows terminated
-// before settlement existed), the full amount otherwise. The pointer decides,
-// not the status: archiving keeps the stored settlement, so an archived row
-// must not regress to the full contract amount.
-func receivableCents(contract model.Contract) int64 {
-	amount := contract.Amount
-	if contract.TerminationReceivable != nil {
-		amount = *contract.TerminationReceivable
-	}
-	return int64(math.Round(amount * 100))
-}
-
-// summarizePaymentCents derives outstanding / overpaid / state from integer
-// cents. A zero receivable counts as fully collected (nothing to collect);
-// overpaid only when net rent exceeds it.
-func summarizePaymentCents(receivable, rent, deposit int64) model.PaymentSummary {
-	var outstanding, overpaid int64
-	if receivable > rent {
-		outstanding = receivable - rent
-	}
-	if rent > receivable {
-		overpaid = rent - receivable
-	}
-	state := model.PaymentStatePaid
-	switch {
-	case rent > receivable:
-		state = model.PaymentStateOverpaid
-	case rent == 0 && receivable > 0:
-		state = model.PaymentStateUnpaid
-	case rent < receivable:
-		state = model.PaymentStatePartial
-	}
-	return model.PaymentSummary{
-		Receivable:      centsToYuan(receivable),
-		RentReceived:    centsToYuan(rent),
-		DepositReceived: centsToYuan(deposit),
-		Outstanding:     centsToYuan(outstanding),
-		Overpaid:        centsToYuan(overpaid),
-		State:           state,
-	}
-}
-
-func centsToYuan(c int64) float64 { return float64(c) / 100 }

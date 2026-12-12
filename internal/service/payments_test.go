@@ -11,6 +11,7 @@ import (
 	"math"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/LuSrackhall/tengshou/internal/model"
 	"github.com/LuSrackhall/tengshou/internal/service"
@@ -333,11 +334,81 @@ func TestPaymentRefundRules(t *testing.T) {
 	}
 }
 
+// TestPaymentSummaryDueBasis covers the receivables-due-basis口径 end to end:
+// an assets-priced 12-month contract sees only the natural months already due
+// as outstanding, and rent ahead of due is reported as prepaid instead of
+// overpaid.
+func TestPaymentSummaryDueBasis(t *testing.T) {
+	svc, _, _ := openService(t)
+	ctx := context.Background()
+	party := mustParty(t, svc, "到期口径租户")
+	asset := saveRentAsset(t, svc, "到期口径房产", model.RentSchemeNaturalMonth, 3000, 0, 0)
+
+	// 租期：上上个月 1 日 → 往后第 10 个月月末，共 12 个自然月。
+	now := time.Now().UTC()
+	monthStart := time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, time.UTC)
+	leaseStart := monthStart.AddDate(0, -2, 0).Format("2006-01-02")
+	leaseEnd := monthStart.AddDate(0, 10, 0).AddDate(0, 0, -1).Format("2006-01-02")
+	contract, _, err := svc.SaveContract(ctx, service.ContractInput{
+		Year: now.Year(), Title: "到期口径合同", PartyBID: party.ID,
+		LeaseStart: leaseStart, LeaseEnd: leaseEnd, Status: "生效",
+		Assets: []service.ContractAssetInput{{AssetID: asset.ID}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if contract.PricingMode != model.PricingModeAssets || contract.Amount != 36000 {
+		t.Fatalf("contract pricing = %s / %v", contract.PricingMode, contract.Amount)
+	}
+
+	summary, err := svc.PaymentSummaryForContract(ctx, contract.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if summary.Receivable != 36000 || summary.DueReceivable != 9000 ||
+		summary.Outstanding != 9000 || summary.State != model.PaymentStateUnpaid {
+		t.Fatalf("initial due-basis summary = %+v", summary)
+	}
+
+	// 只收 1 个月：欠款 6000（不是全期 33000），状态部分收。
+	mustPayment(t, svc, service.PaymentInput{
+		ContractID: contract.ID, Category: "rent", PaidOn: leaseStart, Amount: 3000,
+	})
+	summary, err = svc.PaymentSummaryForContract(ctx, contract.ID)
+	if err != nil || summary.Outstanding != 6000 || summary.State != model.PaymentStatePartial {
+		t.Fatalf("one-month summary = %+v err=%v", summary, err)
+	}
+
+	// 补收 6000：到期部分收齐，无预收。
+	mustPayment(t, svc, service.PaymentInput{
+		ContractID: contract.ID, Category: "rent", PaidOn: leaseStart, Amount: 6000,
+	})
+	summary, err = svc.PaymentSummaryForContract(ctx, contract.ID)
+	if err != nil || summary.Outstanding != 0 || summary.Prepaid != 0 ||
+		summary.State != model.PaymentStatePaid {
+		t.Fatalf("settled-to-due summary = %+v err=%v", summary, err)
+	}
+
+	// 再收 3000：预收 3000，不是应退；详情与单条摘要一致。
+	mustPayment(t, svc, service.PaymentInput{
+		ContractID: contract.ID, Category: "rent", PaidOn: leaseStart, Amount: 3000,
+	})
+	summary, err = svc.PaymentSummaryForContract(ctx, contract.ID)
+	if err != nil || summary.Prepaid != 3000 || summary.Overpaid != 0 ||
+		summary.State != model.PaymentStatePaid {
+		t.Fatalf("prepaid summary = %+v err=%v", summary, err)
+	}
+	detail, err := svc.ContractDetail(ctx, contract.ID)
+	if err != nil || detail.PaymentSummary != summary {
+		t.Fatalf("detail summary = %+v err=%v, want %+v", detail.PaymentSummary, err, summary)
+	}
+}
+
 // TestPaymentSummaryStates covers PAY-5/PAY-6: net rent drives the four
 // states, deposits are counted separately, voided receipts drop out, and the
 // cents aggregation never leaks float error.
 func TestPaymentSummaryStates(t *testing.T) {
-	svc, rd, _ := openService(t)
+	svc, _, _ := openService(t)
 	ctx := context.Background()
 	party := mustParty(t, svc, "状态租户")
 	contract := mustContract(t, svc, service.ContractInput{
@@ -419,7 +490,7 @@ func TestPaymentSummaryStates(t *testing.T) {
 	}
 
 	// 合同详情返回收款摘要与收款列表（PAY-6）。
-	detail, err := rd.GetContractDetail(ctx, contract.ID)
+	detail, err := svc.ContractDetail(ctx, contract.ID)
 	if err != nil {
 		t.Fatal(err)
 	}

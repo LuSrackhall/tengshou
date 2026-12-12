@@ -260,7 +260,7 @@ false`）。共 30 个：16 个只读、14 个写；其中终止合同、删除�
 | `tengshou_list_parties` | `q`、`limit`、`offset` | 搜索档案 |
 | `tengshou_get_party` | `id` | 单个档案（含 `data`） |
 | `tengshou_list_contracts` | `year`、`status`、`q`、`limit`、`offset` | 合同列表；`status` 支持 draft/active/terminated/archived；`year` 省略即跨年查询 |
-| `tengshou_get_contract` | `id` | 合同详情：双方、模板版本、签名资产、公章关联、PDF 记录，以及收款摘要 `payment_summary` 与收据列表 `payments`（含作废收据） |
+| `tengshou_get_contract` | `id` | 合同详情：双方、模板版本、签名资产、公章关联、PDF 记录，以及收款摘要 `payment_summary`（receivable 合同应收 / due_receivable 到期应收 / rent_received / deposit_received / outstanding 到期欠款 / prepaid 预收 / overpaid 应退 / state）与收据列表 `payments`（含作废收据） |
 | `tengshou_list_signature_assets` | `contract_id`、`q`、`limit`、`offset` | 签名状态与 `content_sha256`（不含图片内容） |
 | `tengshou_list_templates` | `q`、`limit`、`offset` | 模板列表与版本号（HTML / PDF 两类；不含正文） |
 | `tengshou_get_template` | `id` | 模板详情（含 kind、变量；HTML 模板含正文，PDF 模板含 pdf_path / page_count / placements） |

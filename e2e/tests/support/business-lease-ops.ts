@@ -11,6 +11,7 @@ import type { FrameRecorder } from "./business-frames";
 import {
   ASSET_NAME,
   LEASE_END,
+  LEASE_START,
   PARTY_A_NAME,
   PARTY_B_NAME,
 } from "./business-scenario";
@@ -22,6 +23,39 @@ function utcDay(offset: number): string {
   const date = new Date();
   date.setUTCDate(date.getUTCDate() + offset);
   return date.toISOString().slice(0, 10);
+}
+
+function moneyText(value: number): string {
+  return `¥${value.toLocaleString("en-US", {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  })}`;
+}
+
+/**
+ * 标准月租合同按自然月期初到期的应收（与后端口径一致；本场景起租日为月初）。
+ * 用于让业务验收断言跟随运行日期，不把「今天」写死。
+ */
+function dueReceivableForNaturalMonth(
+  startISO: string,
+  endISO: string,
+  monthly: number,
+  total: number,
+): number {
+  const today = utcDay(0);
+  if (today < startISO) {
+    return 0;
+  }
+  if (today >= endISO) {
+    return total;
+  }
+  const start = new Date(`${startISO}T00:00:00Z`);
+  const current = new Date(`${today}T00:00:00Z`);
+  const months =
+    (current.getUTCFullYear() - start.getUTCFullYear()) * 12 +
+    (current.getUTCMonth() - start.getUTCMonth()) +
+    1;
+  return Math.min(total, months * monthly);
 }
 
 /** 到期日距「今天」的 UTC 天数（与后端派生口径一致）。 */
@@ -99,6 +133,7 @@ export async function recordPaymentAndPrintReceipt(
   contractNo: string,
   frames?: FrameRecorder,
 ): Promise<string> {
+  const due = dueReceivableForNaturalMonth(LEASE_START, LEASE_END, 1500, 18000);
   // 上一步「生成最终合同 PDF」在合同编辑弹窗内完成，弹窗仍开着；
   // 先关闭再切换页面（backdrop 会拦截顶栏点击）。
   const leftoverEdit = page
@@ -117,8 +152,11 @@ export async function recordPaymentAndPrintReceipt(
   await expect(dialog.locator("#paymentContractSelect")).toBeVisible();
   await dialog.locator("#paymentContractSelect").selectOption(contractId);
   const summary = dialog.locator("#paymentContractSummary");
-  await expect(summary).toContainText("应收 ¥18,000.00");
-  await expect(summary).toContainText("未收");
+  await expect(summary).toContainText("应收（合同）¥18,000.00");
+  await expect(summary).toContainText(`到期应收 ${moneyText(due)}`);
+  if (due > 0) {
+    await expect(summary).toContainText("未收");
+  }
   await dialog.locator("#paymentAmount").fill("8000");
   await dialog.locator("#paymentMethod").selectOption("现金");
   await dialog.locator("#paymentNote").fill("首期租金");
@@ -176,13 +214,21 @@ export async function recordPaymentAndPrintReceipt(
   await expect(section).toBeVisible();
   const paySummary = section.locator("#contractPaymentSummary");
   await expect(paySummary).toContainText("已收（租金）¥8,000.00");
-  await expect(paySummary).toContainText("欠款 ¥10,000.00");
-  await expect(paySummary).toContainText("部分收");
+  let collectionText = "";
+  if (due > 8000) {
+    collectionText = `欠款 ${moneyText(due - 8000)}、部分收`;
+    await expect(paySummary).toContainText(`欠款 ${moneyText(due - 8000)}`);
+    await expect(paySummary).toContainText("部分收");
+  } else {
+    collectionText = `预收 ${moneyText(8000 - due)}、已收齐`;
+    await expect(paySummary).toContainText(`预收 ${moneyText(8000 - due)}`);
+    await expect(paySummary).toContainText("已收齐");
+  }
   await expect(section.locator("#contractPaymentTable")).toContainText(
     "SJ-01-000001",
   );
   await frames?.capture(
-    "③ 合同详情收款区块：应收 ¥18,000.00 / 已收（租金）¥8,000.00 / 欠款 ¥10,000.00，状态「部分收」",
+    `③ 合同详情收款区块：应收（合同）¥18,000.00 / 到期应收 ${moneyText(due)} / 已收（租金）¥8,000.00 / ${collectionText}`,
     { region: section, targets: [paySummary] },
   );
   await edit.locator(".modal-head .close").click();
@@ -190,7 +236,7 @@ export async function recordPaymentAndPrintReceipt(
   return (
     "已记录首笔租金收款 8,000.00 元，服务端分配首张收据号 SJ-01-000001；" +
     "三联收据（存根联/收据联/记账联）金额小写与中文大写一致；" +
-    "合同收款区块显示 已收（租金）¥8,000.00、欠款 ¥10,000.00、部分收。"
+    `合同收款区块显示 已收（租金）¥8,000.00、${collectionText}。`
   );
 }
 
@@ -237,7 +283,8 @@ async function seedExpiredDemoContract(page: Page): Promise<DemoContract> {
 
 /**
  * 履约看板：三维短徽标与汇总卡、快捷预设「已到期仍欠款」、阈值调整与
- * 剩余天数着色、行点击打开合同。看板数据 = 场景合同（部分收）+ 预置的
+ * 剩余天数着色、行点击打开合同。看板数据 = 场景合同（已收 8,000，按到期
+ * 口径显示已收齐/部分收）+ 预置的
  * 已到期未收款演示合同（李秀兰）。
  */
 export async function runPerformanceDashboardStep(
@@ -248,6 +295,11 @@ export async function runPerformanceDashboardStep(
 ): Promise<string> {
   const demo = await seedExpiredDemoContract(page);
   const heroDays = daysUntil(LEASE_END);
+  // 到期口径：场景合同（自动计价 1,500/月，已收 8,000）与手工演示合同
+  // （6,000，已到期）分别派生到期应收与欠款/预收。
+  const heroDue = dueReceivableForNaturalMonth(LEASE_START, LEASE_END, 1500, 18000);
+  const heroOutstanding = Math.max(0, heroDue - 8000);
+  const heroPrepaid = heroDue < 8000 ? 8000 - heroDue : 0;
   await page.locator('#tabs button[data-tab="dashboard"]').click();
   await expect(page.locator("#view-dashboard")).toHaveClass(/active/);
   await expect(page.locator("#dashboardTable")).toBeVisible();
@@ -265,11 +317,17 @@ export async function runPerformanceDashboardStep(
   await expect(amounts.locator('[data-amount="receivable"] b')).toHaveText(
     "¥24,000.00",
   );
+  await expect(amounts.locator('[data-amount="due-receivable"] b')).toHaveText(
+    moneyText(heroDue + 6000),
+  );
   await expect(amounts.locator('[data-amount="received"] b')).toHaveText(
     "¥8,000.00",
   );
   await expect(amounts.locator('[data-amount="outstanding"] b')).toHaveText(
-    "¥16,000.00",
+    moneyText(heroOutstanding + 6000),
+  );
+  await expect(amounts.locator('[data-amount="prepaid"] b')).toHaveText(
+    moneyText(heroPrepaid),
   );
   await expect(amounts.locator('[data-amount="deposit-received"] b')).toHaveText(
     "¥0.00",
@@ -283,9 +341,15 @@ export async function runPerformanceDashboardStep(
   await expect(hero.locator(".perf-badge.lease")).toHaveText(
     /^(履行中|即将到期)$/,
   );
-  await expect(hero.locator(".perf-badge.payment")).toHaveText("部分收");
-  await expect(hero.locator(".perf-badge.payment")).toHaveClass(/warn/);
-  await expect(hero.locator(".perf-badge.action")).toHaveText("待收款");
+  if (heroOutstanding > 0) {
+    await expect(hero.locator(".perf-badge.payment")).toHaveText("部分收");
+    await expect(hero.locator(".perf-badge.payment")).toHaveClass(/warn/);
+    await expect(hero.locator(".perf-badge.action")).toHaveText("待收款");
+  } else {
+    await expect(hero.locator(".perf-badge.payment")).toHaveText("已收齐");
+    await expect(hero.locator(".perf-badge.payment")).toHaveClass(/ok/);
+    await expect(hero.locator(".perf-badge.action")).toHaveText("无");
+  }
   await expect(hero.locator("td.days-remaining")).toHaveText(String(heroDays));
   // 预置的到期欠款合同：三组徽标全为红色警示，倒计时为负数。
   await expect(demoRow.locator(".perf-badge.lease")).toHaveText("已到期未续签");
@@ -353,8 +417,9 @@ export async function runPerformanceDashboardStep(
   await dialog.locator(".modal-head .close").click();
   await expect(dialog).toBeHidden();
   return (
-    "履约看板显示两份合同的三维短徽标与汇总卡（应收 ¥24,000.00 / 已收 " +
-    "¥8,000.00 / 欠款 ¥16,000.00）；快捷预设「已到期仍欠款」筛出到期未收的" +
+    `履约看板显示两份合同的三维短徽标与汇总卡（合同应收 ¥24,000.00 / 到期应收 ` +
+    `${moneyText(heroDue + 6000)} / 已收 ¥8,000.00 / 欠款 ${moneyText(heroOutstanding + 6000)} / ` +
+    `预收 ${moneyText(heroPrepaid)}）；快捷预设「已到期仍欠款」筛出到期未收的` +
     "演示合同；阈值调整后租期徽标与剩余天数颜色即时变化；行点击打开合同。"
   );
 }

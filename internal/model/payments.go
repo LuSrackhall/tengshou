@@ -1,6 +1,9 @@
 package model
 
-import "time"
+import (
+	"math"
+	"time"
+)
 
 // 收款方向（S4 / REQ-008 PAY-1）：in=收款，out=退款。
 const (
@@ -65,17 +68,81 @@ type PaymentView struct {
 
 // PaymentSummary is the derived collection state of one contract (PAY-5/PAY-6).
 // Receivable follows the contract: the full amount, or the stored termination
-// receivable once terminated. RentReceived / DepositReceived are net amounts
-// (payments minus refunds, voided excluded); rents drive Outstanding / Overpaid
-// and State, deposits are reported separately.
+// receivable once terminated. DueReceivable is the part already due by today
+// (natural-month periods at period start for assets-priced contracts; equal to
+// Receivable for manual and legacy contracts). RentReceived / DepositReceived
+// are net amounts (payments minus refunds, voided excluded); rents drive
+// Outstanding / Prepaid / Overpaid and State, deposits are reported separately.
 type PaymentSummary struct {
 	Receivable      float64 `json:"receivable"`
+	DueReceivable   float64 `json:"due_receivable"`
 	RentReceived    float64 `json:"rent_received"`
 	DepositReceived float64 `json:"deposit_received"`
 	Outstanding     float64 `json:"outstanding"`
+	Prepaid         float64 `json:"prepaid"`
 	Overpaid        float64 `json:"overpaid"`
 	State           string  `json:"state"`
 }
+
+// NewPaymentSummary derives the collection summary from integer cents. Due is
+// capped at the receivable; outstanding only covers the due part, prepaid is
+// net rent ahead of due but within the contract, and overpaid is anything
+// beyond the contract (prepaid stays zero there).
+func NewPaymentSummary(receivableCents, dueCents, rentCents, depositCents int64) PaymentSummary {
+	if receivableCents < 0 {
+		receivableCents = 0
+	}
+	if dueCents < 0 {
+		dueCents = 0
+	}
+	if dueCents > receivableCents {
+		dueCents = receivableCents
+	}
+	var outstanding, prepaid, overpaid int64
+	if dueCents > rentCents {
+		outstanding = dueCents - rentCents
+	}
+	if rentCents > dueCents && rentCents <= receivableCents {
+		prepaid = rentCents - dueCents
+	}
+	if rentCents > receivableCents {
+		overpaid = rentCents - receivableCents
+	}
+	state := PaymentStatePaid
+	switch {
+	case rentCents > receivableCents:
+		state = PaymentStateOverpaid
+	case rentCents == 0 && dueCents > 0:
+		state = PaymentStateUnpaid
+	case rentCents < dueCents:
+		state = PaymentStatePartial
+	}
+	return PaymentSummary{
+		Receivable:      centsToYuan(receivableCents),
+		DueReceivable:   centsToYuan(dueCents),
+		RentReceived:    centsToYuan(rentCents),
+		DepositReceived: centsToYuan(depositCents),
+		Outstanding:     centsToYuan(outstanding),
+		Prepaid:         centsToYuan(prepaid),
+		Overpaid:        centsToYuan(overpaid),
+		State:           state,
+	}
+}
+
+// ContractReceivableCents is the contract receivable in cents: the stored
+// termination receivable once settled (falling back to the full amount for
+// rows terminated before settlement existed), the full amount otherwise. The
+// pointer decides, not the status: archiving keeps the stored settlement, so
+// an archived row must not regress to the full contract amount.
+func ContractReceivableCents(c Contract) int64 {
+	amount := c.Amount
+	if c.TerminationReceivable != nil {
+		amount = *c.TerminationReceivable
+	}
+	return int64(math.Round(amount * 100))
+}
+
+func centsToYuan(c int64) float64 { return float64(c) / 100 }
 
 // PaymentFilter selects payments for the collection list. DateFrom / DateTo
 // bound paid_on inclusively (YYYY-MM-DD); Query matches receipt number,

@@ -60,7 +60,8 @@ func (s *Service) DashboardContracts(ctx context.Context, f model.PerformanceFil
 		ids = append(ids, contract.ID)
 		partyIDs = append(partyIDs, contract.PartyBID)
 	}
-	summaries, err := s.rd.PaymentSummariesForContracts(ctx, candidates)
+	now := s.now().UTC()
+	summaries, err := s.paymentSummariesForContracts(ctx, candidates, now)
 	if err != nil {
 		return model.PerformanceList{}, fmt.Errorf("统计看板收款: %w", err)
 	}
@@ -73,7 +74,6 @@ func (s *Service) DashboardContracts(ctx context.Context, f model.PerformanceFil
 		return model.PerformanceList{}, fmt.Errorf("读取看板租户: %w", err)
 	}
 
-	now := s.now().UTC()
 	items := make([]model.ContractPerformance, 0, len(candidates))
 	for _, contract := range candidates {
 		summary := summaries[contract.ID]
@@ -99,13 +99,17 @@ func (s *Service) DashboardContracts(ctx context.Context, f model.PerformanceFil
 		summary.PaymentCounts[item.PaymentState]++
 		summary.ActionCounts[item.ActionState]++
 		summary.Amounts.Receivable += item.PaymentSummary.Receivable
+		summary.Amounts.DueReceivable += item.PaymentSummary.DueReceivable
 		summary.Amounts.Received += item.PaymentSummary.RentReceived
 		summary.Amounts.Outstanding += item.PaymentSummary.Outstanding
+		summary.Amounts.Prepaid += item.PaymentSummary.Prepaid
 		summary.Amounts.DepositReceived += item.PaymentSummary.DepositReceived
 	}
 	summary.Amounts.Receivable = roundMoney(summary.Amounts.Receivable)
+	summary.Amounts.DueReceivable = roundMoney(summary.Amounts.DueReceivable)
 	summary.Amounts.Received = roundMoney(summary.Amounts.Received)
 	summary.Amounts.Outstanding = roundMoney(summary.Amounts.Outstanding)
+	summary.Amounts.Prepaid = roundMoney(summary.Amounts.Prepaid)
 	summary.Amounts.DepositReceived = roundMoney(summary.Amounts.DepositReceived)
 	summary.Amounts.RentedMonthlyRent, err = s.rentedAssetMonthlyRent(ctx, now)
 	if err != nil {

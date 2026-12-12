@@ -30,6 +30,27 @@ async function seedTenant(page: Page, app: { baseURL: string }, name: string): P
   return payload.item.id;
 }
 
+async function seedAsset(
+  page: Page,
+  app: { baseURL: string },
+  name: string,
+  monthlyRent: number,
+): Promise<{ id: string }> {
+  const response = await page.request.post(`${app.baseURL}/app/api/v1/assets`, {
+    headers: API_HEADERS,
+    data: {
+      name,
+      address: `E2E 到期路 ${name}`,
+      room_no: "101",
+      rent_scheme: "natural_month",
+      monthly_rent: monthlyRent,
+    },
+  });
+  expect(response.ok(), `新建资产失败：${await response.text()}`).toBeTruthy();
+  const payload = (await response.json()) as { item: { id: string } };
+  return payload.item;
+}
+
 interface SeededContract {
   id: string;
   contract_no: string;
@@ -147,11 +168,13 @@ test.describe("履约看板", () => {
         await expect(summaryCard("action", "collect").locator(".perf-card-count")).toHaveText("2");
         await expect(summaryCard("action", "renew").locator(".perf-card-count")).toHaveText("1");
         await expect(summaryCard("action", "none").locator(".perf-card-count")).toHaveText("1");
-        // 金额：应收 3,500 / 已收 1,800 / 欠款 1,700；押金与在租月租金为 0。
+        // 金额：合同应收 3,500 / 到期应收 3,500（手工合同）/ 已收 1,800 / 欠款 1,700 / 预收 0；押金与在租月租金为 0。
         const amounts = page.locator('#dashboardSummary [data-group="amounts"]');
         await expect(amounts.locator('[data-amount="receivable"] b')).toHaveText("¥3,500.00");
+        await expect(amounts.locator('[data-amount="due-receivable"] b')).toHaveText("¥3,500.00");
         await expect(amounts.locator('[data-amount="received"] b')).toHaveText("¥1,800.00");
         await expect(amounts.locator('[data-amount="outstanding"] b')).toHaveText("¥1,700.00");
+        await expect(amounts.locator('[data-amount="prepaid"] b')).toHaveText("¥0.00");
         await expect(amounts.locator('[data-amount="deposit-received"] b')).toHaveText("¥0.00");
         await expect(amounts.locator('[data-amount="rented-monthly-rent"] b')).toHaveText("¥0.00");
       });
@@ -169,9 +192,11 @@ test.describe("履约看板", () => {
         await expect(first.locator(".perf-badge.action")).toHaveClass(/danger/);
         await expect(first.locator("td.days-remaining")).toHaveText("-10");
         await expect(first.locator("td.days-remaining")).toHaveClass(/overdue/);
+        // 列顺序：合同应收 / 到期应收 / 已收 / 欠款·预收·应退。
         await expect(first.locator("td.money").nth(0)).toHaveText("¥1,000.00");
-        await expect(first.locator("td.money").nth(1)).toHaveText("¥400.00");
-        await expect(first.locator("td.money").nth(2)).toHaveText("¥600.00");
+        await expect(first.locator("td.money").nth(1)).toHaveText("¥1,000.00");
+        await expect(first.locator("td.money").nth(2)).toHaveText("¥400.00");
+        await expect(first.locator("td.money").nth(3)).toHaveText("¥600.00");
 
         // 已到期已收齐：待办「待续签」，收款徽标绿色。
         await expect(row(expiredPaid.id).locator(".perf-badge.action")).toHaveText("待续签");
@@ -269,6 +294,100 @@ test.describe("履约看板", () => {
         );
         await dialog.locator(".modal-head .close").click();
         await expect(dialog).toBeHidden();
+      });
+
+      expect(consoleErrors, "页面不应有控制台错误").toEqual([]);
+    } finally {
+      await app.stop();
+    }
+  });
+
+  // 到期应收口径（receivables-due-basis）：自动计价 12 个月合同只收 1 个月时，
+  // 看板欠款 = 已到期 9,000 − 已收 3,000 = 6,000，而不是全期未收 33,000；
+  // 收满到期部分后欠款归零，超过到期部分的收款显示为预收。
+  test("到期应收：未来租金不计欠款，预收单独展示", async ({ page }) => {
+    const app = await startApp();
+    try {
+      const consoleErrors = trackConsoleErrors(page);
+      const stamp = Date.now().toString(36);
+      const tenantID = await seedTenant(page, app, `E2E 到期租户 ${stamp}`);
+      const asset = await seedAsset(page, app, `E2E 到期房产 ${stamp}`, 3000);
+
+      // 租期「上上个月 1 日 → 往后第 10 个月末日」= 12 个自然月。
+      const now = new Date();
+      const year = now.getUTCFullYear();
+      const month = now.getUTCMonth();
+      const leaseStart = new Date(Date.UTC(year, month - 2, 1)).toISOString().slice(0, 10);
+      const leaseEnd = new Date(Date.UTC(year, month + 10, 0)).toISOString().slice(0, 10);
+      const contract = await seedContract(page, app, {
+        party_b_id: tenantID,
+        year,
+        status: "active",
+        title: `E2E 到期合同 ${stamp}`,
+        lease_start: leaseStart,
+        lease_end: leaseEnd,
+        assets: [{ asset_id: asset.id }],
+        data: {},
+      });
+      await seedPayment(page, app, contract.id, 3000);
+
+      const row = page.locator(`#dashboardTable tr[data-id="${contract.id}"]`);
+      const amounts = page.locator('#dashboardSummary [data-group="amounts"]');
+
+      async function openDashboard(): Promise<void> {
+        await page.goto(`${app.baseURL}/app/`, { waitUntil: "domcontentloaded" });
+        await expect(page.locator("#meta")).toContainText("相对方", { timeout: 15_000 });
+        await page.locator('#tabs button[data-tab="dashboard"]').click();
+        await expect(page.locator("#view-dashboard")).toHaveClass(/active/);
+        await expect(page.locator("#dashboardTable")).toBeVisible();
+        await expect(row).toBeVisible();
+      }
+
+      await openDashboard();
+
+      await test.step("只收 1 个月：合同应收 36,000 / 到期应收 9,000 / 欠款 6,000", async () => {
+        // 表头列名同步新口径。
+        await expect(page.locator("#dashboardTable thead")).toContainText("合同应收");
+        await expect(page.locator("#dashboardTable thead")).toContainText("到期应收");
+        await expect(row.locator("td.money").nth(0)).toHaveText("¥36,000.00");
+        await expect(row.locator("td.money").nth(1)).toHaveText("¥9,000.00");
+        await expect(row.locator("td.money").nth(2)).toHaveText("¥3,000.00");
+        await expect(row.locator("td.money").nth(3)).toHaveText("¥6,000.00");
+        await expect(row.locator(".perf-badge.payment")).toHaveText("部分收");
+        await expect(row.locator(".perf-badge.action")).toHaveText("待收款");
+        await expect(amounts.locator('[data-amount="receivable"] b')).toHaveText("¥36,000.00");
+        await expect(amounts.locator('[data-amount="due-receivable"] b')).toHaveText("¥9,000.00");
+        await expect(amounts.locator('[data-amount="outstanding"] b')).toHaveText("¥6,000.00");
+        await expect(amounts.locator('[data-amount="prepaid"] b')).toHaveText("¥0.00");
+      });
+
+      await test.step("补收 6,000：欠款归零、已收齐、待办无", async () => {
+        await seedPayment(page, app, contract.id, 6000);
+        await openDashboard();
+        await expect(row.locator("td.money").nth(2)).toHaveText("¥9,000.00");
+        await expect(row.locator("td.money").nth(3)).toHaveText("¥0.00");
+        await expect(row.locator(".perf-badge.payment")).toHaveText("已收齐");
+        await expect(row.locator(".perf-badge.action")).toHaveText("无");
+      });
+
+      await test.step("超过到期但未超过合同：显示预收，不是应退", async () => {
+        await seedPayment(page, app, contract.id, 3000);
+        await openDashboard();
+        await expect(row.locator("td.money").nth(2)).toHaveText("¥12,000.00");
+        await expect(row.locator("td.money").nth(3)).toHaveText("预收 ¥3,000.00");
+        await expect(row.locator(".perf-badge.payment")).toHaveText("已收齐");
+        await expect(amounts.locator('[data-amount="prepaid"] b')).toHaveText("¥3,000.00");
+      });
+
+      await test.step("合同详情收款区块显示合同应收 / 到期应收 / 预收", async () => {
+        await row.click();
+        const dialog = page.locator('.modal[role="dialog"]');
+        await expect(dialog).toBeVisible();
+        const summary = dialog.locator("#contractPaymentSummary");
+        await expect(summary).toContainText("应收（合同）¥36,000.00");
+        await expect(summary).toContainText("到期应收 ¥9,000.00");
+        await expect(summary).toContainText("已收（租金）¥12,000.00");
+        await expect(summary).toContainText("预收 ¥3,000.00");
       });
 
       expect(consoleErrors, "页面不应有控制台错误").toEqual([]);

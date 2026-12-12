@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"context"
 	"embed"
 	"encoding/json"
 	"errors"
@@ -172,8 +173,17 @@ func (s *Server) handleListContracts(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, items)
 }
 
+// contractDetail prefers the service-derived payment summary; read-only
+// embeds without a service fall back to the store reader.
+func (s *Server) contractDetail(ctx context.Context, id string) (model.ContractDetail, error) {
+	if s.opts.Service != nil {
+		return s.opts.Service.ContractDetail(ctx, id)
+	}
+	return s.opts.Reader.GetContractDetail(ctx, id)
+}
+
 func (s *Server) handleGetContract(w http.ResponseWriter, r *http.Request) {
-	detail, err := s.opts.Reader.GetContractDetail(r.Context(), r.PathValue("id"))
+	detail, err := s.contractDetail(r.Context(), r.PathValue("id"))
 	if errors.Is(err, store.ErrNotFound) {
 		writeError(w, http.StatusNotFound, "not_found", "contract not found")
 		return

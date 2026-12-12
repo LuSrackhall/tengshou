@@ -387,7 +387,8 @@ type ContractDetail struct {
 	Seals      []Seal           `json:"seals"`
 	Documents  []OutputDocument `json:"documents"`
 	// PaymentSummary / Payments are derived from the payments table (S4):
-	// the collection state and every receipt of this contract, newest first.
+	// the collection state (filled by the service with the due-basis口径) and
+	// every receipt of this contract, newest first.
 	PaymentSummary PaymentSummary `json:"payment_summary"`
 	Payments       []PaymentView  `json:"payments"`
 }

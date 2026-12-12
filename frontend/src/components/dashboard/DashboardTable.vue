@@ -41,9 +41,10 @@ const emit = defineEmits<{
             <th>租期状态</th>
             <th>收款状态</th>
             <th>待办</th>
-            <th>应收</th>
+            <th>合同应收</th>
+            <th>到期应收</th>
             <th>已收</th>
-            <th>欠款 / 应退</th>
+            <th>欠款 / 预收 / 应退</th>
           </tr>
         </thead>
         <tbody>
@@ -82,6 +83,7 @@ const emit = defineEmits<{
               </span>
             </td>
             <td class="money">{{ money(item.payment_summary.receivable) }}</td>
+            <td class="money">{{ money(item.payment_summary.due_receivable) }}</td>
             <td class="money">{{ money(item.payment_summary.rent_received) }}</td>
             <td
               class="money"
@@ -90,11 +92,14 @@ const emit = defineEmits<{
               <template v-if="item.payment_summary.overpaid > 0">
                 应退 {{ money(item.payment_summary.overpaid) }}
               </template>
+              <template v-else-if="item.payment_summary.prepaid > 0">
+                预收 {{ money(item.payment_summary.prepaid) }}
+              </template>
               <template v-else>{{ money(item.payment_summary.outstanding) }}</template>
             </td>
           </tr>
           <tr v-if="!props.items.length">
-            <td class="empty" colspan="11">没有符合条件的合同。可调整筛选，或先在「合同台账」新建合同。</td>
+            <td class="empty" colspan="12">没有符合条件的合同。可调整筛选，或先在「合同台账」新建合同。</td>
           </tr>
         </tbody>
       </template>

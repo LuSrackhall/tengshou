@@ -69,15 +69,19 @@ export interface PaymentView extends Payment {
 
 /** 合同收款摘要（model.PaymentSummary）：金额均为净额（收款 − 退款，不含作废）。 */
 export interface PaymentSummary {
-  /** 应收：合同金额，或已终止合同的结算应收。 */
+  /** 合同应收：合同金额，或已终止合同的结算应收。 */
   receivable: number;
-  /** 租金净收（不含押金）；驱动欠款/应退与状态。 */
+  /** 到期应收：截至今日按自然月期初到期的应收；手工与历史合同等于合同应收。 */
+  due_receivable: number;
+  /** 租金净收（不含押金）；驱动欠款/预收/应退与状态。 */
   rent_received: number;
   /** 押金净收（单独统计，不并入应收）。 */
   deposit_received: number;
-  /** 应补缴 = max(0, 应收 − 租金净收)。 */
+  /** 欠款 = max(0, 到期应收 − 租金净收)；未来未到期租金不计入。 */
   outstanding: number;
-  /** 应退 = max(0, 租金净收 − 应收)。 */
+  /** 预收 = 租金净收超过到期应收但未超过合同应收的部分；多收应退时预收为 0。 */
+  prepaid: number;
+  /** 应退 = max(0, 租金净收 − 合同应收)。 */
   overpaid: number;
   state: PaymentState;
 }

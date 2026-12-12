@@ -32,11 +32,17 @@ export interface ContractPerformance {
   payment_summary: PaymentSummary;
 }
 
-/** 汇总金额：前三项按 year/q 范围内的合同求和；在租月租金是资产档案口径。 */
+/** 汇总金额：各金额按 year/q 范围内的合同求和；在租月租金是资产档案口径。 */
 export interface PerformanceAmounts {
+  /** 合同应收（合同金额或终止结算额）合计。 */
   receivable: number;
+  /** 到期应收（截至今日已到期部分）合计。 */
+  due_receivable: number;
   received: number;
+  /** 欠款总额：只汇总到期未收部分。 */
   outstanding: number;
+  /** 预收总额：已收超过到期但未超过合同的部分。 */
+  prepaid: number;
   deposit_received: number;
   /** 在租资产月租金合计（A 月租 / B 日租×当月天数 / C 年租÷12）。 */
   rented_monthly_rent: number;

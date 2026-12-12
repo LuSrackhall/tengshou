@@ -159,7 +159,7 @@ export interface ContractDetail {
   signatures: Signature[];
   seals: Seal[];
   documents: OutputDocument[];
-  /** 收款摘要（S4，随详情返回）：应收/已收/欠款/应退/押金已收与收款状态。 */
+  /** 收款摘要（S4/S5，随详情返回）：合同应收/到期应收/已收/欠款/预收/应退/押金已收与收款状态。 */
   payment_summary: PaymentSummary;
   /** 该合同的收据列表（最新在前，含作废）；可能为 null，展示用 ?? [] 兜底。 */
   payments: PaymentView[];

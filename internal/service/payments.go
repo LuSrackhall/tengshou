@@ -271,14 +271,14 @@ func (s *Service) GetPayment(ctx context.Context, id string) (model.PaymentView,
 // PaymentSummaryForContract derives the collection state of one contract
 // (PAY-5). The terminate dialog and the collection tab share this口径.
 func (s *Service) PaymentSummaryForContract(ctx context.Context, contractID string) (model.PaymentSummary, error) {
-	summary, err := s.rd.PaymentSummaryForContract(ctx, contractID)
+	contract, err := s.rd.GetContract(ctx, contractID)
 	if err != nil {
 		if isNotFound(err) {
 			return model.PaymentSummary{}, business("not_found", "合同不存在")
 		}
 		return model.PaymentSummary{}, err
 	}
-	return summary, nil
+	return s.paymentSummaryForContract(ctx, contract, s.now().UTC())
 }
 
 // allocateReceiptNo picks the next receipt number of the current book. The

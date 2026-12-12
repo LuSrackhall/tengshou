@@ -338,7 +338,7 @@ func (s *Server) handleAppContractYears(w http.ResponseWriter, r *http.Request) 
 }
 
 func (s *Server) handleAppGetContract(w http.ResponseWriter, r *http.Request) {
-	detail, err := s.opts.Reader.GetContractDetail(r.Context(), r.PathValue("id"))
+	detail, err := s.contractDetail(r.Context(), r.PathValue("id"))
 	if errors.Is(err, store.ErrNotFound) {
 		writeError(w, http.StatusNotFound, "not_found", "contract not found")
 		return

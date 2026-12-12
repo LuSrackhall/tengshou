@@ -75,13 +75,17 @@ const {
       </button>
     </div>
     <div class="contract-payments-summary" id="contractPaymentSummary">
-      <span>应收 ¥{{ amountText(summary.receivable) }}</span>
+      <span>应收（合同）¥{{ amountText(summary.receivable) }}</span>
+      <span>到期应收 ¥{{ amountText(summary.due_receivable) }}</span>
       <span>已收（租金）¥{{ amountText(summary.rent_received) }}</span>
       <span v-if="summary.outstanding > 0" class="pay-due">
         欠款 ¥{{ amountText(summary.outstanding) }}
       </span>
       <span v-else-if="summary.overpaid > 0" class="pay-refund">
         应退 ¥{{ amountText(summary.overpaid) }}
+      </span>
+      <span v-else-if="summary.prepaid > 0" class="pay-prepaid">
+        预收 ¥{{ amountText(summary.prepaid) }}
       </span>
       <span v-else class="pay-settled">已结清</span>
       <span>押金已收 ¥{{ amountText(summary.deposit_received) }}</span>
@@ -194,6 +198,10 @@ const {
   font-weight: 600;
 }
 .contract-payments-summary .pay-refund {
+  color: var(--warn);
+  font-weight: 600;
+}
+.contract-payments-summary .pay-prepaid {
   color: var(--warn);
   font-weight: 600;
 }

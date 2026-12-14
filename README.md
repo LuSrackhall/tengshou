@@ -243,6 +243,7 @@ go vet ./internal/... ./cmd/tengshou-cli ./tools/...
 ```
 cmd/tengshou/           Wails v3 桌面壳
 cmd/tengshou-cli/       无界面命令行
+assets/brand/           品牌图标源（「一笔回环」SVG、.ico、1024 PNG）
 internal/app/           资源装配
 internal/config/        配置与数据目录
 internal/store/         SQLite、迁移、只读查询

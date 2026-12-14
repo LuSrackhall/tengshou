@@ -9,7 +9,7 @@ import (
 	"strings"
 )
 
-//go:embed web/app/index.html web/app/app.css web/app/vendor/pdfjs/pdf.min.js web/app/vendor/pdfjs/pdf.worker.min.js all:web/app/dist
+//go:embed web/app/index.html web/app/app.css web/app/favicon.svg web/app/vendor/pdfjs/pdf.min.js web/app/vendor/pdfjs/pdf.worker.min.js all:web/app/dist
 var appFS embed.FS
 
 // appDistFS 是 Vite 构建产物目录（frontend/ → web/app/dist）。入库的

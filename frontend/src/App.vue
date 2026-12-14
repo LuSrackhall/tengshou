@@ -98,6 +98,19 @@ onBeforeUnmount(() => {
 <template>
   <header class="topbar">
     <div class="brand">
+      <span class="brand-mark" data-brand-mark aria-hidden="true">
+        <svg viewBox="0 0 1024 1024" xmlns="http://www.w3.org/2000/svg">
+          <rect width="1024" height="1024" rx="232" fill="#1f6f4a" />
+          <path
+            d="M512 810 C302 810 220 600 300 430 C380 260 640 230 760 390 C860 520 800 700 640 700 C510 700 440 600 500 500 C560 400 660 440 690 510"
+            fill="none"
+            stroke="#f7f2e6"
+            stroke-width="76"
+            stroke-linecap="round"
+          />
+          <circle cx="690" cy="510" r="30" fill="#e8c66a" />
+        </svg>
+      </span>
       <h1>腾手</h1>
       <span class="tagline">合同数据录一次，台账、模板与导出共用</span>
     </div>

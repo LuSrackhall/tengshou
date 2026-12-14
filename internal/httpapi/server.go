@@ -209,6 +209,7 @@ func (s *Server) routes() {
 	m.HandleFunc("GET /", s.handleIndex)
 	m.HandleFunc("GET /app/", s.handleAppIndex)
 	m.HandleFunc("GET /app/app.css", s.handleAppAsset("app.css", "text/css; charset=utf-8"))
+	m.HandleFunc("GET /app/favicon.svg", s.handleAppAsset("favicon.svg", "image/svg+xml"))
 	m.HandleFunc("GET /app/vendor/pdf.min.js",
 		s.handleAppAsset("vendor/pdfjs/pdf.min.js", "application/javascript; charset=utf-8"))
 	m.HandleFunc("GET /app/vendor/pdf.worker.min.js",

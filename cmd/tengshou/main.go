@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/LuSrackhall/tengshou/internal/app"
+	"github.com/LuSrackhall/tengshou/internal/appicon"
 	"github.com/LuSrackhall/tengshou/internal/config"
 	"github.com/LuSrackhall/tengshou/internal/httpapi"
 	"github.com/LuSrackhall/tengshou/internal/mcpconn"
@@ -70,6 +71,7 @@ func run() error {
 	wailsApp := application.New(application.Options{
 		Name:        "腾手",
 		Description: "本地合同文书工具",
+		Icon:        appicon.PNG,
 		LogLevel:    slog.LevelInfo,
 		Assets: application.AssetOptions{
 			// 桌面窗口走 Wails 的进程内资产通道（不监听 TCP）。Wails v3 会给没有

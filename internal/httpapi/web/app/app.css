@@ -55,6 +55,8 @@ a { color: var(--accent); }
 }
 .brand { display: flex; align-items: baseline; gap: 12px; min-width: 220px; }
 .brand h1 { font-size: 22px; letter-spacing: .04em; }
+.brand-mark { display: inline-flex; width: 28px; height: 28px; flex: 0 0 auto; align-self: center; }
+.brand-mark svg { width: 100%; height: 100%; display: block; }
 .tagline { color: var(--muted); font-size: 13px; }
 .tabs { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
 /* 导航分组（te-zw0vr）：业务 / 配置 / 系统 三组各自成段，组名常显。 */

@@ -76,6 +76,23 @@ func TestAppIndexAndAssets(t *testing.T) {
 	if strings.Contains(string(body), "/app/app.js") {
 		t.Fatalf("app index still references retired app.js: %s", body)
 	}
+	// 品牌图标：favicon 指向独立 SVG 文件，不再内嵌 data URL 占位。
+	if !strings.Contains(string(body), `/app/favicon.svg`) {
+		t.Fatalf("app index missing /app/favicon.svg: %s", body)
+	}
+	if strings.Contains(string(body), "data:image/svg+xml") {
+		t.Fatalf("app index still uses inline data-url favicon: %s", body)
+	}
+	resp, body = f.get(t, "/app/favicon.svg", false)
+	if resp.StatusCode != 200 {
+		t.Fatalf("favicon status = %d", resp.StatusCode)
+	}
+	if ct := resp.Header.Get("Content-Type"); !strings.Contains(ct, "image/svg+xml") {
+		t.Fatalf("favicon content-type = %q", ct)
+	}
+	if !strings.Contains(string(body), "<svg") || !strings.Contains(string(body), "#1f6f4a") {
+		t.Fatalf("favicon body missing brand svg: %s", body)
+	}
 	csp := resp.Header.Get("Content-Security-Policy")
 	if !strings.Contains(csp, "script-src 'self'") {
 		t.Fatalf("app CSP = %q", csp)

@@ -10,6 +10,7 @@ import (
 	"net"
 	"os"
 	"os/signal"
+	"runtime"
 	"syscall"
 	"time"
 
@@ -20,6 +21,7 @@ import (
 	"github.com/LuSrackhall/tengshou/internal/mcpconn"
 	"github.com/LuSrackhall/tengshou/internal/version"
 	"github.com/wailsapp/wails/v3/pkg/application"
+	"github.com/wailsapp/wails/v3/pkg/events"
 )
 
 func main() {
@@ -68,10 +70,9 @@ func run() error {
 		a.Logger.Info("local service url", "url", u)
 	}
 
-	wailsApp := application.New(application.Options{
+	wailsOpts := application.Options{
 		Name:        "腾手",
 		Description: "本地合同文书工具",
-		Icon:        appicon.PNG,
 		LogLevel:    slog.LevelInfo,
 		Assets: application.AssetOptions{
 			// 桌面窗口走 Wails 的进程内资产通道（不监听 TCP）。Wails v3 会给没有
@@ -85,7 +86,18 @@ func run() error {
 		Mac: application.MacOptions{
 			ApplicationShouldTerminateAfterLastWindowClosed: true,
 		},
-	})
+	}
+	// macOS 27 裸二进制：Wails 在 startup 里设的 Options.Icon 会早于 NSApp
+	// finishLaunching 被丢掉（Dock tile 竞态），改在启动完成事件里 SetIcon。
+	if runtime.GOOS != "darwin" {
+		wailsOpts.Icon = appicon.PNG
+	}
+	wailsApp := application.New(wailsOpts)
+	if runtime.GOOS == "darwin" {
+		wailsApp.Event.OnApplicationEvent(events.Mac.ApplicationDidFinishLaunching, func(*application.ApplicationEvent) {
+			wailsApp.SetIcon(appicon.PNG)
+		})
+	}
 	wailsApp.Window.NewWithOptions(application.WebviewWindowOptions{
 		Title:  "腾手",
 		Width:  1080,

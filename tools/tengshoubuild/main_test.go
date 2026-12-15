@@ -37,3 +37,9 @@ func TestPackageWindowsZipUsage(t *testing.T) {
 		t.Fatalf("多余参数应给出用法，实际：%v", err)
 	}
 }
+
+func TestPackageMacOSAppUsage(t *testing.T) {
+	if err := run([]string{"package-macos-app", "a", "b"}); err == nil || !strings.Contains(err.Error(), "用法") {
+		t.Fatalf("多余参数应给出用法，实际：%v", err)
+	}
+}

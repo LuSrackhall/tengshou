@@ -824,9 +824,9 @@ jobs:
             "$RUNNER_TEMP/smoke-cli/tengshou-cli-darwin-arm64"
       - name: 打包（macOS）
         if: matrix.goos == 'darwin'
-        run: |
-          cd dist
-          tar -czf tengshou-darwin-arm64.tar.gz tengshou-darwin-arm64
+        env:
+          VERSION: ${{ github.ref_name }}
+        run: go run ./tools/tengshoubuild package-macos-app dist
       - name: 构建（Windows · Go 工具，与本地同一命令）
         if: matrix.goos == 'windows'
         env:
@@ -1024,6 +1024,32 @@ jobs:
           if got != expected:
               sys.exit(f"错误：Windows zip 内容不符：{got} != {expected}")
           print("Windows zip 内容校验通过：" + "、".join(got))
+          PY
+          # macOS tar 必须是标准 .app 包（Info.plist / 可执行文件 / 图标三件套）
+          # 并保留顶层 tengshou-darwin-arm64 兼容裸二进制。
+          python3 -I - <<'PY'
+          import plistlib
+          import sys
+          import tarfile
+
+          with tarfile.open("dist/tengshou-darwin-arm64.tar.gz", "r:gz") as tf:
+              members = tf.getmembers()
+              names = sorted(m.name for m in members if m.isfile())
+              expected = sorted([
+                  "腾手.app/Contents/Info.plist",
+                  "腾手.app/Contents/MacOS/tengshou",
+                  "腾手.app/Contents/Resources/AppIcon.icns",
+                  "tengshou-darwin-arm64",
+              ])
+              if names != expected:
+                  sys.exit(f"错误：macOS tar 内容不符：{names} != {expected}")
+              if not (tf.getmember("腾手.app/Contents/MacOS/tengshou").mode & 0o111):
+                  sys.exit("错误：macOS .app 可执行文件无执行位")
+              plist = plistlib.loads(tf.extractfile("腾手.app/Contents/Info.plist").read())
+          for key in ("CFBundleExecutable", "CFBundleIconFile"):
+              if key not in plist:
+                  sys.exit(f"错误：macOS Info.plist 缺 {key}")
+          print("macOS .app 包校验通过：" + "、".join(names))
           PY
           # 教程包必须恰好包含教程 HTML、录像、示例 PDF 与 SHA256SUMS，
           # 且 SHA256SUMS 与包内文件真实一致。

@@ -187,6 +187,7 @@ go run ./tools/tengshoubuild build              # 当前平台：dist/tengshou +
 go run ./tools/tengshoubuild build cli          # 只构建 CLI
 go run ./tools/tengshoubuild build -goos windows -goarch amd64  # Windows 目标（GUI/控制台子系统同一处收口）
 go run ./tools/tengshoubuild package-windows-zip dist  # 用已构建的 Windows 桌面 exe 打发布 zip
+go run ./tools/tengshoubuild package-macos-app dist  # 用已构建的 macOS 桌面二进制打 .app 包（腾手.app）
 go run ./tools/tengshoubuild smoke-mcp dist/tengshou dist/tengshou-cli  # stdio MCP 发布形态冒烟
 go run ./tools/tengshoubuild release-plan --tag v0.1.0  # 按版本号推导发布资产清单（正式/预发布）
 ```
@@ -202,6 +203,10 @@ Windows 发布 zip 只含桌面客户端一个 exe（GUI + 内置 `mcp`），MCP
 在应用「设置 → MCP 接入」页内，不再附带说明文件或单独 CLI；完整 CLI 不随
 发布页分发，需要时用 `go run ./tools/tengshoubuild build` 从源码构建（或取
 CI 构建产物）。说明见 [docs/mcp.md](docs/mcp.md#windows-分发包说明)。
+
+macOS 的 `tengshou-darwin-arm64.tar.gz` 解压后是 `腾手.app` 应用包：双击
+`腾手.app` 由 Launch Services 启动，不再弹终端窗口；tar 顶层仍保留同字节的
+`tengshou-darwin-arm64`，供直接执行或 MCP 连接器使用。
 
 各平台 MCP 连接器形态：
 
@@ -243,7 +248,7 @@ go vet ./internal/... ./cmd/tengshou-cli ./tools/...
 ```
 cmd/tengshou/           Wails v3 桌面壳
 cmd/tengshou-cli/       无界面命令行
-assets/brand/           品牌图标源（「一笔回环」SVG、.ico、1024 PNG）
+assets/brand/           品牌图标源（「一笔回环」SVG、.ico、1024 PNG、.icns）
 internal/app/           资源装配
 internal/config/        配置与数据目录
 internal/store/         SQLite、迁移、只读查询

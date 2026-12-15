@@ -5,6 +5,7 @@
 //	go run ./tools/tengshoubuild build [-goos GOOS] [-goarch GOARCH] [desktop|cli|all]
 //	go run ./tools/tengshoubuild smoke-mcp <被测二进制> <tengshou-cli>
 //	go run ./tools/tengshoubuild package-windows-zip [dist 目录]
+//	go run ./tools/tengshoubuild package-macos-app [dist 目录]
 //	go run ./tools/tengshoubuild release-plan [--tag vX.Y.Z]
 //
 // 历史背景：构建与冒烟曾由 build.sh / build-windows.ps1 /
@@ -24,6 +25,7 @@ const usage = `用法：
   go run ./tools/tengshoubuild build [-goos GOOS] [-goarch GOARCH] [desktop|cli|all]
   go run ./tools/tengshoubuild smoke-mcp <被测二进制> <tengshou-cli>
   go run ./tools/tengshoubuild package-windows-zip [dist 目录]
+  go run ./tools/tengshoubuild package-macos-app [dist 目录]
   go run ./tools/tengshoubuild release-plan [--tag vX.Y.Z]
 
 release-plan 环境变量：
@@ -60,6 +62,8 @@ func run(args []string) error {
 		return runSmokeMCP(args[1:])
 	case "package-windows-zip":
 		return runPackageWindowsZip(args[1:])
+	case "package-macos-app":
+		return runPackageMacOSApp(args[1:])
 	case "release-plan":
 		return runReleasePlan(args[1:])
 	case "-h", "--help", "help":

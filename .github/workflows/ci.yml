@@ -783,10 +783,12 @@ jobs:
           plan="$(go run ./tools/tengshoubuild release-plan --tag "$GITHUB_REF_NAME")"
           printf '%s\n' "$plan" >> "$GITHUB_OUTPUT"
           # softprops/action-gh-release 的 files 相对仓库根：把 planner 的
-          # dist 相对清单转成带 dist/ 前缀的第二个输出，资产清单仍只有一份。
+          # dist 相对清单转成带 dist/ 前缀的第二个输出。主门禁的 dist 不含
+          # macOS 三件（由 build-macos.yml 异步附加），这里必须过滤掉它们，
+          # 否则 fail_on_unmatched_files 会让发布直接失败。
           {
             echo 'release_paths<<EOF'
-            awk '/^release_files<<EOF$/{flag=1;next} flag&&/^EOF$/{exit} flag {print "dist/" $0}' <<< "$plan"
+            awk '/^release_files<<EOF$/{flag=1;next} flag&&/^EOF$/{exit} flag && $0 !~ /^(tengshou-darwin-arm64|tengshou-darwin-arm64\.tar\.gz|tengshou-acceptance-.*-macos-webkit\.zip)$/ {print "dist/" $0}' <<< "$plan"
             echo 'EOF'
           } >> "$GITHUB_OUTPUT"
       - name: 取回两端验收包（仅预发布）

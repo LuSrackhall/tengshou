@@ -280,6 +280,9 @@ jobs:
   attach:
     name: 附加 macOS 三件资产到同 commit 的 Release
     needs: [desktop, e2e]
+    # 只在 tag 触发时附加：main push 的 build-macos 只做异步校验，其产物
+    # VERSION=main（github.ref_name 非 tag），不能当发布资产传上去。
+    if: github.ref_type == 'tag'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4

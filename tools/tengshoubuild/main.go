@@ -6,7 +6,7 @@
 //	go run ./tools/tengshoubuild smoke-mcp <被测二进制> <tengshou-cli>
 //	go run ./tools/tengshoubuild package-windows-zip [dist 目录]
 //	go run ./tools/tengshoubuild package-macos-app [dist 目录]
-//	go run ./tools/tengshoubuild release-plan [--tag vX.Y.Z]
+//	go run ./tools/tengshoubuild release-plan [--tag vX.Y.Z] [--target all|macos]
 //
 // 历史背景：构建与冒烟曾由 build.sh / build-windows.ps1 /
 // smoke-mcp-desktop.sh / smoke-mcp-desktop.ps1 / package-windows-zip.sh 两套脚本
@@ -26,7 +26,7 @@ const usage = `用法：
   go run ./tools/tengshoubuild smoke-mcp <被测二进制> <tengshou-cli>
   go run ./tools/tengshoubuild package-windows-zip [dist 目录]
   go run ./tools/tengshoubuild package-macos-app [dist 目录]
-  go run ./tools/tengshoubuild release-plan [--tag vX.Y.Z]
+  go run ./tools/tengshoubuild release-plan [--tag vX.Y.Z] [--target all|macos]
 
 release-plan 环境变量：
   GITHUB_REF_NAME / VERSION   --tag 缺省时的版本 tag 来源（前者优先）

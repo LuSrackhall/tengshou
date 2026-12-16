@@ -1,7 +1,10 @@
 #!/usr/bin/env python3
-"""汇总三端业务验收工件为发布用验收包。
+"""汇总业务验收工件为发布用验收包。
 
-输入：从 main 上同一 commit 的 CI run 下载的三端工件目录
+默认处理三端（linux-chromium、macos-webkit、windows-chromium），可用
+--platforms 指定逗号分隔的平台子集（例如 --platforms macos-webkit）。
+
+输入：从 main 上同一 commit 的 CI run 下载的工件目录
 （<evidence-dir>/<platform>/）。每个平台包只保留四件套：
 业务验收报告.html、验收过程录像.webm、房屋租赁合同-已签字盖章.pdf 与
 SHA256SUMS；工件里重复的「腾手使用教程.html」不进入验收包（每端约省 12MB）。
@@ -25,6 +28,16 @@ import zipfile
 PLATFORMS = ("linux-chromium", "macos-webkit", "windows-chromium")
 KEEP_FILES = ("业务验收报告.html", "验收过程录像.webm", "房屋租赁合同-已签字盖章.pdf")
 SUMS_NAME = "SHA256SUMS"
+
+
+def parse_platforms(value):
+    selected = [item.strip() for item in value.split(",") if item.strip()]
+    if not selected:
+        raise argparse.ArgumentTypeError("平台列表不能为空")
+    unknown = [item for item in selected if item not in PLATFORMS]
+    if unknown:
+        raise argparse.ArgumentTypeError(f"未知平台：{', '.join(unknown)}")
+    return selected
 
 
 def file_digest(path):
@@ -69,14 +82,20 @@ def verify_package(zip_path, expected_sums):
 
 
 def main():
-    parser = argparse.ArgumentParser(description="汇总三端业务验收工件为发布用验收包")
+    parser = argparse.ArgumentParser(description="汇总业务验收工件为发布用验收包")
     parser.add_argument("--tag", required=True, help="版本 tag（与 Release 版本一致）")
-    parser.add_argument("--evidence-dir", required=True, help="含三端平台子目录的工件根目录")
+    parser.add_argument("--evidence-dir", required=True, help="含平台子目录的工件根目录")
     parser.add_argument("--out-dir", required=True, help="验收包输出目录")
+    parser.add_argument(
+        "--platforms",
+        default=",".join(PLATFORMS),
+        type=parse_platforms,
+        help="逗号分隔的平台列表（默认三端：linux-chromium,macos-webkit,windows-chromium）",
+    )
     args = parser.parse_args()
 
     os.makedirs(args.out_dir, exist_ok=True)
-    for platform in PLATFORMS:
+    for platform in args.platforms:
         path = build_package(args.tag, platform, args.evidence_dir, args.out_dir)
         print(f"已生成 {path}")
 

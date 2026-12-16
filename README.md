@@ -190,6 +190,7 @@ go run ./tools/tengshoubuild package-windows-zip dist  # 用已构建的 Windows
 go run ./tools/tengshoubuild package-macos-app dist  # 用已构建的 macOS 桌面二进制打 .app 包（腾手.app）
 go run ./tools/tengshoubuild smoke-mcp dist/tengshou dist/tengshou-cli  # stdio MCP 发布形态冒烟
 go run ./tools/tengshoubuild release-plan --tag v0.1.0  # 按版本号推导发布资产清单（正式/预发布）
+go run ./tools/tengshoubuild release-plan --tag v0.1.0 --target macos  # 只输出 macOS 三件资产清单（build-macos.yml 附加用）
 ```
 
 构建 / 冒烟 / 打包三端共用 `tools/tengshoubuild` 一个实现，不再维护
@@ -216,22 +217,25 @@ macOS 的 `tengshou-darwin-arm64.tar.gz` 解压后是 `腾手.app` 应用包：�
 | macOS | 桌面二进制 | 同一二进制带 `mcp` 参数 |
 | Linux | 仅 CLI（无桌面壳构建） | `tengshou-cli mcp` |
 
-GitHub Actions：
+GitHub Actions（主门禁 Windows/Linux；macOS 异步附加）：
 - push / PR：静态检查 + 单元与集成测试（含真实中文 PDF 生成）；
 - 剩余 shell 脚本静态检查：`bash -n` 与 CRLF 检查；仓库不再保留 `.ps1`；
-- 构建 Linux / macOS CLI 与 macOS / Windows 桌面壳（统一调用
-  `tools/tengshoubuild`），并在 linux（CLI 自连）、windows-latest（GUI
-  子系统）、macos-15 三端用发布形态二进制做 MCP stdio 管道冒烟；
+- 构建 Linux / macOS CLI 与 Windows 桌面壳（统一调用 `tools/tengshoubuild`），
+  并在 linux（CLI 自连）、windows-latest（GUI 子系统）两端用发布形态二进制
+  做 MCP stdio 管道冒烟；
+- `.github/workflows/build-macos.yml` 异步执行 macOS 桌面构建、WebKit E2E 与
+  macOS 验收包（按 commit SHA 追踪、concurrency 不取消旧运行），成功后把
+  macOS 三件资产附加到同 commit 的 Release；
 - `v*` 标签：发布资产按版本号（唯一事实源 = git tag，清单由
   `go run ./tools/tengshoubuild release-plan` 统一推导）分两档：
   - 正式版 `vX.Y.Z`：固定 5 个资产 = 4 个客户端资产（Windows zip、Windows
     桌面 exe、macOS 桌面二进制与 tar.gz）+ 1 个使用教程包（教程 HTML、过程
-    录像、示例 PDF 与 SHA256SUMS，由 CI 在 macOS 上真实运行自动生成）；
-  - 预发布 `vX.Y.Z-(alpha|beta|rc).N`：8 个资产 = 上述 5 个 + 三端各一个业务
+    录像、示例 PDF 与 SHA256SUMS，由 CI 在 Linux Chromium 上真实运行自动生成）；
+  - 预发布 `vX.Y.Z-(alpha|beta|rc).N`：8 个资产 = 上述 5 个 + 两端各一个业务
     验收包 `tengshou-acceptance-<tag>-<platform>.zip`（验收报告 HTML、过程
     录像、示例 PDF 与 SHA256SUMS）。验收包来自 main 上同一 commit 的 CI 工件
     （不重跑 E2E）；发布任务会等待该 run 全绿，把「打 tag 前 main 已全绿」
-    的发版前提变成机制。
+    的发版前提变成机制。macOS 三件资产由 `build-macos.yml` 成功后异步附加。
   完整 CLI 不进发布页，仅作为 CI 构建产物；Windows zip 与验收包由发布任务
   用同一套工具组装。
 

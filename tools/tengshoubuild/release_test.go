@@ -134,6 +134,46 @@ func TestReleasePlanOutputsGitHubFormat(t *testing.T) {
 	}
 }
 
+func TestMacOSReleaseFiles(t *testing.T) {
+	tag := "v0.2.0-alpha.37"
+	want := []string{
+		"tengshou-darwin-arm64",
+		"tengshou-darwin-arm64.tar.gz",
+		"tengshou-acceptance-" + tag + "-macos-webkit.zip",
+	}
+	if got := macOSReleaseFiles(tag); !slices.Equal(got, want) {
+		t.Fatalf("macOSReleaseFiles(%q) 不符：\n得到 %v\n期望 %v", tag, got, want)
+	}
+	// 正式版没有预发布验收包，只有两个 macOS 桌面文件。
+	if got := macOSReleaseFiles("v1.2.3"); !slices.Equal(got, []string{"tengshou-darwin-arm64", "tengshou-darwin-arm64.tar.gz"}) {
+		t.Fatalf("macOSReleaseFiles 正式版不符：%v", got)
+	}
+}
+
+func TestReleasePlanTargetMacOSOutputs(t *testing.T) {
+	plan, err := planRelease("v0.2.0-alpha.37")
+	if err != nil {
+		t.Fatalf("planRelease: %v", err)
+	}
+	want := strings.Join([]string{
+		"release_files<<EOF",
+		"tengshou-darwin-arm64",
+		"tengshou-darwin-arm64.tar.gz",
+		"tengshou-acceptance-v0.2.0-alpha.37-macos-webkit.zip",
+		"EOF",
+		"",
+	}, "\n")
+	if got := plan.macOSOutputs(); got != want {
+		t.Fatalf("macOSOutputs 不符：\n得到 %q\n期望 %q", got, want)
+	}
+}
+
+func TestRunReleasePlanRejectsUnknownTarget(t *testing.T) {
+	if err := runReleasePlan([]string{"--tag", "v0.2.0-alpha.37", "--target", "bogus"}); err == nil || !strings.Contains(err.Error(), "未知发布目标") {
+		t.Fatalf("未知发布目标应报错，实际：%v", err)
+	}
+}
+
 func TestResolveReleaseTag(t *testing.T) {
 	env := func(values map[string]string) func(string) string {
 		return func(key string) string { return values[key] }

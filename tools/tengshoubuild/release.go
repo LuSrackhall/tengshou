@@ -71,6 +71,35 @@ func planRelease(tag string) (releasePlan, error) {
 	return releasePlan{tag: tag, prerelease: prerelease, files: files}, nil
 }
 
+// macOSReleaseFiles 返回 build-macos.yml 异步附加的 macOS 资产：桌面二进制、
+// 桌面 .app tar 包与 macOS WebKit 业务验收包（仅预发布）。
+func macOSReleaseFiles(tag string) []string {
+	plan, err := planRelease(tag)
+	if err != nil {
+		return nil
+	}
+	var files []string
+	for _, file := range plan.files {
+		if file == "tengshou-darwin-arm64" || file == "tengshou-darwin-arm64.tar.gz" ||
+			strings.HasSuffix(file, "-macos-webkit.zip") {
+			files = append(files, file)
+		}
+	}
+	return files
+}
+
+// macOSOutputs 渲染 --target macos 的 GITHUB_OUTPUT 块（仅 release_files）。
+func (p releasePlan) macOSOutputs() string {
+	var b strings.Builder
+	b.WriteString("release_files<<EOF\n")
+	for _, file := range macOSReleaseFiles(p.tag) {
+		b.WriteString(file)
+		b.WriteString("\n")
+	}
+	b.WriteString("EOF\n")
+	return b.String()
+}
+
 // expectedTotal 返回 release job 断言的 dist 文件总数：正式 9，预发布 12。
 func (p releasePlan) expectedTotal() int {
 	if p.prerelease {
@@ -110,8 +139,9 @@ func runReleasePlan(args []string) error {
 	fs := flag.NewFlagSet("release-plan", flag.ContinueOnError)
 	fs.SetOutput(os.Stderr)
 	tagFlag := fs.String("tag", "", "版本 tag（默认读 GITHUB_REF_NAME / VERSION）")
+	targetFlag := fs.String("target", "all", "发布目标：all（完整清单，默认）或 macos（macOS 三件）")
 	fs.Usage = func() {
-		fmt.Fprintln(os.Stderr, "用法：go run ./tools/tengshoubuild release-plan [--tag vX.Y.Z]")
+		fmt.Fprintln(os.Stderr, "用法：go run ./tools/tengshoubuild release-plan [--tag vX.Y.Z] [--target all|macos]")
 	}
 	if err := fs.Parse(args); err != nil {
 		return err
@@ -127,7 +157,14 @@ func runReleasePlan(args []string) error {
 	if err != nil {
 		return err
 	}
-	fmt.Print(plan.outputs())
+	switch *targetFlag {
+	case "all":
+		fmt.Print(plan.outputs())
+	case "macos":
+		fmt.Print(plan.macOSOutputs())
+	default:
+		return fmt.Errorf("未知发布目标 %q（可选 all|macos）", *targetFlag)
+	}
 	kind := "正式"
 	if plan.prerelease {
 		kind = "预发布"

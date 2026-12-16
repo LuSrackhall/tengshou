@@ -231,7 +231,10 @@ Windows 预发布版提供一个分发包 `tengshou-windows-amd64.zip`，解压�
 | 预发布 `vX.Y.Z-(alpha\|beta\|rc).N` | 8 | 上述 5 个 + 三端各一个业务验收包 `tengshou-acceptance-<tag>-<platform>.zip`（验收报告 HTML、过程录像、示例 PDF 与 SHA256SUMS） |
 
 预发布验收包来自 main 上同一 commit 的 CI 工件，不重跑 E2E；发布任务会
-等待该 run 全绿，把「打 tag 前 main 已全绿」的发版前提变成机制。完整 CLI
+等待该 run 全绿，把「打 tag 前 main 已全绿」的发版前提变成机制。macOS 三件
+资产（`tengshou-darwin-arm64`、`tengshou-darwin-arm64.tar.gz`、
+`tengshou-acceptance-<tag>-macos-webkit.zip`）由 `.github/workflows/build-macos.yml`
+异步构建并附加到同 commit 的 Release，可能比主门禁的发布晚到。完整 CLI
 （`serve` / `backup` / `restore` / `demo` 等运维用途）**不进发布页**，需要
 时用 `go run ./tools/tengshoubuild build` 从源码构建，或从 CI 构建产物
 获取；Linux 用户没有桌面壳，只能以这种方式获得 CLI。客户只需要桌面 exe。
@@ -580,7 +583,7 @@ go test -count=1 ./internal/mcp/ -v
 验证 initialize、`tools/list`、只读与写工具，并锁定非回环地址拒绝——两个
 入口只有这一条实现。
 
-发布形态冒烟（CI 的 windows-latest 与 macos-15，二进制即发布形态；
+发布形态冒烟（CI 的 windows-latest 与 build-macos.yml 的 macos-15，二进制即发布形态；
 三端同一命令 `go run ./tools/tengshoubuild smoke-mcp <被测二进制> <tengshou-cli>`）：
 
 ```bash

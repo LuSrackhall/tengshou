@@ -1,14 +1,17 @@
 name: CI
 
 # 发版流程约束：只对已合入 main 且 main 上 CI 全绿的 commit 打 v* tag。
+# 本工作流是主门禁（Windows/Linux）；macOS 的桌面构建、WebKit E2E 与
+# macOS 验收包由 `.github/workflows/build-macos.yml` 异步执行并附加资产。
 # 发布资产由版本号（唯一事实源 = git tag）决定，清单统一由
 # `tengshoubuild release-plan` 推导：
 #   - 正式版 vX.Y.Z：5 个资产（4 个客户端 + 1 个教程包）；
 #   - 预发布 vX.Y.Z-(alpha|beta|rc).N：8 个资产（再加三端各一个验收包）。
 # 预发布验收包来自 main 上同一 commit 的 CI 工件（不重跑 E2E；job 会等待
-# 该 run 全绿，把「main 全绿」的发版前提变成机制）。验收 job 与三端构建
-# 并行，发版墙钟预计只多 1~2 分钟。
-# tag run 跳过单测与三端 E2E（同一 commit 已在 main 上验证），只保留
+# 该 run 全绿，把「main 全绿」的发版前提变成机制）。主门禁的 dist 不含
+# macOS 三件（由 build-macos.yml 成功后异步附加），发布断言按「必含子集 +
+# expected_total - 3」校验。
+# tag run 跳过单测与 E2E（同一 commit 已在 main 上验证），只保留
 # 前端构建 + CLI/桌面构建 + 教程 + 验收汇总 + 发布。
 on:
   push:
@@ -183,12 +186,12 @@ jobs:
   e2e:
     name: E2E 界面测试（${{ matrix.label }}）
     needs: frontend
-    # PR/main 保持全量三端覆盖；tag run 跳过（同 commit 已在 main 验证）。
+    # PR/main 保持 Windows/Linux 两端覆盖（macOS 异步见 build-macos.yml）；tag run 跳过（同 commit 已在 main 验证）。
     if: ${{ !startsWith(github.ref, 'refs/tags/v') }}
     runs-on: ${{ matrix.os }}
-    # 三端都安装 Word→PDF 转换器（Linux apt / Windows Chocolatey /
-    # macOS Homebrew cask），安装耗时 2–10 分钟（浏览器与安装包缓存命中后
-    # 显著缩短）；45 分钟上限只放宽时间，不降低任何测试内容。
+    # 两端都安装 Word→PDF 转换器（Linux apt / Windows Chocolatey），
+    # 安装耗时 2–10 分钟（浏览器与安装包缓存命中后显著缩短）；
+    # 45 分钟上限只放宽时间，不降低任何测试内容。
     timeout-minutes: 45
     strategy:
       fail-fast: false
@@ -204,11 +207,6 @@ jobs:
             artifact: windows-chromium
             cli: dist/tengshou-cli-windows-amd64.exe
             pw-dir: ~/AppData/Local/ms-playwright
-          - os: macos-15
-            label: macOS · WebKit
-            artifact: macos-webkit
-            cli: dist/tengshou-cli
-            pw-dir: ~/Library/Caches/ms-playwright
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
@@ -255,16 +253,6 @@ jobs:
           version="${version#*:}"
           test -n "$version"
           echo "version=$version" >> "$GITHUB_OUTPUT"
-      - name: 解析 LibreOffice 版本（macOS）
-        id: lo-macos
-        if: runner.os == 'macOS'
-        env:
-          HOMEBREW_NO_AUTO_UPDATE: "1"
-        run: |
-          set -euo pipefail
-          version="$(brew info --cask libreoffice --json=v2 | python3 -c 'import json,sys; print(json.load(sys.stdin)["casks"][0]["version"])')"
-          test -n "$version"
-          echo "version=$version" >> "$GITHUB_OUTPUT"
       - name: 解析 LibreOffice 版本（Windows）
         id: lo-windows
         if: runner.os == 'Windows'
@@ -282,17 +270,6 @@ jobs:
         with:
           path: ${{ runner.temp }}/libreoffice-debs
           key: libreoffice-linux-${{ steps.lo-linux.outputs.version }}
-      - name: 恢复 LibreOffice 安装包缓存（macOS）
-        id: lo-cache-macos
-        if: runner.os == 'macOS'
-        uses: actions/cache/restore@v4
-        continue-on-error: true
-        with:
-          # 安装步骤用独立的 HOMEBREW_CACHE，这里只缓存其中的下载包目录。
-          # brew 对 sha256 不匹配的缓存包只会报错退出、不会自动重新下载，
-          # 安装步骤在失败后清空 downloads 重试一次（见下方 macOS 安装步骤）。
-          path: ${{ runner.temp }}/homebrew-cache/downloads
-          key: libreoffice-macos-${{ steps.lo-macos.outputs.version }}
       - name: 恢复 LibreOffice 安装包缓存（Windows）
         id: lo-cache-windows
         if: runner.os == 'Windows'
@@ -389,68 +366,13 @@ jobs:
             }
             Set-Content -LiteralPath $manifest -Value $lines -Encoding ascii
           }
-      - name: 安装 LibreOffice（macOS，缓存命中时跳过下载）
-        if: runner.os == 'macOS'
-        env:
-          # runner 已预装 Homebrew；跳过一次自动更新，把时间留给 cask 安装。
-          HOMEBREW_NO_AUTO_UPDATE: "1"
-          # 独立的下载缓存目录，只存放本次安装的安装包，便于整体缓存复用。
-          HOMEBREW_CACHE: ${{ runner.temp }}/homebrew-cache
-          LO_VERSION: ${{ steps.lo-macos.outputs.version }}
-        run: |
-          set -euo pipefail
-          # 恢复的 Homebrew 下载缓存命中时跳过下载。brew 对 sha256 不匹配的
-          # 缓存包只报错退出、不会自动重新下载（2026-11 alpha.35 发版实证：
-          # 截断的 dmg 让 macOS job 永久失败），所以失败后清空下载缓存重试
-          # 一次——缓存损坏最多多一次下载，不会让 E2E 永久变红。
-          installed=false
-          for attempt in 1 2; do
-            if brew install --cask libreoffice; then
-              installed=true
-              break
-            fi
-            if [ "$attempt" -eq 2 ]; then
-              echo "错误：清空下载缓存重试后 brew 仍未能安装 LibreOffice" >&2
-              break
-            fi
-            echo "LibreOffice 安装失败，清空下载缓存后重试：$HOMEBREW_CACHE/downloads" >&2
-            rm -rf "${HOMEBREW_CACHE:?HOMEBREW_CACHE 未设置}/downloads"
-          done
-          if [ "$installed" != true ]; then
-            # 上游同版本重发布会让 cask 的 sha256 过期（2026-12 alpha.17 实证：
-            # libreoffice 26.8.3 arm 包重发布，官方 .sha256 与 cask 不一致，
-            # brew 只会报错）。兜底：下载官方 dmg 并用官方 .sha256 文件校验后
-            # 手动安装——仍做完整性校验，不跳过校验。
-            case "$(uname -m)" in
-              arm64) folder=aarch64 ;;
-              x86_64) folder=x86_64 ;;
-              *) echo "不支持的 macOS 架构：$(uname -m)" >&2; exit 1 ;;
-            esac
-            dmg="LibreOffice_${LO_VERSION}_MacOS_${folder}.dmg"
-            base="https://download.documentfoundation.org/libreoffice/stable/${LO_VERSION}/mac/${folder}"
-            tmp="$(mktemp -d)"
-            curl -fL --retry 3 --retry-delay 5 -o "$tmp/$dmg" "$base/$dmg"
-            curl -fL --retry 3 --retry-delay 5 -o "$tmp/$dmg.sha256" "$base/$dmg.sha256"
-            ( cd "$tmp" && shasum -a 256 -c "$dmg.sha256" )
-            hdiutil attach -nobrowse -quiet "$tmp/$dmg" -mountpoint "$tmp/mnt"
-            cp -R "$tmp/mnt/LibreOffice.app" /Applications/
-            hdiutil detach -quiet "$tmp/mnt"
-            rm -rf "$tmp"
-          fi
-          # 产品检测路径：internal/doctopdf/libreoffice.go 的 macOS 候选。
-          test -x "/Applications/LibreOffice.app/Contents/MacOS/soffice"
-      # macOS / Windows runner 不自带 ffmpeg；画中画合成需要带 overlay 滤镜与
+      # Windows runner 不自带 ffmpeg；画中画合成需要带 overlay 滤镜与
       # libvpx-vp9 的系统 ffmpeg（Playwright 自带的 ffmpeg 不满足，见
       # e2e/tests/support/business-video-pip.ts）。
       - name: 安装 ffmpeg（Windows，画中画合成）
         if: runner.os == 'Windows'
         shell: pwsh
         run: choco install ffmpeg -y --no-progress
-      - name: 安装 ffmpeg（macOS，画中画合成）
-        if: runner.os == 'macOS'
-        env:
-          HOMEBREW_NO_AUTO_UPDATE: "1"
-        run: brew install ffmpeg
       - name: 构建本端 tengshou-cli（与发布同一命令）
         env:
           CGO_ENABLED: "0"
@@ -467,10 +389,6 @@ jobs:
         if: runner.os == 'Windows'
         working-directory: e2e
         run: npx playwright install chromium
-      - name: 安装 Playwright 浏览器（macOS · WebKit）
-        if: runner.os == 'macOS'
-        working-directory: e2e
-        run: npx playwright install webkit
       # 缓存只在未命中时写入；保存失败不影响结论（并发 job 可能已写同 key）。
       - name: 保存 Playwright 浏览器缓存
         if: steps.pw-cache.outputs.cache-hit != 'true'
@@ -486,13 +404,6 @@ jobs:
         with:
           path: ${{ runner.temp }}/libreoffice-debs
           key: libreoffice-linux-${{ steps.lo-linux.outputs.version }}
-      - name: 保存 LibreOffice 安装包缓存（macOS）
-        if: runner.os == 'macOS' && steps.lo-cache-macos.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v4
-        continue-on-error: true
-        with:
-          path: ${{ runner.temp }}/homebrew-cache/downloads
-          key: libreoffice-macos-${{ steps.lo-macos.outputs.version }}
       - name: 保存 LibreOffice 安装包缓存（Windows）
         if: runner.os == 'Windows' && steps.lo-cache-windows.outputs.cache-hit != 'true'
         uses: actions/cache/save@v4
@@ -506,7 +417,7 @@ jobs:
           set -euo pipefail
           command -v ffmpeg
           ffmpeg -hide_banner -version | head -1
-          # 三端验收录像里手机侧过程必须以画中画出现：CI 明确要求系统 ffmpeg
+          # 验收录像里手机侧过程必须以画中画出现：CI 明确要求系统 ffmpeg
           # 可用（缺失时安装步骤已失败），这里再核对滤镜与编码器，避免产物
           # 静默降级成「只有内嵌播放器」。本地开发没有 ffmpeg 时仍可跑 E2E，
           # 报告会写明降级原因（business-video-pip.ts）。
@@ -522,7 +433,7 @@ jobs:
         working-directory: e2e
         env:
           TENGHSHOU_CLI: ${{ github.workspace }}/${{ matrix.cli }}
-          # 三端都已安装转换器：真实业务场景验收必须真实运行，
+          # 两端都已安装转换器：真实业务场景验收必须真实运行，
           # 转换器缺失时失败而不是静默跳过。
           E2E_REQUIRE_DOCX: "1"
         run: npx playwright test
@@ -537,7 +448,7 @@ jobs:
           retention-days: 90
           include-hidden-files: true
           if-no-files-found: warn
-      - name: 上传业务验收报告与最终合同（三端各一份，用户可读）
+      - name: 上传业务验收报告与最终合同（两端各一份，用户可读）
         if: always()
         uses: actions/upload-artifact@v4
         with:
@@ -548,12 +459,12 @@ jobs:
           if-no-files-found: warn
 
   tutorial:
-    name: 生成使用教程包（macOS · WebKit）
+    name: 生成使用教程包（Linux · Chromium）
     # 只在发版标签上生成：教程包作为公开资产随版本发布（单平台即可）。
     # 与 e2e 矩阵共用同一套前端产物与发布形态 CLI，教程来自真实产品运行。
     if: startsWith(github.ref, 'refs/tags/v')
     needs: frontend
-    runs-on: macos-15
+    runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
@@ -585,77 +496,15 @@ jobs:
         uses: actions/cache/restore@v4
         continue-on-error: true
         with:
-          path: ~/Library/Caches/ms-playwright
+          path: ~/.cache/ms-playwright
           key: playwright-${{ runner.os }}-${{ steps.pw-version.outputs.version }}
-      - name: 解析 LibreOffice 版本（macOS）
-        id: lo-macos
-        env:
-          HOMEBREW_NO_AUTO_UPDATE: "1"
+      - name: 安装中文字体与 LibreOffice（Linux）
         run: |
           set -euo pipefail
-          version="$(brew info --cask libreoffice --json=v2 | python3 -c 'import json,sys; print(json.load(sys.stdin)["casks"][0]["version"])')"
-          test -n "$version"
-          echo "version=$version" >> "$GITHUB_OUTPUT"
-      - name: 恢复 LibreOffice 安装包缓存（macOS）
-        id: lo-cache-macos
-        uses: actions/cache/restore@v4
-        continue-on-error: true
-        with:
-          # 安装步骤用独立的 HOMEBREW_CACHE，这里只缓存其中的下载包目录。
-          path: ${{ runner.temp }}/homebrew-cache/downloads
-          key: libreoffice-macos-${{ steps.lo-macos.outputs.version }}
-      - name: 安装 LibreOffice（macOS）
-        env:
-          HOMEBREW_NO_AUTO_UPDATE: "1"
-          HOMEBREW_CACHE: ${{ runner.temp }}/homebrew-cache
-          LO_VERSION: ${{ steps.lo-macos.outputs.version }}
-        run: |
-          set -euo pipefail
-          # 与 e2e job 相同：brew 不会自动重新下载 sha256 不匹配的缓存包，
-          # 安装失败后清空下载缓存重试一次，避免坏缓存让发版教程永久失败。
-          installed=false
-          for attempt in 1 2; do
-            if brew install --cask libreoffice; then
-              installed=true
-              break
-            fi
-            if [ "$attempt" -eq 2 ]; then
-              echo "错误：清空下载缓存重试后 brew 仍未能安装 LibreOffice" >&2
-              break
-            fi
-            echo "LibreOffice 安装失败，清空下载缓存后重试：$HOMEBREW_CACHE/downloads" >&2
-            rm -rf "${HOMEBREW_CACHE:?HOMEBREW_CACHE 未设置}/downloads"
-          done
-          if [ "$installed" != true ]; then
-            # 与 e2e job 相同：上游同版本重发布会让 cask sha256 过期，
-            # 兜底下载官方 dmg 并用官方 .sha256 校验后手动安装（仍做完整性校验）。
-            case "$(uname -m)" in
-              arm64) folder=aarch64 ;;
-              x86_64) folder=x86_64 ;;
-              *) echo "不支持的 macOS 架构：$(uname -m)" >&2; exit 1 ;;
-            esac
-            dmg="LibreOffice_${LO_VERSION}_MacOS_${folder}.dmg"
-            base="https://download.documentfoundation.org/libreoffice/stable/${LO_VERSION}/mac/${folder}"
-            tmp="$(mktemp -d)"
-            curl -fL --retry 3 --retry-delay 5 -o "$tmp/$dmg" "$base/$dmg"
-            curl -fL --retry 3 --retry-delay 5 -o "$tmp/$dmg.sha256" "$base/$dmg.sha256"
-            ( cd "$tmp" && shasum -a 256 -c "$dmg.sha256" )
-            hdiutil attach -nobrowse -quiet "$tmp/$dmg" -mountpoint "$tmp/mnt"
-            cp -R "$tmp/mnt/LibreOffice.app" /Applications/
-            hdiutil detach -quiet "$tmp/mnt"
-            rm -rf "$tmp"
-          fi
-          # 产品检测路径：internal/doctopdf/libreoffice.go 的 macOS 候选。
-          test -x "/Applications/LibreOffice.app/Contents/MacOS/soffice"
-      # 教程录像同样要把手机侧录像合成进主录像画中画（te-fp48w）。
-      - name: 安装并检查 ffmpeg（画中画合成）
-        env:
-          HOMEBREW_NO_AUTO_UPDATE: "1"
-        run: |
-          set -euo pipefail
-          if ! command -v ffmpeg >/dev/null 2>&1; then
-            brew install ffmpeg
-          fi
+          sudo apt-get update
+          sudo apt-get install -y fonts-arphic-uming fonts-noto-cjk libreoffice-writer ffmpeg
+          echo "TENGHSHOU_FONT=/usr/share/fonts/truetype/arphic/uming.ttc" >> "$GITHUB_ENV"
+          # 教程录像同样要把手机侧录像合成进主录像画中画（te-fp48w）。
           ffmpeg -hide_banner -version | head -1
           ffmpeg -hide_banner -filters 2>/dev/null | grep -q ' overlay ' || {
             echo "错误：ffmpeg 缺少 overlay 滤镜，无法合成手机侧画中画" >&2
@@ -669,26 +518,19 @@ jobs:
         env:
           CGO_ENABLED: "0"
         run: go run ./tools/tengshoubuild build cli
-      - name: 安装 E2E 依赖与 WebKit
+      - name: 安装 E2E 依赖与 Chromium
         working-directory: e2e
         run: |
           npm ci
-          npx playwright install webkit
+          npx playwright install --with-deps chromium
       # 与 e2e 矩阵共用同一缓存 key：tag run 填充的缓存供后续 main/PR 使用。
       - name: 保存 Playwright 浏览器缓存
         if: steps.pw-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@v4
         continue-on-error: true
         with:
-          path: ~/Library/Caches/ms-playwright
+          path: ~/.cache/ms-playwright
           key: playwright-${{ runner.os }}-${{ steps.pw-version.outputs.version }}
-      - name: 保存 LibreOffice 安装包缓存（macOS）
-        if: steps.lo-cache-macos.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v4
-        continue-on-error: true
-        with:
-          path: ${{ runner.temp }}/homebrew-cache/downloads
-          key: libreoffice-macos-${{ steps.lo-macos.outputs.version }}
       - name: 生成使用教程（慢速高清录制 + 章节标题卡）
         working-directory: e2e
         env:
@@ -696,6 +538,7 @@ jobs:
           E2E_REQUIRE_DOCX: "1"
           # 教程录制模式：slowMo 0.5s、点击圆点 + 波纹、每步 1 秒章节卡。
           E2E_TUTORIAL: "1"
+          E2E_BROWSER: chromium
         run: npx playwright test business-acceptance.spec.ts
       - name: 打包教程包（HTML + 录像 + 示例 PDF + SHA256SUMS）
         working-directory: e2e/test-results/business-acceptance
@@ -785,9 +628,6 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - os: macos-15
-            goos: darwin
-            goarch: arm64
           - os: windows-latest
             goos: windows
             goarch: amd64
@@ -803,30 +643,6 @@ jobs:
         with:
           name: frontend-dist
           path: internal/httpapi/web/app/dist
-      - name: vet 桌面壳（cgo）
-        if: matrix.goos == 'darwin'
-        run: go vet ./cmd/tengshou
-      - name: 构建（macOS · Go 工具，与本地同一命令）
-        if: matrix.goos == 'darwin'
-        env:
-          CGO_ENABLED: "1"
-          VERSION: ${{ github.ref_name }}
-          NAME_SUFFIX: -darwin-arm64
-        run: |
-          go run ./tools/tengshoubuild build -goos darwin -goarch arm64 desktop
-          # 冒烟用的同版 CLI 单独放临时目录，避免混入发布资产。
-          OUT="$RUNNER_TEMP/smoke-cli" go run ./tools/tengshoubuild build -goos darwin -goarch arm64 cli
-      - name: MCP stdio 冒烟（macOS 桌面二进制 + 管道）
-        if: matrix.goos == 'darwin'
-        run: |
-          go run ./tools/tengshoubuild smoke-mcp \
-            dist/tengshou-darwin-arm64 \
-            "$RUNNER_TEMP/smoke-cli/tengshou-cli-darwin-arm64"
-      - name: 打包（macOS）
-        if: matrix.goos == 'darwin'
-        env:
-          VERSION: ${{ github.ref_name }}
-        run: go run ./tools/tengshoubuild package-macos-app dist
       - name: 构建（Windows · Go 工具，与本地同一命令）
         if: matrix.goos == 'windows'
         env:
@@ -835,14 +651,6 @@ jobs:
       - name: MCP stdio 冒烟（Windows GUI 子系统 · 管道）
         if: matrix.goos == 'windows'
         run: go run ./tools/tengshoubuild smoke-mcp dist/tengshou-windows-amd64.exe dist/tengshou-cli-windows-amd64.exe
-      - uses: actions/upload-artifact@v4
-        if: matrix.goos == 'darwin'
-        with:
-          name: tengshou-desktop-darwin-arm64
-          path: |
-            dist/tengshou-darwin-arm64
-            dist/tengshou-darwin-arm64.tar.gz
-          if-no-files-found: error
       - uses: actions/upload-artifact@v4
         if: matrix.goos == 'windows'
         with:
@@ -900,14 +708,14 @@ jobs:
           done
           echo "错误：20 分钟内未等到 main 上同一 commit 的 CI 全绿（找不到 run 或未完成）；按发版规则不应打 tag；请 rerun main 后重跑本 job" >&2
           exit 1
-      - name: 下载三端业务验收工件（来自 main run，失败重试 3 次）
+      - name: 下载两端业务验收工件（来自 main run，失败重试 3 次）
         if: steps.plan.outputs.prerelease == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
           MAIN_RUN_ID: ${{ steps.main-run.outputs.run_id }}
         run: |
           set -euo pipefail
-          for platform in linux-chromium macos-webkit windows-chromium; do
+          for platform in linux-chromium windows-chromium; do
             ok=0
             for attempt in 1 2 3; do
               if gh run download "$MAIN_RUN_ID" -n "business-acceptance-$platform" -D "evidence/$platform"; then
@@ -929,8 +737,9 @@ jobs:
           python3 -I scripts/package-acceptance.py \
             --tag "$GITHUB_REF_NAME" \
             --evidence-dir evidence \
-            --out-dir acceptance
-      - name: 上传验收包（3 个 zip）
+            --out-dir acceptance \
+            --platforms linux-chromium,windows-chromium
+      - name: 上传验收包（2 个 zip）
         if: steps.plan.outputs.prerelease == 'true'
         uses: actions/upload-artifact@v4
         with:
@@ -943,8 +752,8 @@ jobs:
     # acceptance 在正式版只解析计划后绿色结束；用显式状态条件保证它不影响
     # release 运行，同时任一构建 / 验收失败仍会阻断发布。
     if: always() && startsWith(github.ref, 'refs/tags/v') && !cancelled() && !failure()
-    # tag run 不再等待单测（同 commit 在 main 上已全绿）；三端 E2E 也不在 tag 上运行。
-    # acceptance：预发布时提供三端验收包；正式版空跑。
+    # tag run 不再等待单测（同 commit 在 main 上已全绿）；E2E 也不在 tag 上运行。
+    # acceptance：预发布时提供两端验收包；正式版空跑。
     needs: [cli, desktop, tutorial, acceptance]
     runs-on: ubuntu-latest
     steps:
@@ -954,8 +763,9 @@ jobs:
           go-version-file: go.mod
           cache: true
       # 只取构建产物：frontend-dist 是 cli/desktop 的构建输入，不属于发布资产。
-      # dist 共 7 个下载文件（3 个 CLI + 4 个桌面文件），加 Windows 分发 zip 与
-      # 教程包共 9 个构建产物；发布页只上传客户端资产、教程包与（预发布）验收包。
+      # 主门禁的 dist：3 个 CLI + 2 个 Windows 桌面文件 + Windows 分发 zip + 教程包
+      # （预发布再加 2 个验收包）共 7 / 9 个构建产物；macOS 三件由 build-macos.yml
+      # 异步附加，不在这个 dist 里。
       - uses: actions/download-artifact@v4
         with:
           path: dist
@@ -973,13 +783,15 @@ jobs:
           plan="$(go run ./tools/tengshoubuild release-plan --tag "$GITHUB_REF_NAME")"
           printf '%s\n' "$plan" >> "$GITHUB_OUTPUT"
           # softprops/action-gh-release 的 files 相对仓库根：把 planner 的
-          # dist 相对清单转成带 dist/ 前缀的第二个输出，资产清单仍只有一份。
+          # dist 相对清单转成带 dist/ 前缀的第二个输出。主门禁的 dist 不含
+          # macOS 三件（由 build-macos.yml 异步附加），这里必须过滤掉它们，
+          # 否则 fail_on_unmatched_files 会让发布直接失败。
           {
             echo 'release_paths<<EOF'
-            awk '/^release_files<<EOF$/{flag=1;next} flag&&/^EOF$/{exit} flag {print "dist/" $0}' <<< "$plan"
+            awk '/^release_files<<EOF$/{flag=1;next} flag&&/^EOF$/{exit} flag && $0 !~ /^(tengshou-darwin-arm64|tengshou-darwin-arm64\.tar\.gz|tengshou-acceptance-.*-macos-webkit\.zip)$/ {print "dist/" $0}' <<< "$plan"
             echo 'EOF'
           } >> "$GITHUB_OUTPUT"
-      - name: 取回三端验收包（仅预发布）
+      - name: 取回两端验收包（仅预发布）
         if: steps.plan.outputs.prerelease == 'true'
         uses: actions/download-artifact@v4
         with:
@@ -996,16 +808,27 @@ jobs:
           EXPECTED_TOTAL: ${{ steps.plan.outputs.expected_total }}
         run: |
           set -euo pipefail
-          # dist 文件总数：正式 9 / 预发布 12（planner 的 expected_total）。
-          test "$(find dist -maxdepth 1 -type f | wc -l | tr -d ' ')" -eq "$EXPECTED_TOTAL"
           mapfile -t release_files < <(printf '%s\n' "$RELEASE_FILES")
-          # 发布清单：正式 5 项 / 预发布 8 项，全部来自 planner。
+          # 发布清单仍来自 planner：正式 5 项 / 预发布 8 项。
           if [ "$PRERELEASE" = "true" ]; then
             test "${#release_files[@]}" -eq 8
           else
             test "${#release_files[@]}" -eq 5
           fi
-          for f in "${release_files[@]}"; do test -f "dist/$f"; done
+          # 主门禁的 dist 不含 macOS 三件（由 build-macos.yml 异步附加）：断言
+          # 改为「必含子集」，除 macOS 三件外全部存在。
+          required_files=()
+          for f in "${release_files[@]}"; do
+            case "$f" in
+              tengshou-darwin-arm64|tengshou-darwin-arm64.tar.gz|tengshou-acceptance-*-macos-webkit.zip) ;;
+              *) required_files+=("$f") ;;
+            esac
+          done
+          for f in "${required_files[@]}"; do test -f "dist/$f"; done
+          # dist 文件数 == expected_total - 3（预发布；正式版减 2 个 macOS 桌面文件）：
+          # 扣掉 planner 清单里本轮不产出的 macOS 件数。
+          macos_count=$(printf '%s\n' "${release_files[@]}" | grep -Ec '^(tengshou-darwin-arm64|tengshou-darwin-arm64\.tar\.gz|tengshou-acceptance-.*-macos-webkit\.zip)$' || true)
+          test "$(find dist -maxdepth 1 -type f | wc -l | tr -d ' ')" -eq "$((EXPECTED_TOTAL - macos_count))"
           if printf '%s\n' "${release_files[@]}" | grep -q 'tengshou-cli'; then
             echo "错误：发布清单不得包含 CLI" >&2
             exit 1
@@ -1024,32 +847,6 @@ jobs:
           if got != expected:
               sys.exit(f"错误：Windows zip 内容不符：{got} != {expected}")
           print("Windows zip 内容校验通过：" + "、".join(got))
-          PY
-          # macOS tar 必须是标准 .app 包（Info.plist / 可执行文件 / 图标三件套）
-          # 并保留顶层 tengshou-darwin-arm64 兼容裸二进制。
-          python3 -I - <<'PY'
-          import plistlib
-          import sys
-          import tarfile
-
-          with tarfile.open("dist/tengshou-darwin-arm64.tar.gz", "r:gz") as tf:
-              members = tf.getmembers()
-              names = sorted(m.name for m in members if m.isfile())
-              expected = sorted([
-                  "腾手.app/Contents/Info.plist",
-                  "腾手.app/Contents/MacOS/tengshou",
-                  "腾手.app/Contents/Resources/AppIcon.icns",
-                  "tengshou-darwin-arm64",
-              ])
-              if names != expected:
-                  sys.exit(f"错误：macOS tar 内容不符：{names} != {expected}")
-              if not (tf.getmember("腾手.app/Contents/MacOS/tengshou").mode & 0o111):
-                  sys.exit("错误：macOS .app 可执行文件无执行位")
-              plist = plistlib.loads(tf.extractfile("腾手.app/Contents/Info.plist").read())
-          for key in ("CFBundleExecutable", "CFBundleIconFile"):
-              if key not in plist:
-                  sys.exit(f"错误：macOS Info.plist 缺 {key}")
-          print("macOS .app 包校验通过：" + "、".join(names))
           PY
           # 教程包必须恰好包含教程 HTML、录像、示例 PDF 与 SHA256SUMS，
           # 且 SHA256SUMS 与包内文件真实一致。
@@ -1099,8 +896,8 @@ jobs:
           ]
           expected = sorted(files + ["SHA256SUMS"])
           paths = sorted(glob.glob("dist/tengshou-acceptance-*.zip"))
-          if len(paths) != 3:
-              sys.exit(f"错误：应恰有 3 个验收包，实际 {len(paths)} 个")
+          if len(paths) != 2:
+              sys.exit(f"错误：应恰有 2 个验收包，实际 {len(paths)} 个")
           for zip_path in paths:
               with zipfile.ZipFile(zip_path) as z:
                   names = sorted(z.namelist())

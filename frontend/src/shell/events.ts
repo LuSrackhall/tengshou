@@ -10,6 +10,7 @@ export const DATA_CHANGED_EVENT = "tengshou:data-changed";
 export const CHANGE_EVENT = "tengshou:change";
 export const TAB_CHANGE_EVENT = "tengshou:tab-change";
 export const OPEN_CONTRACT_FORM_EVENT = "tengshou:open-contract-form";
+export const OPEN_NEW_PAYMENT_FORM_EVENT = "tengshou:open-new-payment-form";
 export const OPEN_BATCH_GENERATE_EVENT = "tengshou:open-batch-generate";
 export const OPEN_TEMPLATE_EDITOR_EVENT = "tengshou:open-template-editor";
 export const OPEN_TEMPLATE_IMPORT_EVENT = "tengshou:open-template-import";

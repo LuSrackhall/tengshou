@@ -13,7 +13,7 @@ import type {
   PaymentQuery,
   PaymentView,
 } from "../../api/types";
-import { errorMessage, toast } from "../../bridge/app";
+import { errorMessage, subscribeOpenNewPayment, toast } from "../../bridge/app";
 import PaymentFormDialog from "./PaymentFormDialog.vue";
 import ReceiptPrintDialog from "./ReceiptPrintDialog.vue";
 import {
@@ -36,6 +36,7 @@ const activeQuery = ref("");
 
 let loadSeq = 0;
 let reloadTimer: ReturnType<typeof setTimeout> | undefined;
+let unsubOpenNewPayment: (() => void) | null = null;
 
 const summary = computed(() => {
   const parts = [`共 ${total.value} 张收据`];
@@ -141,9 +142,14 @@ watch(search, () => {
 
 onMounted(() => {
   void fetchData();
+  unsubOpenNewPayment = subscribeOpenNewPayment(() => {
+    openCreate();
+  });
 });
 
 onBeforeUnmount(() => {
+  unsubOpenNewPayment?.();
+  unsubOpenNewPayment = null;
   if (reloadTimer !== undefined) {
     clearTimeout(reloadTimer);
     reloadTimer = undefined;

@@ -25,6 +25,7 @@ test.describe("顶栏导航分组", () => {
     await expect(groups.nth(2)).toContainText("系统");
 
     await expect(groups.nth(0).locator("button")).toHaveText([
+      "工作台",
       "合同台账",
       "履约看板",
       "收款",
@@ -103,7 +104,9 @@ test.describe("顶栏导航分组", () => {
 
     // 常驻 tab 逐一点击：对应视图与按钮都必须获得 active。
     const tabIds = [
+      "home",
       "contracts",
+      "dashboard",
       "payments",
       "parties",
       "assets",

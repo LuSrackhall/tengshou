@@ -132,6 +132,11 @@ test.describe("合同表单分组", () => {
 
     await page.goto(`${app.baseURL}/app/`, { waitUntil: "domcontentloaded" });
     await expect(page.locator("#tabs")).toBeVisible();
+    // 等 bootstrap 落定：全新数据目录会自动切到新手引导，避免点击抢在
+    // 自动切换前面被覆盖（与 realtime-fallback 用例同一处理）。
+    await expect(page.locator("#meta")).toContainText("相对方", {
+      timeout: 15_000,
+    });
     const dialog = await openNewContract(page);
 
     await test.step("分区按预设顺序出现，全部默认展开", async () => {

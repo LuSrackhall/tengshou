@@ -25,6 +25,7 @@ import {
   OPEN_BATCH_GENERATE_EVENT,
   OPEN_CONTRACT_FORM_EVENT,
   OPEN_EXCEL_IMPORT_EVENT,
+  OPEN_NEW_PAYMENT_FORM_EVENT,
   OPEN_TEMPLATE_EDITOR_EVENT,
   OPEN_TEMPLATE_IMPORT_EVENT,
   TAB_CHANGE_EVENT,
@@ -147,6 +148,18 @@ export function openContractFormForParty(party: PartyRef): void {
 /** 历史合同的「查看 / 续签」：打开合同表单并可选续签草稿。 */
 export function openContractFormForHistory(contract: Contract, renew: boolean): void {
   openContractForm(contract, { renew });
+}
+
+/** 打开「记一笔收款」表单：由收款 Tab 监听事件后复用现有 openCreate。 */
+export function openNewPaymentForm(): void {
+  window.dispatchEvent(new CustomEvent(OPEN_NEW_PAYMENT_FORM_EVENT));
+}
+
+/** 订阅「打开记一笔收款表单」事件；返回取消订阅函数。 */
+export function subscribeOpenNewPayment(handler: () => void): () => void {
+  const listener = (): void => handler();
+  window.addEventListener(OPEN_NEW_PAYMENT_FORM_EVENT, listener);
+  return () => window.removeEventListener(OPEN_NEW_PAYMENT_FORM_EVENT, listener);
 }
 
 /** 打开批量生成对话框：由合同台账岛监听事件后渲染。 */

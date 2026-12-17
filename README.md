@@ -92,6 +92,7 @@ go run ./cmd/tengshou-cli demo --data-dir ./data
 ```bash
 go run ./cmd/tengshou-cli serve --data-dir ./data
 # 电脑浏览器打开 http://127.0.0.1:8765/app/
+# 打开即工作台：一屏签合同、记收款、看资产现状
 # 终端会列出本机 / 局域网地址与只读数据接口令牌
 ```
 
@@ -117,7 +118,8 @@ go run ./cmd/tengshou
 标定、样例预览、试生成与第一份合同。样例预览与试生成只使用示例数据，
 不写入台账、档案或生成记录，可放心试。引导完成后可从右上角「帮助」
 随时重新打开；不预置任何地方模板，全程不需要联网。细节见
-[docs/b8-onboarding.md](docs/b8-onboarding.md)。
+[docs/b8-onboarding.md](docs/b8-onboarding.md)。日常进入 `/app/` 打开即工作台
+（默认落地页）：一屏签合同、记收款、看资产现状。
 
 Excel 模板下载、导入与台账导出都在 `/app/` 的「合同台账」页；也可直接访问
 `/app/api/v1/excel/template` 与 `/app/api/v1/excel/ledger`（仅本机）。

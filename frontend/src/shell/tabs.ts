@@ -11,7 +11,7 @@
 import { ref } from "vue";
 import { TAB_CHANGE_EVENT } from "./events";
 
-export const currentTab = ref("contracts");
+export const currentTab = ref("home");
 
 export interface TabDefinition {
   id: string;
@@ -30,6 +30,7 @@ export const NAV_GROUPS: readonly NavGroup[] = [
     id: "business",
     label: "业务",
     tabs: [
+      { id: "home", label: "工作台" },
       { id: "contracts", label: "合同台账" },
       { id: "dashboard", label: "履约看板" },
       { id: "payments", label: "收款" },

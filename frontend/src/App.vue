@@ -17,6 +17,7 @@ import ContractsView from "./components/contracts/ContractsView.vue";
 import DashboardView from "./components/dashboard/DashboardView.vue";
 import DataSecurityView from "./components/data/DataSecurityView.vue";
 import FieldsView from "./components/fields/FieldsView.vue";
+import HomeView from "./components/home/HomeView.vue";
 import ExcelImportHost from "./components/imports/ExcelImportHost.vue";
 import OnboardingView from "./components/onboarding/OnboardingView.vue";
 import PartiesView from "./components/parties/PartiesView.vue";
@@ -163,6 +164,10 @@ onBeforeUnmount(() => {
   </header>
 
   <main>
+    <section id="view-home" class="view" :class="{ active: currentTab === 'home' }" aria-label="工作台">
+      <HomeView />
+    </section>
+
     <section id="view-contracts" class="view" :class="{ active: currentTab === 'contracts' }" aria-label="合同台账">
       <ContractsView />
     </section>

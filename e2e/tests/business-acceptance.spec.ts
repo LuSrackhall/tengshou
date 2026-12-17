@@ -205,7 +205,7 @@ test.describe("场景 C：真实业务场景验收（Word 合同 → 签字盖�
         testInfo,
         {
           action: "打开发布形态界面",
-          expected: "腾手合同台账正常打开，顶部标签栏与实时状态可见。",
+          expected: "腾手界面正常打开：日常打开即工作台（全新数据目录先进入新手引导），顶部标签栏与实时状态可见。",
         },
         async (frames) => {
           const response = await page.goto(`${app.baseURL}/app/`, {

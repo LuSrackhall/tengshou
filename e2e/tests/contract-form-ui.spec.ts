@@ -69,6 +69,11 @@ test.describe("场景 E：内联新建入口与最近使用", () => {
     const assetName = `E2E 内联房产 ${stamp}`;
 
     await page.goto(`${app.baseURL}/app/`, { waitUntil: "domcontentloaded" });
+    // 等 bootstrap 落定：全新数据目录会自动切到新手引导，避免点击抢在
+    // 自动切换前面被覆盖（与 realtime-fallback 用例同一处理）。
+    await expect(page.locator("#meta")).toContainText("相对方", {
+      timeout: 15_000,
+    });
     const dialog = await openNewContract(page);
     const partyField = dialog.locator('.picker-field[data-key="party_b"]');
     const assetField = dialog.locator('.picker-field[data-key="asset"]');

@@ -236,26 +236,70 @@ export function buildReportMarkdown(report, traceRows = []) {
   return lines.join("\n");
 }
 
-export async function callChatCompletion({ baseUrl, apiKey, model, messages, fetchImpl = fetch, timeoutMs = 180000 }) {
+export function buildStepUserMessage(step, panelText, screenshotDataUrl) {
+  return {
+    role: "user",
+    content: [
+      { type: "text", text: `第 ${step} 步的屏幕截图如下（页面文字：${panelText}）。请返回恰好一个 JSON 动作。` },
+      { type: "image_url", image_url: { url: screenshotDataUrl } },
+    ],
+  };
+}
+
+export function buildRequestMessages({ systemPrompt, history = [], step, panelText = "", screenshotDataUrl = "" }) {
+  return [{ role: "system", content: systemPrompt }, ...history, buildStepUserMessage(step, panelText, screenshotDataUrl)];
+}
+
+export function stepHistoryMessage(step, panelText = "") {
+  return { role: "user", content: `第 ${step} 步的屏幕截图已省略（页面文字：${String(panelText).slice(0, 500)}）。请返回恰好一个 JSON 动作。` };
+}
+
+export function isRetryableGatewayError(error) {
+  if (Number.isInteger(error?.status)) return error.status >= 500 || error.status === 429;
+  return ["TimeoutError", "AbortError", "TypeError"].includes(error?.name);
+}
+
+export async function callChatCompletion({
+  baseUrl,
+  apiKey,
+  model,
+  messages,
+  fetchImpl = fetch,
+  timeoutMs = 180000,
+  maxAttempts = 3,
+  retryDelayMs = 500,
+  sleepImpl = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+}) {
   const url = `${String(baseUrl).replace(/\/+$/, "")}/v1/chat/completions`;
-  const response = await fetchImpl(url, {
-    method: "POST",
-    headers: { "Content-Type": "application/json", Authorization: `Bearer ${apiKey}` },
-    body: JSON.stringify({ model, messages, temperature: 0 }),
-    signal: AbortSignal.timeout(timeoutMs),
-  });
-  const body = await response.text();
-  if (!response.ok) throw new Error(`magpie 网关请求失败（HTTP ${response.status}）：${body.slice(0, 500)}`);
-  let data;
-  try {
-    data = JSON.parse(body);
-  } catch {
-    throw new Error(`magpie 网关响应不是 JSON：${body.slice(0, 300)}`);
+  for (let attempt = 1; ; attempt++) {
+    try {
+      const response = await fetchImpl(url, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${apiKey}` },
+        body: JSON.stringify({ model, messages, temperature: 0 }),
+        signal: AbortSignal.timeout(timeoutMs),
+      });
+      const body = await response.text();
+      if (!response.ok) {
+        const error = new Error(`magpie 网关请求失败（HTTP ${response.status}）：${body.slice(0, 500)}`);
+        error.status = response.status;
+        throw error;
+      }
+      let data;
+      try {
+        data = JSON.parse(body);
+      } catch {
+        throw new Error(`magpie 网关响应不是 JSON：${body.slice(0, 300)}`);
+      }
+      const content = data?.choices?.[0]?.message?.content;
+      if (typeof content === "string") return content;
+      if (Array.isArray(content)) return content.map((part) => part?.text ?? "").join("");
+      throw new Error("magpie 网关响应缺少 choices[0].message.content");
+    } catch (error) {
+      if (attempt >= maxAttempts || !isRetryableGatewayError(error)) throw error;
+      await sleepImpl(retryDelayMs * 2 ** (attempt - 1));
+    }
   }
-  const content = data?.choices?.[0]?.message?.content;
-  if (typeof content === "string") return content;
-  if (Array.isArray(content)) return content.map((part) => part?.text ?? "").join("");
-  throw new Error("magpie 网关响应缺少 choices[0].message.content");
 }
 
 export function resolveCliPath(env = process.env) {
@@ -396,7 +440,8 @@ export async function runAgent(env = process.env) {
     await page.waitForLoadState("load").catch(() => {});
     await page.waitForTimeout(800);
 
-    const messages = [{ role: "system", content: buildSystemPrompt({ scenario, visitCount, journal: journalBefore }) }];
+    const systemPrompt = buildSystemPrompt({ scenario, visitCount, journal: journalBefore });
+    const history = [];
     let summary = "";
     let findings = [];
     let finished = false;
@@ -412,15 +457,19 @@ export async function runAgent(env = process.env) {
         panelText = (await page.locator("body").innerText()).replace(/\s+/g, " ").slice(0, 2000);
       } catch { /* 页面可能尚未渲染出文本 */ }
       const dataUrl = `data:image/png;base64,${shot.toString("base64")}`;
-      messages.push({
-        role: "user",
-        content: [
-          { type: "text", text: `第 ${step} 步的屏幕截图如下（页面文字：${panelText}）。请返回恰好一个 JSON 动作。` },
-          { type: "image_url", image_url: { url: dataUrl } },
-        ],
-      });
-      const raw = await callChatCompletion({ baseUrl, apiKey, model, messages });
-      messages.push({ role: "assistant", content: raw });
+      const messages = buildRequestMessages({ systemPrompt, history, step, panelText, screenshotDataUrl: dataUrl });
+      let raw;
+      try {
+        raw = await callChatCompletion({ baseUrl, apiKey, model, messages });
+      } catch (error) {
+        const row = { step, action: { action: "error" }, panelText, screenshot, error: String(error), url: page.url(), time: new Date().toISOString() };
+        traceRows.push(row);
+        await appendFile(tracePath, `${JSON.stringify(row)}\n`, "utf8");
+        history.push({ role: "user", content: `第 ${step} 步的模型请求失败，已跳过该步：${error.message}` });
+        continue;
+      }
+      history.push(stepHistoryMessage(step, panelText));
+      history.push({ role: "assistant", content: raw });
 
       let action;
       try {
@@ -429,7 +478,7 @@ export async function runAgent(env = process.env) {
         const row = { step, action: { action: "invalid" }, panelText, screenshot, error: String(error), url: page.url(), time: new Date().toISOString() };
         traceRows.push(row);
         await appendFile(tracePath, `${JSON.stringify(row)}\n`, "utf8");
-        messages.push({ role: "user", content: `上一条不是合法的 JSON 动作：${error.message}。请只返回一个 JSON 动作。` });
+        history.push({ role: "user", content: `上一条不是合法的 JSON 动作：${error.message}。请只返回一个 JSON 动作。` });
         continue;
       }
       const row = { step, action, panelText, screenshot, url: page.url(), time: new Date().toISOString() };
@@ -446,7 +495,7 @@ export async function runAgent(env = process.env) {
         await page.waitForTimeout(350);
       } catch (error) {
         row.error = String(error);
-        messages.push({ role: "user", content: `这个动作执行失败：${error.message}。可以换一个动作。` });
+        history.push({ role: "user", content: `这个动作执行失败：${error.message}。可以换一个动作。` });
       }
     }
 

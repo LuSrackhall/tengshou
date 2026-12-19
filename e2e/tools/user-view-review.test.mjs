@@ -9,12 +9,14 @@ import {
   MAX_STEPS_LIMIT,
   appendJournalEntry,
   buildReportMarkdown,
+  buildRequestMessages,
   buildSystemPrompt,
   callChatCompletion,
   countJournalRounds,
   normalizeFinding,
   parseActionResponse,
   parseBoundedInt,
+  stepHistoryMessage,
 } from "./user-view-agent.mjs";
 import {
   buildIssueBody,
@@ -223,6 +225,104 @@ test("网关调用：POST /v1/chat/completions 带 Bearer 与 model", async () =
   } finally {
     await server.close();
   }
+});
+
+test("多步 messages 只带当前步截图：历史截图 data URL 不残留", () => {
+  const firstShot = `data:image/png;base64,${"A".repeat(2048)}`;
+  const secondShot = `data:image/png;base64,${"B".repeat(2048)}`;
+  const history = [
+    stepHistoryMessage(1, "第一屏文字"),
+    { role: "assistant", content: '{"action":"click","x":1,"y":2}' },
+  ];
+  const messages = buildRequestMessages({ systemPrompt: "系统提示", history, step: 2, panelText: "第二屏文字", screenshotDataUrl: secondShot });
+  const serialized = JSON.stringify(messages);
+  assert.equal(serialized.includes(firstShot), false);
+  assert.equal(serialized.includes(secondShot), true);
+  assert.ok(serialized.includes("第一屏文字"));
+  const images = messages.flatMap((message) => Array.isArray(message.content) ? message.content.filter((part) => part.type === "image_url") : []);
+  assert.equal(images.length, 1);
+  assert.equal(images[0].image_url.url, secondShot);
+});
+
+test("请求体尺寸：20 步后仍 <1MB，不随步数线性累积截图", () => {
+  const shot = `data:image/png;base64,${"x".repeat(120 * 1024)}`;
+  const panel = "页面文字".repeat(100);
+  const history = [];
+  const sizes = [];
+  for (let step = 1; step <= 20; step++) {
+    const messages = buildRequestMessages({ systemPrompt: "S", history, step, panelText: panel, screenshotDataUrl: shot });
+    sizes.push(Buffer.byteLength(JSON.stringify({ model: "m", messages, temperature: 0 }), "utf8"));
+    history.push(stepHistoryMessage(step, panel), { role: "assistant", content: '{"action":"scroll","dy":100}' });
+  }
+  assert.ok(sizes[13] < 1_000_000, `第 14 步请求体 ${sizes[13]} 应小于 1MB`);
+  assert.ok(Math.max(...sizes) < 1_000_000);
+  assert.ok(sizes[19] < sizes[0] * 1.5, `文本摘要增长有限：${sizes[0]} -> ${sizes[19]}`);
+});
+
+test("网关 5xx 有限重试：失败两次后第三次成功", async () => {
+  let hits = 0;
+  const server = await withServer(async (req, res) => {
+    hits += 1;
+    await readBody(req);
+    if (hits < 3) {
+      res.writeHead(502, { "content-type": "text/plain" });
+      res.end("bad gateway");
+      return;
+    }
+    res.writeHead(200, { "content-type": "application/json" });
+    res.end(JSON.stringify({ choices: [{ message: { content: '{"action":"finish"}' } }] }));
+  });
+  try {
+    const content = await callChatCompletion({
+      baseUrl: server.url,
+      apiKey: "k",
+      model: "m",
+      messages: [{ role: "user", content: "hi" }],
+      retryDelayMs: 1,
+    });
+    assert.equal(content, '{"action":"finish"}');
+    assert.equal(hits, 3);
+  } finally {
+    await server.close();
+  }
+});
+
+test("网关重试边界：4xx 不重试；5xx 与网络错误有限重试后抛错", async () => {
+  let hits = 0;
+  const server = await withServer(async (req, res) => {
+    hits += 1;
+    await readBody(req);
+    res.writeHead(400, { "content-type": "text/plain" });
+    res.end("bad request");
+  });
+  try {
+    await assert.rejects(callChatCompletion({ baseUrl: server.url, apiKey: "k", model: "m", messages: [], retryDelayMs: 1 }), /HTTP 400/);
+    assert.equal(hits, 1);
+  } finally {
+    await server.close();
+  }
+  let flakyHits = 0;
+  const flakyServer = await withServer(async (req, res) => {
+    flakyHits += 1;
+    await readBody(req);
+    res.writeHead(503, { "content-type": "text/plain" });
+    res.end("unavailable");
+  });
+  try {
+    await assert.rejects(callChatCompletion({ baseUrl: flakyServer.url, apiKey: "k", model: "m", messages: [], retryDelayMs: 1 }), /HTTP 503/);
+    assert.equal(flakyHits, 3);
+  } finally {
+    await flakyServer.close();
+  }
+  let networkAttempts = 0;
+  await assert.rejects(
+    callChatCompletion({
+      baseUrl: "http://127.0.0.1:1", apiKey: "k", model: "m", messages: [], retryDelayMs: 1,
+      fetchImpl: async () => { networkAttempts += 1; throw new TypeError("fetch failed"); },
+    }),
+    /fetch failed/,
+  );
+  assert.equal(networkAttempts, 3);
 });
 
 test("workflow 与文档：workflow_dispatch、windows-latest、timeout 30、跨轮输入齐全", async () => {

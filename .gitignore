@@ -24,6 +24,10 @@ playwright-report/
 test-results/
 blob-report/
 
+# 用户视角体验评审本地运行产物（workflow 在 runner 生成）
+e2e/user-view-review-out/
+e2e/.user-view-state/
+
 # OS
 .DS_Store
 

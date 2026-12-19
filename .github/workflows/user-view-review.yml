@@ -1,0 +1,156 @@
+name: 用户视角体验评审
+
+# 用户视角体验评审：只手动触发，不是 CI 门禁。
+# 每次给一个场景（角色、背景、想办成的事），用户视角 agent 在 Windows runner
+# 上打开真实发布形态的腾手界面自由探索，把发现整理成 GitHub Issue 候选。
+# 不改 ci.yml，不进 required checks，不阻塞合并与发版。
+on:
+  workflow_dispatch:
+    inputs:
+      scenario:
+        description: 场景描述（角色、背景、想办成的事；只给场景，不给步骤）
+        required: true
+        type: string
+      max_steps:
+        description: 单轮最多探索步数（上限 100）
+        required: false
+        default: 60
+        type: number
+      max_issues:
+        description: 每轮最多提交的 Issue 数
+        required: false
+        default: 5
+        type: number
+      model:
+        description: 模型名（留空用仓库变量 MAGPIE_MODEL）
+        required: false
+        default: ""
+        type: string
+      seed:
+        description: 是否先用 tengshou-cli demo 预置示例数据
+        required: false
+        default: demo
+        type: choice
+        options:
+          - demo
+          - none
+      user_id:
+        description: 同一用户画像的 ID（跨轮次复用数据目录与 journal 记忆）
+        required: false
+        default: default
+        type: string
+      round:
+        description: 轮次编号（可选；留空按该 user_id 的 journal 自动计数）
+        required: false
+        default: ""
+        type: string
+
+concurrency:
+  group: user-view-review-${{ inputs.user_id }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  review:
+    name: 用户视角体验评审（Windows · Chromium）
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: |
+            frontend/package-lock.json
+            e2e/package-lock.json
+
+      - name: 构建前端（go:embed 需要）
+        working-directory: frontend
+        run: |
+          npm ci
+          npm run build
+
+      - name: 构建 tengshou-cli（与发布同一命令）
+        env:
+          CGO_ENABLED: "0"
+        run: go run ./tools/tengshoubuild build cli
+
+      - name: 安装 E2E 依赖
+        working-directory: e2e
+        run: npm ci
+
+      - name: 安装 Playwright 浏览器（chromium）
+        working-directory: e2e
+        run: npx playwright install chromium
+
+      - name: 准备用户状态目录
+        shell: pwsh
+        env:
+          USER_VIEW_STATE_DIR: ${{ github.workspace }}/e2e/.user-view-state/${{ inputs.user_id }}
+        run: |
+          New-Item -ItemType Directory -Force -Path $env:USER_VIEW_STATE_DIR | Out-Null
+
+      - name: 恢复用户状态缓存（user_id 跨轮记忆）
+        uses: actions/cache@v4
+        with:
+          path: e2e/.user-view-state/${{ inputs.user_id }}
+          key: user-view-state-${{ inputs.user_id }}
+
+      - name: 运行用户视角体验评审
+        env:
+          SCENARIO: ${{ inputs.scenario }}
+          MAX_STEPS: ${{ inputs.max_steps }}
+          MAX_ISSUES: ${{ inputs.max_issues }}
+          MODEL: ${{ inputs.model }}
+          SEED: ${{ inputs.seed }}
+          USER_ID: ${{ inputs.user_id }}
+          ROUND: ${{ inputs.round }}
+          USER_VIEW_STATE_DIR: ${{ github.workspace }}/e2e/.user-view-state/${{ inputs.user_id }}
+          USER_VIEW_OUT_DIR: ${{ github.workspace }}/e2e/user-view-review-out
+          TENGHSHOU_CLI: ${{ github.workspace }}/dist/tengshou-cli-windows-amd64.exe
+          MAGPIE_BASE_URL: ${{ vars.MAGPIE_BASE_URL }}
+          MAGPIE_MODEL: ${{ vars.MAGPIE_MODEL }}
+          MAGPIE_GATEWAY_KEY: ${{ secrets.MAGPIE_GATEWAY_KEY }}
+        run: node e2e/tools/user-view-agent.mjs
+
+      - name: 把发现提交为 GitHub Issue
+        env:
+          REPORT_PATH: ${{ github.workspace }}/e2e/user-view-review-out/report.json
+          ISSUES_PATH: ${{ github.workspace }}/e2e/user-view-review-out/issues.json
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          GITHUB_RUN_ID: ${{ github.run_id }}
+          GITHUB_SERVER_URL: ${{ github.server_url }}
+          MAX_ISSUES: ${{ inputs.max_issues }}
+        run: node e2e/tools/user-view-issue-reporter.mjs
+
+      - name: 写入 step summary（finding 数）
+        if: always()
+        shell: pwsh
+        run: |
+          $report = 'e2e/user-view-review-out/report.json'
+          if (Test-Path -LiteralPath $report) {
+            $data = Get-Content -LiteralPath $report -Raw -Encoding UTF8 | ConvertFrom-Json
+            $count = @($data.findings).Count
+            "用户视角体验评审发现数：$count" | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
+          }
+
+      - name: 上传用户视角体验评审 artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: user-view-review
+          path: e2e/user-view-review-out/
+          retention-days: 30
+          include-hidden-files: true
+          if-no-files-found: warn

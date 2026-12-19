@@ -1,0 +1,244 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { createServer } from "node:http";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
+
+import {
+  MAX_STEPS_LIMIT,
+  appendJournalEntry,
+  buildReportMarkdown,
+  buildSystemPrompt,
+  callChatCompletion,
+  countJournalRounds,
+  normalizeFinding,
+  parseActionResponse,
+  parseBoundedInt,
+} from "./user-view-agent.mjs";
+import {
+  buildIssueBody,
+  buildIssueTitle,
+  buildSearchQuery,
+  fingerprintFinding,
+  issueMarker,
+  reportFindings,
+} from "./user-view-issue-reporter.mjs";
+
+async function withServer(handler) {
+  const server = createServer((req, res) => {
+    Promise.resolve(handler(req, res)).catch((error) => {
+      res.writeHead(500, { "content-type": "text/plain" });
+      res.end(String(error));
+    });
+  });
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const { port } = server.address();
+  return { url: `http://127.0.0.1:${port}`, close: () => new Promise((resolve) => server.close(resolve)) };
+}
+
+async function readBody(req) {
+  let raw = "";
+  for await (const chunk of req) raw += chunk;
+  return raw ? JSON.parse(raw) : null;
+}
+
+test("系统提示：第一次用的普通用户 + 场景原文 + 可做动作，无步骤字段", () => {
+  const scenario = "我是第一次开店的王老板，想给新店办一份租赁合同。";
+  const prompt = buildSystemPrompt({ scenario, visitCount: 0 });
+  assert.ok(prompt.includes(scenario));
+  assert.match(prompt, /第一次使用/);
+  assert.match(prompt, /普通用户/);
+  assert.match(prompt, /你可以做的动作/);
+  for (const term of ["steps", "selector", "选择器", "data-testid", "预期答案"]) {
+    assert.equal(prompt.includes(term), false, `系统提示不应包含 ${term}`);
+  }
+  for (const action of ["click", "type", "key", "scroll", "finish"]) {
+    assert.ok(prompt.includes(`"${action}"`), `缺少动作 ${action}`);
+  }
+});
+
+test("长期用户记忆：之前来过 N 次时提示带上 journal", () => {
+  const prompt = buildSystemPrompt({ scenario: "续租场景", visitCount: 2, journal: "## 第 1 轮\n- 场景：上次的" });
+  assert.match(prompt, /你之前来过 2 次/);
+  assert.ok(prompt.includes("上次的"));
+});
+
+test("动作解析：纯 JSON 与代码围栏都能解析并校验字段", () => {
+  assert.deepEqual(parseActionResponse('{"action":"click","x":10,"y":20}'), { action: "click", x: 10, y: 20 });
+  assert.deepEqual(parseActionResponse('```json\n{"action":"type","text":"王小明"}\n```'), { action: "type", text: "王小明" });
+  assert.deepEqual(parseActionResponse('前缀 {"action":"scroll","dy":-320} 后缀'), { action: "scroll", dy: -320 });
+  assert.deepEqual(parseActionResponse('{"action":"key","key":"Enter"}'), { action: "key", key: "Enter" });
+  const finish = parseActionResponse('{"action":"finish","summary":"看完了","findings":[{"title":"找不到入口","severity":"high"}]}');
+  assert.equal(finish.action, "finish");
+  assert.equal(finish.findings.length, 1);
+  assert.equal(finish.findings[0].severity, "high");
+  assert.throws(() => parseActionResponse("不是 JSON"), /无法从模型响应中解析/);
+  assert.throws(() => parseActionResponse('{"action":"move"}'), /未知动作/);
+});
+
+test("预算上限：MAX_STEPS 默认 60，超过 100 报错", () => {
+  assert.equal(parseBoundedInt(undefined, "MAX_STEPS", 60, MAX_STEPS_LIMIT), 60);
+  assert.equal(parseBoundedInt("100", "MAX_STEPS", 60, MAX_STEPS_LIMIT), 100);
+  assert.throws(() => parseBoundedInt("101", "MAX_STEPS", 60, MAX_STEPS_LIMIT), /不能超过 100/);
+  assert.throws(() => parseBoundedInt("0", "MAX_STEPS", 60, MAX_STEPS_LIMIT), /正整数/);
+});
+
+test("journal：每轮追加场景/轮次/findings，并可按轮数计数", async () => {
+  const dir = await mkdtemp(path.join(tmpdir(), "uvr-journal-"));
+  try {
+    const text1 = await appendJournalEntry(dir, {
+      round: 1,
+      scenario: "第一次来的场景",
+      summary: "总结一",
+      findings: [{ severity: "high", title: "找不到入口" }],
+    });
+    assert.equal(countJournalRounds(text1), 1);
+    const text2 = await appendJournalEntry(dir, { round: 2, scenario: "回访场景", summary: "总结二", findings: [] });
+    assert.equal(countJournalRounds(text2), 2);
+    assert.ok(text2.includes("- 轮次：2"));
+    assert.ok(text2.includes("回访场景"));
+    assert.ok(text2.includes("找不到入口"));
+    assert.equal(countJournalRounds(await readFile(path.join(dir, "journal.md"), "utf8")), 2);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test("report.md 含场景、尝试过程、原话感受与严重度", () => {
+  const md = buildReportMarkdown(
+    {
+      scenario: "场景文字",
+      steps: 1,
+      summary: "我的感受",
+      findings: [{ title: "标题", severity: "high", area: "合同", description: "d", expected: "e", actual: "a", evidence: "screens/step-001.png" }],
+    },
+    [{ action: { action: "click", x: 1, y: 2 }, screenshot: "screens/step-001.png" }],
+  );
+  for (const heading of ["## 场景", "## 尝试过程", "## 原话感受", "## 发现"]) assert.ok(md.includes(heading));
+  assert.ok(md.includes("严重度：high"));
+  assert.ok(md.includes("我的感受"));
+});
+
+test("指纹稳定：同样内容同指纹，内容变化指纹变", () => {
+  const finding = { title: "看不到新建合同入口", area: "合同台账", description: "d", expected: "e", actual: "a" };
+  const fp = fingerprintFinding(finding);
+  assert.equal(fp, fingerprintFinding({ ...finding }));
+  assert.match(fp, /^[0-9a-f]{64}$/);
+  assert.notEqual(fp, fingerprintFinding({ ...finding, title: "别的" }));
+  assert.equal(issueMarker(fp), `<!-- user-view-review:${fp} -->`);
+  assert.ok(buildSearchQuery("acme/tengshou", fp).includes(fp));
+  assert.equal(buildIssueTitle(finding), "[用户视角] 看不到新建合同入口");
+});
+
+test("issue 模板：七段齐全并带隐藏指纹", () => {
+  const finding = { title: "找不到入口", severity: "high", area: "合同台账", description: "我点了很久", expected: "能直接新建", actual: "没找到按钮", evidence: "screens/step-003.png" };
+  const body = buildIssueBody({ finding, scenario: "场景原文", runUrl: "https://github.com/acme/tengshou/actions/runs/9" });
+  for (const heading of ["## 场景", "## 我做了什么", "## 我看到", "## 我以为", "## 证据", "## 严重度", "## run 链接"]) {
+    assert.ok(body.includes(heading), `缺 ${heading}`);
+  }
+  assert.ok(body.includes(issueMarker(fingerprintFinding(finding))));
+  assert.ok(body.includes("https://github.com/acme/tengshou/actions/runs/9"));
+});
+
+test("issue reporter：GitHub search 命中指纹则去重，未命中才建 issue", async () => {
+  const dir = await mkdtemp(path.join(tmpdir(), "uvr-reporter-"));
+  const findingA = { title: "找不到入口", severity: "high", area: "合同", description: "我点很久", expected: "能直接新建", actual: "没找到", evidence: "screens/step-001.png" };
+  const findingB = { title: "文案看不懂", severity: "low", area: "设置", description: "看不明白", expected: "说得清楚", actual: "很绕", evidence: "screens/step-002.png" };
+  const reportPath = path.join(dir, "report.json");
+  const issuesPath = path.join(dir, "issues.json");
+  await writeFile(reportPath, JSON.stringify({ scenario: "场景原文", findings: [findingA, findingB] }));
+  const fpA = fingerprintFinding(findingA);
+  const seen = [];
+  const server = await withServer(async (req, res) => {
+    const body = await readBody(req);
+    seen.push({ method: req.method, url: req.url, body });
+    if (req.method === "POST" && req.url.endsWith("/labels")) {
+      res.writeHead(422, { "content-type": "application/json" });
+      res.end(JSON.stringify({ message: "already exists" }));
+      return;
+    }
+    if (req.method === "GET" && req.url.startsWith("/search/issues")) {
+      const query = new URL(req.url, "http://x").searchParams.get("q") ?? "";
+      const hitA = query.includes(fpA);
+      res.writeHead(200, { "content-type": "application/json" });
+      res.end(JSON.stringify(hitA ? { total_count: 1, items: [{ number: 7, html_url: "https://github.com/x/y/issues/7", body: `x ${issueMarker(fpA)}` }] } : { total_count: 0, items: [] }));
+      return;
+    }
+    if (req.method === "POST" && req.url.endsWith("/issues")) {
+      res.writeHead(201, { "content-type": "application/json" });
+      res.end(JSON.stringify({ number: 8, html_url: "https://github.com/x/y/issues/8", title: body.title }));
+      return;
+    }
+    res.writeHead(404);
+    res.end();
+  });
+  try {
+    const out = await reportFindings({
+      reportPath,
+      issuesPath,
+      token: "test-token",
+      repo: "acme/tengshou",
+      runUrl: "https://github.com/acme/tengshou/actions/runs/99",
+      maxIssues: 5,
+      apiBase: server.url,
+      fetchImpl: fetch,
+    });
+    assert.equal(out.created, 1);
+    assert.equal(out.duplicates, 1);
+    assert.equal(out.items[0].status, "duplicate");
+    assert.equal(out.items[1].status, "created");
+    const created = seen.find((entry) => entry.method === "POST" && entry.url.endsWith("/issues"));
+    assert.ok(created);
+    assert.equal(created.body.title, "[用户视角] 文案看不懂");
+    assert.deepEqual(created.body.labels, ["user-view-review"]);
+    assert.ok(created.body.body.includes("## 场景"));
+    assert.ok(created.body.body.includes(issueMarker(fingerprintFinding(findingB))));
+    const saved = JSON.parse(await readFile(issuesPath, "utf8"));
+    assert.equal(saved.total, 2);
+  } finally {
+    await server.close();
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test("网关调用：POST /v1/chat/completions 带 Bearer 与 model", async () => {
+  let captured;
+  const server = await withServer(async (req, res) => {
+    captured = { url: req.url, headers: req.headers, body: await readBody(req) };
+    res.writeHead(200, { "content-type": "application/json" });
+    res.end(JSON.stringify({ choices: [{ message: { content: '{"action":"finish"}' } }] }));
+  });
+  try {
+    const content = await callChatCompletion({
+      baseUrl: server.url,
+      apiKey: "test-key",
+      model: "test-model",
+      messages: [{ role: "user", content: "hi" }],
+    });
+    assert.equal(content, '{"action":"finish"}');
+    assert.equal(captured.url, "/v1/chat/completions");
+    assert.equal(captured.headers.authorization, "Bearer test-key");
+    assert.equal(captured.body.model, "test-model");
+  } finally {
+    await server.close();
+  }
+});
+
+test("workflow 与文档：workflow_dispatch、windows-latest、timeout 30、跨轮输入齐全", async () => {
+  const wf = await readFile(new URL("../../.github/workflows/user-view-review.yml", import.meta.url), "utf8");
+  for (const term of ["workflow_dispatch:", "runs-on: windows-latest", "timeout-minutes: 30", "user_id:", "round:", "actions/cache@v4", "user-view-state-", "GITHUB_STEP_SUMMARY"]) {
+    assert.ok(wf.includes(term), `workflow 缺 ${term}`);
+  }
+  assert.equal(/^\s*push:/m.test(wf), false);
+  assert.equal(/^\s*pull_request:/m.test(wf), false);
+  assert.ok(wf.includes("issues: write"));
+  assert.ok(wf.includes("contents: read"));
+});
+
+test("场景地图：覆盖全部功能域且只给场景", async () => {
+  const doc = await readFile(new URL("../../docs/user-view-scenarios.md", import.meta.url), "utf8");
+  for (const domain of ["工作台", "合同台账", "模板", "字段", "公章", "相对方", "资产档案", "履约看板", "收款", "变更记录", "数据安全", "设置", "新手引导"]) {
+    assert.ok(doc.includes(domain), `场景地图缺 ${domain}`);
+  }
+});

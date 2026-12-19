@@ -240,6 +240,10 @@ GitHub Actions（主门禁 Windows/Linux；macOS 异步附加）：
     的发版前提变成机制。macOS 三件资产由 `build-macos.yml` 成功后异步附加。
   完整 CLI 不进发布页，仅作为 CI 构建产物；Windows zip 与验收包由发布任务
   用同一套工具组装。
+- 用户视角体验评审：独立 workflow `.github/workflows/user-view-review.yml`，只
+  `workflow_dispatch` 手动触发（非门禁，不影响合并与发版）；说明见
+  [docs/user-view-review.md](docs/user-view-review.md)，全功能场景地图见
+  [docs/user-view-scenarios.md](docs/user-view-scenarios.md)。
 
 ## 开发
 

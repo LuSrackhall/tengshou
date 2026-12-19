@@ -1,0 +1,98 @@
+# 用户视角体验评审（GitHub Actions 用户 agent）
+
+一条**独立、只手动触发**的 GitHub Actions 工作流：每次只给一个用户场景
+（角色、背景、想办成的事），用户视角 agent 在 GitHub-hosted Windows runner
+上打开真实发布形态的腾手界面（`tengshou-cli serve` 的 `/app/`）自由探索，
+把「找不到入口 / 看不懂 / 多绕了几步 / 文案不清楚」等感受整理成报告，并用
+统一模板逐条开成 GitHub Issue 候选。**不是 CI 门禁**：不修改 `ci.yml`，不加
+required check，不影响合并与发版。
+
+- 工作流：`.github/workflows/user-view-review.yml`
+- agent：`e2e/tools/user-view-agent.mjs`
+- issue reporter：`e2e/tools/user-view-issue-reporter.mjs`
+- 场景地图：`docs/user-view-scenarios.md`
+
+## 触发
+
+只支持 `workflow_dispatch` 手动触发：
+
+```bash
+gh workflow run user-view-review.yml --repo LuSrackhall/tengshou -f scenario='我是第一次开店的王老板，想给新店办一份租赁合同。'
+```
+
+或在 GitHub Actions 页面选「用户视角体验评审」→ Run workflow。
+
+### 输入
+
+| 输入 | 默认 | 说明 |
+| --- | --- | --- |
+| `scenario` | 必填 | 场景自由文本：角色、背景、想办成的事。**只给场景，不给步骤、选择器、预期答案** |
+| `max_steps` | `60` | 单轮最多探索步数，上限 100（超过直接报错） |
+| `max_issues` | `5` | 每轮最多提交的 Issue 数 |
+| `model` | 空 | 模型名，留空用仓库变量 `MAGPIE_MODEL` |
+| `seed` | `demo` | `demo` 先用 `tengshou-cli demo` 预置示例数据；`none` 用空数据目录 |
+| `user_id` | `default` | 同一用户画像的 ID，跨轮次复用数据目录与 journal 记忆 |
+| `round` | 空 | 轮次编号（可选）；留空按该 user_id 的 journal 自动计数 |
+
+所需仓库配置：secret `MAGPIE_GATEWAY_KEY`，variables `MAGPIE_BASE_URL` /
+`MAGPIE_MODEL`（已配置）。workflow 权限：`contents: read`、`issues: write`；
+runs-on `windows-latest`，`timeout-minutes: 30`。
+
+## 它做什么
+
+1. 构建 frontend → `go run ./tools/tengshoubuild build cli` → `e2e npm ci` →
+   `npx playwright install chromium`（与现有 E2E 同一套发布形态）。
+2. `node e2e/tools/user-view-agent.mjs`：spawn `tengshou-cli serve --data-dir
+   <状态目录> --port <空闲端口> --loopback`，Playwright chromium 1440×900 /
+   locale zh-CN 打开 `/app/`；循环截图 → POST `${MAGPIE_BASE_URL}/v1/chat/completions`
+   （`Authorization: Bearer ${MAGPIE_GATEWAY_KEY}`，model=`MAGPIE_MODEL`）→
+   解析 JSON 动作（`click` / `type` / `key` / `scroll` / `finish`）并执行，
+   每步记 `trace.jsonl`；`finish` 产 `report.json` / `report.md` + `screens/`。
+   系统提示只有「第一次用的普通用户 + 场景原文 + 可做动作」——没有步骤列表、
+   选择器、预期答案或源代码。
+3. `node e2e/tools/user-view-issue-reporter.mjs`：读 `report.json`，按 findings
+   （≤ `max_issues`）逐条开 GitHub Issue：标题 `[用户视角] <title>`、label
+   `user-view-review`（不存在自动建）、统一模板（场景 / 我做了什么 / 我看到 /
+   我以为 / 证据 / 严重度 / run 链接）+ 隐藏指纹
+   `<!-- user-view-review:<sha256> -->`（GitHub search 去重），写 `issues.json`。
+   只建 Issue，不改代码、不建珠。
+4. `actions/upload-artifact@v4`（`if: always()`）上传 `e2e/user-view-review-out/`：
+   `report.md`、`report.json`、`screens/*.png`、`trace.jsonl`、`issues.json`；
+   step summary 写 finding 数。
+
+## 跨轮目录与 journal 记忆
+
+同一 `user_id` 的状态目录 `e2e/.user-view-state/<user_id>/` 既是
+`tengshou-cli serve --data-dir` 的数据目录，也存 `journal.md`；工作流用
+`actions/cache@v4`（key `user-view-state-<user_id>`）跨轮保存/恢复：
+
+- 该目录里是上一轮的合同、字段、模板等真实数据状态（首次为空 = 首次使用）；
+- `journal.md` 每轮末尾追加本轮摘要：场景、轮次、findings；
+- 下一轮 `buildSystemPrompt` 读入「你之前来过 N 次」以及之前的 journal。
+
+首次无缓存 = 第一次使用；同一 `user_id` 再次跑 = 回访用户。新增一条用户
+画像只需换一个 `user_id`。
+
+## 全功能场景地图
+
+`docs/user-view-scenarios.md` 只描述「什么人、什么背景、想办成什么」，覆盖
+工作台、合同台账与新建合同、模板、字段、公章、相对方、资产档案、履约看板、
+收款与收据、变更记录、数据安全、设置、新手引导等全部功能域；没有任何
+step-by-step 脚本。**规则：新增功能必须同 PR 加 1-2 个场景。**
+
+## 本地验证
+
+```bash
+node --check e2e/tools/user-view-agent.mjs
+node --check e2e/tools/user-view-issue-reporter.mjs
+node --test e2e/tools/user-view-review.test.mjs
+python3 -c "import yaml; yaml.safe_load(open('.github/workflows/user-view-review.yml'))"
+```
+
+## 边界
+
+- 不在本机运行，也不注册 self-hosted runner。
+- 不做定时/自动触发，不接 CI 门禁；不自动修代码、不自动建珠。
+- 评审只做建议：Issue 由现有 `github-issue-triage` 公式
+  （`tengshou/gc.issue-triager`）分拣，`reproduced` 才进入
+  `github-issue-fix` 流程。

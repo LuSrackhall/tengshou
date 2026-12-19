@@ -48,6 +48,8 @@ runs-on `windows-latest`，`timeout-minutes: 30`。
    （`Authorization: Bearer ${MAGPIE_GATEWAY_KEY}`，model=`MAGPIE_MODEL`）→
    解析 JSON 动作（`click` / `type` / `key` / `scroll` / `finish`）并执行，
    每步记 `trace.jsonl`；`finish` 产 `report.json` / `report.md` + `screens/`。
+   每次网关请求只带当前步截图（历史步只留文本摘要，不带旧 image_url）；
+   网关 5xx / 网络错误最多 3 次尝试（指数退避），耗尽后跳过该步继续。
    系统提示只有「第一次用的普通用户 + 场景原文 + 可做动作」——没有步骤列表、
    选择器、预期答案或源代码。
 3. `node e2e/tools/user-view-issue-reporter.mjs`：读 `report.json`，按 findings

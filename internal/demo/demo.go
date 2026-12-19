@@ -65,26 +65,8 @@ func Run(ctx context.Context, a *app.App, now time.Time) (Result, error) {
 	}
 
 	svc := a.Service
-	contractFields := []service.FieldInput{
-		fieldInput(model.FieldEntityContract, "address", "房屋地址", model.FieldTypeText, "租赁房屋的坐落位置"),
-		fieldInput(model.FieldEntityContract, "area_sqm", "平方数", model.FieldTypeNumber, "建筑面积（平方米）"),
-		fieldInput(model.FieldEntityContract, "usage", "用途", model.FieldTypeText, "房屋用途"),
-		fieldInput(model.FieldEntityContract, "rent", "月租金", model.FieldTypeMoney, "每月租金（元）"),
-		fieldInput(model.FieldEntityContract, "deposit", "押金", model.FieldTypeMoney, "押金金额（元）"),
-		fieldInput(model.FieldEntityContract, "pay_method", "付款方式", model.FieldTypeLongText, "租金支付周期与方式"),
-		fieldInput(model.FieldEntityContract, "clause_1", "第一条", model.FieldTypeLongText, "租赁期限条款正文"),
-		fieldInput(model.FieldEntityContract, "clause_2", "第二条", model.FieldTypeLongText, "房屋使用与维修条款正文"),
-		fieldInput(model.FieldEntityContract, "clause_3", "第三条", model.FieldTypeLongText, "费用承担条款正文"),
-		fieldInput(model.FieldEntityContract, "clause_4", "第四条", model.FieldTypeLongText, "违约责任条款正文"),
-		imageFieldInput(model.FieldEntityContract, "signature", "签名图片", "assets/signatures/demo-signature.png"),
-	}
-	partyFields := []service.FieldInput{
-		fieldInput(model.FieldEntityParty, "legal_representative", "法定代表人", model.FieldTypeText, ""),
-		fieldInput(model.FieldEntityParty, "contact_phone", "联系电话", model.FieldTypeText, ""),
-		fieldInput(model.FieldEntityParty, "emergency_contact", "紧急联系人", model.FieldTypeText, ""),
-	}
 	createdFields := []model.FieldDefinition{}
-	for _, in := range append(append([]service.FieldInput{}, contractFields...), partyFields...) {
+	for _, in := range append(DemoFieldInputs(), demoPartyFieldInputs()...) {
 		field, err := ensureField(ctx, svc, in)
 		if err != nil {
 			return Result{}, err
@@ -173,55 +155,10 @@ func Run(ctx context.Context, a *app.App, now time.Time) (Result, error) {
 		return Result{}, err
 	}
 
-	mainInput := service.ContractInput{
-		ContractNo: "DEMO-2026-001",
-		Year:       2026,
-		Title:      "幸福村 3 组 12 号房屋租赁合同",
-		TemplateID: template.ID,
-		PartyAID:   partyA.ID,
-		PartyBID:   partyB.ID,
-		Status:     model.ContractActive,
-		SignedOn:   "2026-11-22",
-		Amount:     1200,
-		Data: map[string]any{
-			"type":       "房屋租赁",
-			"address":    "幸福村 3 组 12 号",
-			"area_sqm":   120,
-			"usage":      "居住",
-			"rent":       1200,
-			"deposit":    2400,
-			"pay_method": "按季度支付，每季度首月 5 日前付清",
-			"clause_1":   "甲方将位于幸福村 3 组 12 号的房屋出租给乙方居住使用，租赁期限自 2026 年 12 月 1 日起至 2027 年 11 月 30 日止。租赁期满，乙方享有同等条件下的优先承租权。",
-			"clause_2":   "乙方应爱护房屋及附属设施，不得擅自改变房屋结构。因乙方使用不当造成损坏的，由乙方负责修复或赔偿。乙方需要装修的，应事先取得甲方书面同意。",
-			"clause_3":   "租赁期间的水费、电费、燃气费、网络费等由乙方承担；房屋本体及原有设施的维修费用由甲方承担。双方应本着诚实信用原则履行本合同。",
-			"clause_4":   "任何一方违反本合同约定，应当承担违约责任并赔偿对方因此遭受的损失。本合同未尽事宜，双方可另行协商签订补充协议，补充协议与本合同具有同等法律效力。",
-			"signature":  sigRel,
-		},
-		Source: "demo",
-	}
+	mainInput, historicalInput := DemoContractInputs(template.ID, partyA.ID, partyB.ID, sigRel)
 	contract, _, err := upsertContract(ctx, svc, mainInput)
 	if err != nil {
 		return Result{}, err
-	}
-
-	historicalInput := service.ContractInput{
-		ContractNo: "DEMO-2025-001",
-		Year:       2025,
-		Title:      "幸福村 2 组 8 号房屋租赁合同（2025 年）",
-		TemplateID: template.ID,
-		PartyAID:   partyA.ID,
-		PartyBID:   partyB.ID,
-		Status:     model.ContractActive,
-		SignedOn:   "2025-01-05",
-		Amount:     1000,
-		Data: map[string]any{
-			"type":     "房屋租赁",
-			"address":  "幸福村 2 组 8 号",
-			"area_sqm": 96,
-			"usage":    "居住",
-			"rent":     1000,
-		},
-		Source: "demo",
 	}
 	historical, _, err := upsertContract(ctx, svc, historicalInput)
 	if err != nil {
@@ -277,6 +214,87 @@ func Run(ctx context.Context, a *app.App, now time.Time) (Result, error) {
 		PDFPath:            outPath,
 		FontPath:           res.FontPath,
 	}, nil
+}
+
+// DemoFieldInputs returns the contract dynamic field definitions shared by Run
+// and the seed regression tests. The signature field stays an image field
+// outside the ledger.
+func DemoFieldInputs() []service.FieldInput {
+	return []service.FieldInput{
+		fieldInput(model.FieldEntityContract, "address", "房屋地址", model.FieldTypeText, "租赁房屋的坐落位置"),
+		fieldInput(model.FieldEntityContract, "area_sqm", "平方数", model.FieldTypeNumber, "建筑面积（平方米）"),
+		fieldInput(model.FieldEntityContract, "usage", "用途", model.FieldTypeText, "房屋用途"),
+		fieldInput(model.FieldEntityContract, "rent", "月租金", model.FieldTypeMoney, "每月租金（元）"),
+		fieldInput(model.FieldEntityContract, "deposit", "押金", model.FieldTypeMoney, "押金金额（元）"),
+		fieldInput(model.FieldEntityContract, "pay_method", "付款方式", model.FieldTypeLongText, "租金支付周期与方式"),
+		fieldInput(model.FieldEntityContract, "clause_1", "第一条", model.FieldTypeLongText, "租赁期限条款正文"),
+		fieldInput(model.FieldEntityContract, "clause_2", "第二条", model.FieldTypeLongText, "房屋使用与维修条款正文"),
+		fieldInput(model.FieldEntityContract, "clause_3", "第三条", model.FieldTypeLongText, "费用承担条款正文"),
+		fieldInput(model.FieldEntityContract, "clause_4", "第四条", model.FieldTypeLongText, "违约责任条款正文"),
+		imageFieldInput(model.FieldEntityContract, "signature", "签名图片", "assets/signatures/demo-signature.png"),
+	}
+}
+
+func demoPartyFieldInputs() []service.FieldInput {
+	return []service.FieldInput{
+		fieldInput(model.FieldEntityParty, "legal_representative", "法定代表人", model.FieldTypeText, ""),
+		fieldInput(model.FieldEntityParty, "contact_phone", "联系电话", model.FieldTypeText, ""),
+		fieldInput(model.FieldEntityParty, "emergency_contact", "紧急联系人", model.FieldTypeText, ""),
+	}
+}
+
+// DemoContractInputs returns the two seed contract payloads used by Run.
+func DemoContractInputs(templateID, partyAID, partyBID, signatureAssetPath string) (service.ContractInput, service.ContractInput) {
+	mainInput := service.ContractInput{
+		ContractNo: "DEMO-2026-001",
+		Year:       2026,
+		Title:      "幸福村 3 组 12 号房屋租赁合同",
+		TemplateID: templateID,
+		PartyAID:   partyAID,
+		PartyBID:   partyBID,
+		Status:     model.ContractActive,
+		SignedOn:   "2026-11-22",
+		LeaseStart: "2026-12-01",
+		LeaseEnd:   "2027-11-30",
+		Amount:     1200,
+		Data: map[string]any{
+			"type":       "房屋租赁",
+			"address":    "幸福村 3 组 12 号",
+			"area_sqm":   120,
+			"usage":      "居住",
+			"rent":       1200,
+			"deposit":    2400,
+			"pay_method": "按季度支付，每季度首月 5 日前付清",
+			"clause_1":   "甲方将位于幸福村 3 组 12 号的房屋出租给乙方居住使用，租赁期限自 2026 年 12 月 1 日起至 2027 年 11 月 30 日止。租赁期满，乙方享有同等条件下的优先承租权。",
+			"clause_2":   "乙方应爱护房屋及附属设施，不得擅自改变房屋结构。因乙方使用不当造成损坏的，由乙方负责修复或赔偿。乙方需要装修的，应事先取得甲方书面同意。",
+			"clause_3":   "租赁期间的水费、电费、燃气费、网络费等由乙方承担；房屋本体及原有设施的维修费用由甲方承担。双方应本着诚实信用原则履行本合同。",
+			"clause_4":   "任何一方违反本合同约定，应当承担违约责任并赔偿对方因此遭受的损失。本合同未尽事宜，双方可另行协商签订补充协议，补充协议与本合同具有同等法律效力。",
+			"signature":  signatureAssetPath,
+		},
+		Source: "demo",
+	}
+	historicalInput := service.ContractInput{
+		ContractNo: "DEMO-2025-001",
+		Year:       2025,
+		Title:      "幸福村 2 组 8 号房屋租赁合同（2025 年）",
+		TemplateID: templateID,
+		PartyAID:   partyAID,
+		PartyBID:   partyBID,
+		Status:     model.ContractActive,
+		SignedOn:   "2025-01-05",
+		LeaseStart: "2025-01-10",
+		LeaseEnd:   "2025-12-31",
+		Amount:     1000,
+		Data: map[string]any{
+			"type":     "房屋租赁",
+			"address":  "幸福村 2 组 8 号",
+			"area_sqm": 96,
+			"usage":    "居住",
+			"rent":     1000,
+		},
+		Source: "demo",
+	}
+	return mainInput, historicalInput
 }
 
 func fieldInput(entity, key, label, fieldType, note string) service.FieldInput {

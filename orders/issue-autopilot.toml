@@ -1,7 +1,8 @@
 [order]
-description = "One deputy-mayor patrol tick: drive one user-view-review issue to merged+verified release, then report to mayor"
+description = "每 20 分钟向 mayor 会话投递副市长巡检班提示（轻通知：市长只转发 deputy-mayor，不执行不等待）"
 scope = "city"
-trigger = "cooldown"
-interval = "30m"
+trigger = "cron"
+schedule = "4,24,44 * * * *"
 exec = "$ORDER_DIR/scripts/nudge-deputy-mayor.sh"
-timeout = "1m"
+timeout = "60s"
+no_work_gate = true

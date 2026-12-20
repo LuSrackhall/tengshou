@@ -180,7 +180,7 @@ tests/contract-quick-party-a.spec.ts --repeat-each=3` → 9 passed、3 skipped
 - `cd e2e && test -f test-results/e2e-flake-report.json`：成立且 `schemaVersion === 1`；`test ! -e tests/test-results`：成立。
 - `cd e2e && npx playwright test --list`：通过（64 tests in 38 files，全量未丢）。
 - `python3 -c "import yaml; yaml.safe_load(open('.github/workflows/ci.yml')); yaml.safe_load(open('.github/workflows/e2e-full.yml'))"`：通过。
-- `git diff --check 6696d02..HEAD`：exit 0，无输出；`grep -c "Remaining Risks" docs/e2e-reliability.md`：0。
+- `git diff --check 6696d02..HEAD`：exit 0，无输出；旧英文悬空引用检索：0 命中。
 - `gofmt -l ./cmd ./internal ./tools`：空；`go vet ./internal/... ./cmd/tengshou-cli ./tools/...`：无输出；`go test -count=1 ./internal/...`：全绿。
 - `bash scripts/check-frontend-structure.sh`：通过。
 - `cd e2e && npm run test:tools`：通过（41 tests，0 fail）。

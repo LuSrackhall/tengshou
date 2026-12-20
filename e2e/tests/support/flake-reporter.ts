@@ -37,7 +37,7 @@ export interface FlakeReport {
 }
 
 export interface FlakeReporterOptions {
-  /** 相对 Playwright rootDir（e2e/）的报告路径。 */
+  /** 相对配置文件所在目录（e2e/）的报告路径。 */
   outputFile?: string;
 }
 
@@ -51,11 +51,28 @@ function toPosix(value: string): string {
   return value.replaceAll("\\", "/");
 }
 
-function normalizeFile(rootDir: string, file: string): string {
+function normalizeFile(baseDir: string, file: string): string {
   if (!file) return "";
   const absolute = isAbsolute(file) ? file : resolve(file);
-  const rel = toPosix(relative(rootDir, absolute));
+  const rel = toPosix(relative(baseDir, absolute));
   return rel.startsWith("..") ? toPosix(file) : rel;
+}
+
+// Playwright 的 FullConfig.rootDir 是 pathResolve(configDir, testDir)（e2e/tests），
+// 不是配置文件所在目录；相对 outputFile 的基准用 configFile 的 dirname（e2e/）。
+export function flakeReportBaseDir(
+  config: Pick<FullConfig, "rootDir" | "configFile">,
+): string {
+  return config.configFile ? dirname(config.configFile) : config.rootDir;
+}
+
+export function resolveFlakeOutputPath(
+  outputFile: string,
+  config: Pick<FullConfig, "rootDir" | "configFile">,
+): string {
+  return isAbsolute(outputFile)
+    ? outputFile
+    : resolve(flakeReportBaseDir(config), outputFile);
 }
 
 export function buildFlakeReport(
@@ -64,14 +81,14 @@ export function buildFlakeReport(
     statuses: string[];
     durations: number[];
   }>,
-  rootDir: string,
+  baseDir: string,
   generatedAt: string = new Date().toISOString(),
 ): FlakeReport {
   const tests: FlakeTestRecord[] = entries.map(({ test, statuses, durations }) => {
     const firstAttemptStatus = statuses[0] ?? "passed";
     const finalStatus = statuses[statuses.length - 1] ?? "passed";
     return {
-      file: normalizeFile(rootDir, test.location.file),
+      file: normalizeFile(baseDir, test.location.file),
       titlePath: test.titlePath().filter((part) => part.length > 0),
       title: test.title,
       projectName: test.parent.project()?.name ?? "",
@@ -96,7 +113,9 @@ export function writeFlakeReport(report: FlakeReport, outputPath: string): void 
 
 export default class FlakeReporter implements Reporter {
   private readonly outputFile: string;
-  private rootDir = process.cwd();
+  private config: Pick<FullConfig, "rootDir" | "configFile"> = {
+    rootDir: process.cwd(),
+  };
   private readonly inFlight = new Map<string, InFlight>();
 
   constructor(options: FlakeReporterOptions = {}) {
@@ -104,7 +123,7 @@ export default class FlakeReporter implements Reporter {
   }
 
   onBegin(config: FullConfig): void {
-    this.rootDir = config.rootDir;
+    this.config = { rootDir: config.rootDir, configFile: config.configFile };
   }
 
   onTestEnd(test: TestCase, result: TestResult): void {
@@ -122,10 +141,10 @@ export default class FlakeReporter implements Reporter {
   }
 
   onEnd(): void {
-    const report = buildFlakeReport([...this.inFlight.values()], this.rootDir);
-    const outputPath = isAbsolute(this.outputFile)
-      ? this.outputFile
-      : resolve(this.rootDir, this.outputFile);
-    writeFlakeReport(report, outputPath);
+    const report = buildFlakeReport(
+      [...this.inFlight.values()],
+      flakeReportBaseDir(this.config),
+    );
+    writeFlakeReport(report, resolveFlakeOutputPath(this.outputFile, this.config));
   }
 }

@@ -1,0 +1,99 @@
+description = """
+One-tick deputy-mayor patrol for GitHub issue closure.
+
+Each tick advances at most one `user-view-review` open Issue by exactly one
+stage: triage reuse/start, fix start, PR CI tracking, merge handoff to mayor,
+release verification, or blocked reporting. Idempotency keys are issue number,
+current body hash, and `gc:github-issue-fix-status` comments. Merge decisions
+belong to the mayor; the deputy never merges on its own.
+
+Launch inputs:
+- repo: {{repo}} (default LuSrackhall/tengshou)
+- dry_run: {{dry_run}} (true reports the selected issue without side effects)
+"""
+formula = "mol-deputy-mayor-patrol"
+version = 1
+contract = "graph.v2"
+target_required = false
+
+[vars]
+[vars.repo]
+description = "GitHub repository to patrol."
+default = "LuSrackhall/tengshou"
+
+[vars.dry_run]
+description = "When true, stop after scan and report the chosen issue."
+default = "false"
+
+[[steps]]
+id = "scan"
+title = "Scan candidate issues and select one tick target"
+metadata = { "gc.run_target" = "gc.run-operator" }
+description = """
+Run one read-only scan and select at most one Issue.
+
+1. List open issues with the `user-view-review` label:
+   `gh api "repos/{{repo}}/issues?state=open&labels=user-view-review&per_page=100"`.
+2. Exclude #146 (already merged and archived), pull requests, and any Issue
+   whose comments already carry the current body hash and a live fix workflow
+   or `gc:github-issue-fix-status` marker. Treat a body-hash-keyed
+   `gc:github-issue-triage` comment as "triage done"; treat a
+   `gc:github-issue-fix-status` comment with state running/open as "fix done
+   this body hash".
+3. Sort remaining Issues by priority from local triage reports (p1, p2, p3),
+   then by issue number ascending. Pick the first one only.
+4. Record in the step bead metadata: `gc.deputy.issue_number`,
+   `gc.deputy.issue_url`, `gc.deputy.body_hash`, `gc.deputy.stage` where stage
+   is one of `triage`, `fix`, `ci`, `merge`, `release`, or `blocked`.
+5. If no candidate exists, do nothing further this tick and end with a short
+   "no change" status. Do not send mayor mail for a no-change tick.
+"""
+
+[[steps]]
+id = "advance-one-issue"
+title = "Advance selected issue by one stage"
+needs = ["scan"]
+metadata = { "gc.run_target" = "gc.run-operator" }
+description = """
+Execute exactly one stage for the Issue selected by `scan`.
+
+If `{{dry_run}}` is `true`, stop here: report the selected Issue, body hash,
+stage, and the command that would have been run; do not launch a workflow,
+merge, tag, or post a comment.
+
+- `triage`: if a body-hash-keyed triage comment exists, reuse it; otherwise
+  sling `github-issue-triage` with `github_issue_url` and `post_mode=auto`.
+- `fix`: sling `github-issue-fix` with `interaction_mode=autonomous`,
+  `pr_mode=ready`, and the same `github_issue_url`. Start at most one fix
+  workflow per body hash.
+- `ci`: watch the fix PR checks with `gh pr checks --watch`. A failed check may
+  be retried at most 3 times across all ticks; on the 4th failure stop and set
+  stage `blocked`.
+- `merge`: only when all checks are green, review is unblocked, and no
+  security-sensitive change is present, mail the mayor with the PR URL and a
+  request to squash-merge on the user's behalf. Do not run `gh pr merge`.
+- `release`: after the mayor reports the merge, tag the next
+  `v0.2.0-alpha.N`, run `~/tools/gc-watch/dl-release-fast.sh <version>` and
+  `~/tools/gc-watch/release-post-download-pipeline.sh <version>`, and record
+  the PIPELINE result.
+- `blocked` / `not_a_bug` / `needs_info` / `duplicate`: stop and report; do
+  not close a disputed Issue yourself.
+
+Every action must use the Issue number + body hash + fix-status comment as its
+idempotency key. If a matching live workflow or marker already exists, skip
+this Issue and end the tick without duplicating work.
+"""
+
+[[steps]]
+id = "report"
+title = "Report key node to mayor"
+needs = ["advance-one-issue"]
+metadata = { "gc.run_target" = "gc.run-operator" }
+description = """
+Send one report only when the tick changed state or hit a boundary.
+
+`gc mail send --to mayor -s '<subject>' -m '<body>' --dedup 'deputy:<issue-number>:<body-hash>:<stage>'`
+
+Include the Issue URL, verdict, the decision and its rationale, PR/CI/commit/
+tag/pipeline URLs or IDs, and the next step. No-change ticks stay silent.
+"""

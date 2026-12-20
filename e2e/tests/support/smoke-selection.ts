@@ -75,19 +75,56 @@ export function selectSmokeTests<T extends { file: string; title: string }>(
   );
 }
 
+export function escapeRegExp(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+/** 把 e2e/ 根的 tests/<...>.spec.ts 归一为 Playwright grep 标题里的相对 testDir 文件段。 */
+export function grepFilePattern(file: string): string {
+  const normalized = file
+    .replaceAll("\\", "/")
+    .replace(/^\.\//, "")
+    .replace(/^tests\//, "");
+  return escapeRegExp(normalized);
+}
+
+/** 按文件限定的 grep 正则：只匹配该文件内标题命中 titleRegex 的用例。 */
+export function fileScopedTitleRegex(
+  file: string,
+  titleRegex: string,
+  flags = "i",
+): RegExp {
+  return new RegExp(`(?:^| )${grepFilePattern(file)} .*(?:${titleRegex})`, flags);
+}
+
+export function assertSmokeBudget(testCount: number): void {
+  if (testCount > MAX_SMOKE_TESTS) {
+    throw new Error(`核心冒烟用例数 ${testCount} 超过预算 ${MAX_SMOKE_TESTS}`);
+  }
+}
+
 export interface SmokeSelectionConfig {
   testMatch: string[];
   grep: RegExp;
   grepInvert: RegExp[];
 }
 
+function smokeEntryGrep(entry: SmokeEntry): string {
+  const file = grepFilePattern(entry.file);
+  if (entry.titleRegex === undefined) {
+    return `(?:^| )${file} .*@smoke`;
+  }
+  return `(?:^| )${file} (?=.*(?:${entry.titleRegex})).*@smoke`;
+}
+
 /** Playwright 配置片段：核心冒烟只跑 smoke.list.json 的 whitelist，并应用 quarantine 排除。 */
-export function smokeSelectionConfig(): SmokeSelectionConfig {
-  const list = loadSmokeList();
-  const quarantine = loadQuarantine();
+export function smokeSelectionConfig(
+  list: SmokeList = loadSmokeList(),
+  quarantine: QuarantineEntry[] = loadQuarantine(),
+): SmokeSelectionConfig {
   return {
     testMatch: list.entries.map((entry) => `**/${entry.file.split("/").pop()}`),
-    grep: /@smoke/,
-    grepInvert: quarantine.map((entry) => new RegExp(entry.titleRegex, "i")),
+    grep: new RegExp(list.entries.map(smokeEntryGrep).join("|")),
+    grepInvert: quarantine.map((entry) => fileScopedTitleRegex(entry.file, entry.titleRegex)),
   };
 }

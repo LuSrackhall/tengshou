@@ -36,19 +36,65 @@ type Result struct {
 	Template           model.Template
 	Document           model.OutputDocument
 	Fields             []model.FieldDefinition
+	Assets             []model.Asset
 	PDFPath            string
 	FontPath           string
 }
 
-// Run seeds the demo dataset entirely through the product's own service layer:
-// every sample field is created with CreateField, every party and contract goes
-// through SaveParty / SaveContract, so there are no hard-coded sample columns.
-// It is idempotent: records are matched by contract number and archive name.
+// Run seeds the demo dataset entirely through the product's own service layer
+// and renders the sample contract PDF. It is idempotent: records are matched
+// by contract number and archive name.
 func Run(ctx context.Context, a *app.App, now time.Time) (Result, error) {
 	gen, err := a.Generator()
 	if err != nil {
 		return Result{}, err
 	}
+	res, err := Seed(ctx, a, now)
+	if err != nil {
+		return Result{}, err
+	}
+	allSeals, contractSeals, err := a.Service.SealsForContract(ctx, res.Contract)
+	if err != nil {
+		return Result{}, err
+	}
+	data := pdfdoc.TemplateData{
+		Contract:      res.Contract,
+		PartyA:        &res.PartyA,
+		PartyB:        &res.PartyB,
+		Signatures:    []model.Signature{res.Signature},
+		Seals:         allSeals,
+		ContractSeals: contractSeals,
+		Data:          res.Contract.Data,
+		Now:           now,
+	}
+	outName := fmt.Sprintf("%s-%s.pdf", res.Contract.ID, now.Format("20060102-150405"))
+	outPath := filepath.Join(a.Paths.Outputs, outName)
+	rendered, err := gen.RenderFile(res.Template.HTML, data, a.Paths.Root, res.Contract.Title, outPath)
+	if err != nil {
+		return Result{}, err
+	}
+	document := model.OutputDocument{
+		ID:              "demo-document-1",
+		ContractID:      res.Contract.ID,
+		TemplateID:      res.Template.ID,
+		TemplateVersion: res.Template.Version,
+		FilePath:        filepath.ToSlash(filepath.Join("outputs", outName)),
+		SHA256:          rendered.SHA256,
+		PageCount:       rendered.PageCount,
+		CreatedAt:       now,
+	}
+	if err := a.Store.PutOutputDocument(ctx, &document); err != nil {
+		return Result{}, err
+	}
+	res.Document = document
+	res.PDFPath = outPath
+	res.FontPath = rendered.FontPath
+	return res, nil
+}
+
+// Seed creates the demo dataset without rendering the sample PDF. Run calls it
+// and the font-independent regression tests exercise it directly.
+func Seed(ctx context.Context, a *app.App, now time.Time) (Result, error) {
 	paths := a.Paths
 	if err := paths.EnsureDirs(); err != nil {
 		return Result{}, err
@@ -66,7 +112,9 @@ func Run(ctx context.Context, a *app.App, now time.Time) (Result, error) {
 
 	svc := a.Service
 	createdFields := []model.FieldDefinition{}
-	for _, in := range append(DemoFieldInputs(), demoPartyFieldInputs()...) {
+	fieldInputs := append(DemoFieldInputs(), demoPartyFieldInputs()...)
+	fieldInputs = append(fieldInputs, DemoAssetFieldInputs()...)
+	for _, in := range fieldInputs {
 		field, err := ensureField(ctx, svc, in)
 		if err != nil {
 			return Result{}, err
@@ -98,6 +146,17 @@ func Run(ctx context.Context, a *app.App, now time.Time) (Result, error) {
 	})
 	if err != nil {
 		return Result{}, err
+	}
+
+	assetIDs := [2]string{}
+	assetsOut := make([]model.Asset, 0, 2)
+	for i, in := range DemoAssetInputs() {
+		asset, err := upsertAsset(ctx, a, in)
+		if err != nil {
+			return Result{}, err
+		}
+		assetIDs[i] = asset.ID
+		assetsOut = append(assetsOut, asset)
 	}
 
 	sigRel := filepath.ToSlash(filepath.Join("assets", "signatures", "demo-signature.png"))
@@ -155,7 +214,7 @@ func Run(ctx context.Context, a *app.App, now time.Time) (Result, error) {
 		return Result{}, err
 	}
 
-	mainInput, historicalInput := DemoContractInputs(template.ID, partyA.ID, partyB.ID, sigRel)
+	mainInput, historicalInput := DemoContractInputs(template.ID, partyA.ID, partyB.ID, sigRel, assetIDs)
 	contract, _, err := upsertContract(ctx, svc, mainInput)
 	if err != nil {
 		return Result{}, err
@@ -168,39 +227,6 @@ func Run(ctx context.Context, a *app.App, now time.Time) (Result, error) {
 	if _, err := a.Store.AttachSeal(ctx, seal.ID, []string{contract.ID}, now); err != nil {
 		return Result{}, err
 	}
-	allSeals, contractSeals, err := svc.SealsForContract(ctx, contract)
-	if err != nil {
-		return Result{}, err
-	}
-	data := pdfdoc.TemplateData{
-		Contract:      contract,
-		PartyA:        &partyA,
-		PartyB:        &partyB,
-		Signatures:    []model.Signature{signature},
-		Seals:         allSeals,
-		ContractSeals: contractSeals,
-		Data:          contract.Data,
-		Now:           now,
-	}
-	outName := fmt.Sprintf("%s-%s.pdf", contract.ID, now.Format("20060102-150405"))
-	outPath := filepath.Join(paths.Outputs, outName)
-	res, err := gen.RenderFile(template.HTML, data, paths.Root, contract.Title, outPath)
-	if err != nil {
-		return Result{}, err
-	}
-	document := model.OutputDocument{
-		ID:              "demo-document-1",
-		ContractID:      contract.ID,
-		TemplateID:      template.ID,
-		TemplateVersion: template.Version,
-		FilePath:        filepath.ToSlash(filepath.Join("outputs", outName)),
-		SHA256:          res.SHA256,
-		PageCount:       res.PageCount,
-		CreatedAt:       now,
-	}
-	if err := a.Store.PutOutputDocument(ctx, &document); err != nil {
-		return Result{}, err
-	}
 	return Result{
 		Contract:           contract,
 		HistoricalContract: historical,
@@ -209,10 +235,8 @@ func Run(ctx context.Context, a *app.App, now time.Time) (Result, error) {
 		Signature:          signature,
 		Seal:               seal,
 		Template:           template,
-		Document:           document,
 		Fields:             createdFields,
-		PDFPath:            outPath,
-		FontPath:           res.FontPath,
+		Assets:             assetsOut,
 	}, nil
 }
 
@@ -243,8 +267,45 @@ func demoPartyFieldInputs() []service.FieldInput {
 	}
 }
 
+// DemoAssetFieldInputs returns the asset dynamic field definitions shared by
+// Run and the seed regression tests. The migration already defines address
+// and area_sqm; usage is added here and must exist before SaveAsset.
+func DemoAssetFieldInputs() []service.FieldInput {
+	return []service.FieldInput{
+		fieldInput(model.FieldEntityAsset, "address", "地址", model.FieldTypeText, "房屋坐落位置"),
+		fieldInput(model.FieldEntityAsset, "area_sqm", "面积（㎡）", model.FieldTypeNumber, "建筑面积（平方米）"),
+		fieldInput(model.FieldEntityAsset, "usage", "用途", model.FieldTypeText, "房屋用途"),
+	}
+}
+
+// DemoAssetInputs returns the two seed asset archives used by Run, in contract
+// order: index 0 belongs to DEMO-2026-001, index 1 to DEMO-2025-001.
+func DemoAssetInputs() []service.AssetInput {
+	scheme := model.RentSchemeNaturalMonth
+	enabled := true
+	monthlyRents := []float64{1200, 1000}
+	return []service.AssetInput{
+		{
+			AssetType:   model.AssetTypeHouse,
+			Name:        "幸福村 3 组 12 号",
+			Data:        map[string]any{"address": "幸福村 3 组 12 号", "area_sqm": 120, "usage": "居住"},
+			Enabled:     &enabled,
+			RentScheme:  &scheme,
+			MonthlyRent: &monthlyRents[0],
+		},
+		{
+			AssetType:   model.AssetTypeHouse,
+			Name:        "幸福村 2 组 8 号",
+			Data:        map[string]any{"address": "幸福村 2 组 8 号", "area_sqm": 96, "usage": "居住"},
+			Enabled:     &enabled,
+			RentScheme:  &scheme,
+			MonthlyRent: &monthlyRents[1],
+		},
+	}
+}
+
 // DemoContractInputs returns the two seed contract payloads used by Run.
-func DemoContractInputs(templateID, partyAID, partyBID, signatureAssetPath string) (service.ContractInput, service.ContractInput) {
+func DemoContractInputs(templateID, partyAID, partyBID, signatureAssetPath string, assetIDs [2]string) (service.ContractInput, service.ContractInput) {
 	mainInput := service.ContractInput{
 		ContractNo: "DEMO-2026-001",
 		Year:       2026,
@@ -252,6 +313,7 @@ func DemoContractInputs(templateID, partyAID, partyBID, signatureAssetPath strin
 		TemplateID: templateID,
 		PartyAID:   partyAID,
 		PartyBID:   partyBID,
+		AssetID:    assetIDs[0],
 		Status:     model.ContractActive,
 		SignedOn:   "2026-11-22",
 		LeaseStart: "2026-12-01",
@@ -280,6 +342,7 @@ func DemoContractInputs(templateID, partyAID, partyBID, signatureAssetPath strin
 		TemplateID: templateID,
 		PartyAID:   partyAID,
 		PartyBID:   partyBID,
+		AssetID:    assetIDs[1],
 		Status:     model.ContractActive,
 		SignedOn:   "2025-01-05",
 		LeaseStart: "2025-01-10",
@@ -365,6 +428,18 @@ func upsertContract(ctx context.Context, svc *service.Service, in service.Contra
 		}
 	}
 	return svc.SaveContract(ctx, in)
+}
+
+func upsertAsset(ctx context.Context, a *app.App, in service.AssetInput) (model.Asset, error) {
+	matches, err := a.Reader.FindAssetsByName(ctx, in.Name)
+	if err != nil {
+		return model.Asset{}, err
+	}
+	if len(matches) > 0 {
+		in.ID = matches[0].ID
+	}
+	asset, _, err := a.Service.SaveAsset(ctx, in)
+	return asset, err
 }
 
 // ensureSignature writes a generated handwritten-style signature PNG if it

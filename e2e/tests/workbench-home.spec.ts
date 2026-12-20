@@ -97,7 +97,7 @@ interface DashboardSummaryPayload {
   };
 }
 
-test.describe("工作台首页", () => {
+test.describe("工作台首页", { tag: "@smoke" }, () => {
   test("默认落地工作台：业务组首位、两个主按钮、核心数字对 summary、待办点击", async ({ page }) => {
     const app = await startApp();
     try {

@@ -1,0 +1,10 @@
+{
+  "schemaVersion": 1,
+  "description": "E2E 核心冒烟白名单（blocking 主门禁只跑这些发布形态关键路径）。file 相对 e2e/ 根；titleRegex 可选，匹配 Playwright 完整标题（describe + test）。总条数 ≤10。",
+  "entries": [
+    { "file": "tests/contract-flow.spec.ts" },
+    { "file": "tests/workbench-home.spec.ts" },
+    { "file": "tests/payments-receipts.spec.ts" },
+    { "file": "tests/contract-lifecycle.spec.ts" }
+  ]
+}

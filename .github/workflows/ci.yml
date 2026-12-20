@@ -169,6 +169,9 @@ jobs:
       - name: 类型检查（strict）
         working-directory: frontend
         run: npm run typecheck
+      - name: 前端单元测试
+        working-directory: frontend
+        run: npm test
       - name: 构建 Vue 岛产物
         working-directory: frontend
         run: npm run build

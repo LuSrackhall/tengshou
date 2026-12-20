@@ -61,6 +61,12 @@ func (s *Service) DashboardContracts(ctx context.Context, f model.PerformanceFil
 		partyIDs = append(partyIDs, contract.PartyBID)
 	}
 	now := s.now().UTC()
+	monthFrom := firstOfMonth(now).Format(billingDateLayout)
+	monthTo := lastOfMonth(now).Format(billingDateLayout)
+	monthCents, err := s.rd.PaymentRentNetForContractsBetween(ctx, candidates, monthFrom, monthTo)
+	if err != nil {
+		return model.PerformanceList{}, fmt.Errorf("统计本月实收: %w", err)
+	}
 	summaries, err := s.paymentSummariesForContracts(ctx, candidates, now)
 	if err != nil {
 		return model.PerformanceList{}, fmt.Errorf("统计看板收款: %w", err)
@@ -111,6 +117,7 @@ func (s *Service) DashboardContracts(ctx context.Context, f model.PerformanceFil
 	summary.Amounts.Outstanding = roundMoney(summary.Amounts.Outstanding)
 	summary.Amounts.Prepaid = roundMoney(summary.Amounts.Prepaid)
 	summary.Amounts.DepositReceived = roundMoney(summary.Amounts.DepositReceived)
+	summary.Amounts.MonthReceived = roundMoney(float64(monthCents) / 100)
 	summary.Amounts.RentedMonthlyRent, err = s.rentedAssetMonthlyRent(ctx, now)
 	if err != nil {
 		return model.PerformanceList{}, err

@@ -252,7 +252,7 @@ func (s *Service) VoidPayment(ctx context.Context, id, note string) (model.Payme
 }
 
 // ListPayments is the read surface of the collection tab.
-func (s *Service) ListPayments(ctx context.Context, f model.PaymentFilter) (model.List[model.PaymentView], error) {
+func (s *Service) ListPayments(ctx context.Context, f model.PaymentFilter) (model.PaymentList, error) {
 	return s.rd.ListPayments(ctx, f)
 }
 

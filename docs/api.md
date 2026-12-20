@@ -185,7 +185,7 @@ v0.2 租户档案升级新增（同样仅限回环的应用写入面）：
 
 | 方法 | 路径 | 说明 |
 | --- | --- | --- |
-| GET | `/app/api/v1/payments` | 收款页列表：`contract_id`、`category`（rent\|deposit\|other）、`direction`（in\|out）、`date_from` / `date_to`、`q`（收据号 / 合同编号 / 租户名）、`include_voided=1`、`limit` / `offset` |
+| GET | `/app/api/v1/payments` | 收款页列表：`contract_id`、`category`（rent\|deposit\|other）、`direction`（in\|out）、`date_from` / `date_to`、`q`（收据号 / 合同编号 / 租户名）、`include_voided=1`、`limit` / `offset`；响应顶层 `amount_total` 为当前筛选全量结果的收款 − 退款净额（排除作废，不受分页影响） |
 | POST | `/app/api/v1/payments` | 登记收款（in）或退款（out）；收据号由服务端分配，记录后不可修改，只能作废重开 |
 | GET | `/app/api/v1/payments/{id}` | 单张收据（含合同编号与双方名称，供打印） |
 | POST | `/app/api/v1/payments/{id}/void` | 作废收据（`{"note": "..."}` 可选）；号码保留不复用，存在未作废退款时须先作废退款 |
@@ -216,7 +216,7 @@ receivable)`。
 `action_state` 三个正交短状态 + `payment_summary`（与合同详情同口径）+
 `asset_names` / `tenant_name`。`summary` 分 `lease_counts`、`payment_counts`、
 `action_counts` 与 `amounts`（receivable / due_receivable / received /
-outstanding / prepaid / deposit_received / rented_monthly_rent），计数在轴
+month_received / outstanding / prepaid / deposit_received / rented_monthly_rent），计数在轴
 过滤之前按 year/q 范围计算，勾选某一维度不会改变其它维度的卡片。非法状态值
 或越界阈值返回 400。
 快捷预设「已到期仍欠款」由前端组合

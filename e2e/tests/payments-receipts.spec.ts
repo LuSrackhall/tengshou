@@ -31,6 +31,26 @@ async function seedTenant(
   return payload.item.id;
 }
 
+async function bootstrapNow(page: Page, app: { baseURL: string }): Promise<string> {
+  const response = await page.request.get(`${app.baseURL}/app/api/v1/bootstrap`, {
+    headers: API_HEADERS,
+  });
+  expect(response.ok(), "读取 bootstrap 失败").toBeTruthy();
+  return ((await response.json()) as { now: string }).now;
+}
+
+function monthRange(now: string): { dateFrom: string; dateTo: string } {
+  const date = new Date(now);
+  const year = date.getUTCFullYear();
+  const month = date.getUTCMonth();
+  const monthPart = String(month + 1).padStart(2, "0");
+  const lastDay = String(new Date(Date.UTC(year, month + 1, 0)).getUTCDate()).padStart(2, "0");
+  return {
+    dateFrom: `${year}-${monthPart}-01`,
+    dateTo: `${year}-${monthPart}-${lastDay}`,
+  };
+}
+
 async function seedContract(
   page: Page,
   app: { baseURL: string },
@@ -48,7 +68,7 @@ async function seedContract(
 }
 
 test.describe("收款与收据", () => {
-  test("连续收据号、三联打印、作废与退款、合同状态联动", async ({ app, page }) => {
+  test("连续收据号、三联打印、作废与退款、本月筛选金额合计、合同状态联动", async ({ app, page }) => {
     const consoleErrors = trackConsoleErrors(page);
     const stamp = Date.now().toString(36);
     const tenantID = await seedTenant(page, app, `E2E 收款租户 ${stamp}`);
@@ -169,6 +189,38 @@ test.describe("收款与收据", () => {
       await expect(receiptDialog).toContainText("原收据号 SJ-01-000002");
       await closeReceipt();
       await expect(row("SJ-01-000003")).toContainText("退款");
+    });
+
+    await test.step("本月快捷筛选与筛选结果金额合计", async () => {
+      // 上月租金收款不计入；用另一份合同造数据，避免改变主合同的既有断言。
+      // 本月现存有效收据：300 − 100（退款）= 200。
+      const lastMonth = new Date();
+      lastMonth.setUTCDate(1);
+      lastMonth.setUTCMonth(lastMonth.getUTCMonth() - 1);
+      const lastMonthContract = await seedContract(page, app, {
+        title: `E2E 收款上月合同 ${stamp}`,
+        party_b_id: tenantID,
+        year,
+        status: "active",
+        lease_start: lastMonth.toISOString().slice(0, 10),
+        lease_end: utcDay(335),
+        amount: 700,
+      });
+      const response = await page.request.post(`${app.baseURL}/app/api/v1/payments`, {
+        headers: API_HEADERS,
+        data: {
+          contract_id: lastMonthContract.id, direction: "in", category: "rent",
+          paid_on: lastMonth.toISOString().slice(0, 10), amount: 700,
+        },
+      });
+      expect(response.ok(), `上月收款 fixture 失败：${await response.text()}`).toBeTruthy();
+
+      await page.locator('#tabs button[data-tab="payments"]').click();
+      await page.locator("#paymentThisMonthBtn").click();
+      const expected = monthRange(await bootstrapNow(page, app));
+      await expect(page.locator("#paymentDateFrom")).toHaveValue(expected.dateFrom);
+      await expect(page.locator("#paymentDateTo")).toHaveValue(expected.dateTo);
+      await expect(page.locator("#paymentAmountTotal")).toHaveText("金额合计 ¥200.00");
     });
 
     await test.step("合同收款区块联动：应收 / 已收 / 欠款与收据列表", async () => {

@@ -193,6 +193,10 @@ test.describe("工作台首页", () => {
         const kpi = (key: string) => page.locator(`[data-home-kpi="${key}"] .home-kpi-value`);
         await expect(kpi("due-receivable")).toHaveText(moneyText(summary.amounts.due_receivable));
         await expect(kpi("received")).toHaveText(moneyText(summary.amounts.received));
+        // 本月租金收款：400 + 800 + 100；API 与工作台卡同值。
+        expect(summary.amounts.month_received).toBe(1300);
+        await expect(kpi("month-received")).toHaveText("¥1,300.00");
+        await expect(page.locator(".home-kpis")).toContainText("本月实收");
         await expect(kpi("outstanding")).toHaveText(moneyText(summary.amounts.outstanding));
         await expect(kpi("collect")).toHaveText(String(summary.action_counts.collect ?? 0));
         await expect(kpi("renew")).toHaveText(String(summary.action_counts.renew ?? 0));
@@ -201,6 +205,7 @@ test.describe("工作台首页", () => {
         );
         await expect(page.locator(".home-kpis")).toContainText("到期应收");
         await expect(page.locator(".home-kpis")).toContainText("已收");
+        await expect(page.locator(".home-kpis")).toContainText("本月实收");
         await expect(page.locator(".home-kpis")).toContainText("欠款");
         await expect(page.locator(".home-kpis")).toContainText("待收");
         await expect(page.locator(".home-kpis")).toContainText("待续签");

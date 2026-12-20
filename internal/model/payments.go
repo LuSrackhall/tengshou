@@ -66,6 +66,18 @@ type PaymentView struct {
 	VoidedLabel string `json:"voided_label,omitempty"`
 }
 
+// PaymentList is the collection-list envelope. AmountTotal sums the full
+// filtered set (not the current page) in yuan; the generic List[T] stays
+// untouched for every other endpoint.
+type PaymentList struct {
+	Items  []PaymentView `json:"items"`
+	Total  int           `json:"total"`
+	Limit  int           `json:"limit"`
+	Offset int           `json:"offset"`
+	// 筛选结果金额合计（全量筛选结果，不是当前页）
+	AmountTotal float64 `json:"amount_total"`
+}
+
 // PaymentSummary is the derived collection state of one contract (PAY-5/PAY-6).
 // Receivable follows the contract: the full amount, or the stored termination
 // receivable once terminated. DueReceivable is the part already due by today

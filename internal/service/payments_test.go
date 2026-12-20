@@ -629,3 +629,86 @@ func TestDeleteContractWithPaymentsBlocked(t *testing.T) {
 		t.Fatalf("plain contract still present: %v", err)
 	}
 }
+
+// TestListPaymentsAmountTotal covers the amount_total envelope: full filtered
+// set signed net (refunds subtract, voided always excluded), independent of
+// pagination, with every filter narrowing both list and total together.
+func TestListPaymentsAmountTotal(t *testing.T) {
+	svc, _, _ := openService(t)
+	ctx := context.Background()
+	partyA := mustParty(t, svc, "合计租户甲")
+	partyB := mustParty(t, svc, "合计租户乙")
+	c1 := mustContract(t, svc, service.ContractInput{
+		Year: 2026, Title: "合计合同甲", PartyBID: partyA.ID, Amount: 2000, Status: "生效",
+	})
+	c2 := mustContract(t, svc, service.ContractInput{
+		Year: 2026, Title: "合计合同乙", PartyBID: partyB.ID, Amount: 2000, Status: "生效",
+	})
+
+	p100 := mustPayment(t, svc, service.PaymentInput{
+		ContractID: c1.ID, Category: "rent", PaidOn: "2026-03-05", Amount: 100, Method: "现金",
+	})
+	mustPayment(t, svc, service.PaymentInput{
+		ContractID: c1.ID, Category: "deposit", PaidOn: "2026-03-06", Amount: 300,
+	})
+	mustPayment(t, svc, service.PaymentInput{
+		ContractID: c1.ID, Category: "rent", PaidOn: "2026-03-07", Amount: 50,
+	})
+	mustPayment(t, svc, service.PaymentInput{
+		ContractID: c2.ID, Category: "rent", PaidOn: "2026-03-08", Amount: 200,
+	})
+	mustPayment(t, svc, service.PaymentInput{
+		ContractID: c2.ID, Category: "rent", PaidOn: "2026-04-08", Amount: 500,
+	})
+	voided := mustPayment(t, svc, service.PaymentInput{
+		ContractID: c2.ID, Category: "rent", PaidOn: "2026-03-09", Amount: 900,
+	})
+	if _, err := svc.VoidPayment(ctx, voided.ID, "错账"); err != nil {
+		t.Fatal(err)
+	}
+
+	cases := []struct {
+		name string
+		f    model.PaymentFilter
+		want int
+	}{
+		{"no filter", model.PaymentFilter{}, 1150},
+		{"by contract", model.PaymentFilter{ContractID: c1.ID}, 450},
+		{"by category", model.PaymentFilter{Category: "deposit"}, 300},
+		{"by direction", model.PaymentFilter{Direction: "in"}, 1150},
+		{"by date range", model.PaymentFilter{DateFrom: "2026-03-01", DateTo: "2026-03-31"}, 650},
+		{"by keyword", model.PaymentFilter{Query: p100.ReceiptNo}, 100},
+		{"combined", model.PaymentFilter{ContractID: c1.ID, Category: "rent", DateFrom: "2026-03-05", DateTo: "2026-03-05"}, 100},
+		{"include voided still excludes from total", model.PaymentFilter{IncludeVoided: true}, 1150},
+		{"limit 1", model.PaymentFilter{Limit: 1}, 1150},
+		{"offset", model.PaymentFilter{Limit: 1, Offset: 2}, 1150},
+		{"empty", model.PaymentFilter{ContractID: "ctr_missing"}, 0},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got, err := svc.ListPayments(ctx, tc.f)
+			if err != nil {
+				t.Fatalf("list payments: %v", err)
+			}
+			if !closeEnough(got.AmountTotal, float64(tc.want)) {
+				t.Fatalf("amount_total = %v, want %v", got.AmountTotal, tc.want)
+			}
+		})
+	}
+
+	// 退款按负值冲减：原净额 1150 + 60 新收款 − 40 退款 = 1170。
+	refund := mustPayment(t, svc, service.PaymentInput{
+		ContractID: c2.ID, Category: "rent", Direction: "out", PaidOn: "2026-03-10",
+		Amount: 40, RelatedPaymentID: mustPayment(t, svc, service.PaymentInput{
+			ContractID: c2.ID, Category: "rent", PaidOn: "2026-03-11", Amount: 60,
+		}).ID,
+	})
+	_ = refund
+	got, err := svc.ListPayments(ctx, model.PaymentFilter{})
+	if err != nil {
+		t.Fatalf("list payments: %v", err)
+	}
+	if !closeEnough(got.AmountTotal, 1170) {
+		t.Fatalf("amount_total with refund = %v, want 1170", got.AmountTotal)
+	}
+}

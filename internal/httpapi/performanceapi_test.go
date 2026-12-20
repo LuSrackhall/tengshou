@@ -45,6 +45,7 @@ type dashboardResponse struct {
 			Receivable        float64 `json:"receivable"`
 			DueReceivable     float64 `json:"due_receivable"`
 			Received          float64 `json:"received"`
+			MonthReceived     float64 `json:"month_received"`
 			Outstanding       float64 `json:"outstanding"`
 			Prepaid           float64 `json:"prepaid"`
 			DepositReceived   float64 `json:"deposit_received"`
@@ -148,6 +149,9 @@ func TestAppDashboardContracts(t *testing.T) {
 	if amounts.Receivable != 2400 || amounts.DueReceivable != 2400 ||
 		amounts.Received != 1200 || amounts.Outstanding != 1200 || amounts.Prepaid != 0 {
 		t.Fatalf("amounts = %+v", amounts)
+	}
+	if amounts.MonthReceived != 1200 {
+		t.Fatalf("month_received = %v, want 1200 (both payments use utcDay(0))", amounts.MonthReceived)
 	}
 
 	// 三组过滤叠加（「已到期仍欠款」快捷预设）。

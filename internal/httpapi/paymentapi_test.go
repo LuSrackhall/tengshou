@@ -78,11 +78,15 @@ func TestAppPaymentsFlow(t *testing.T) {
 		t.Fatalf("list payments: %d %s", resp.StatusCode, body)
 	}
 	var list struct {
-		Items []map[string]any `json:"items"`
-		Total int              `json:"total"`
+		Items       []map[string]any `json:"items"`
+		Total       int              `json:"total"`
+		AmountTotal float64          `json:"amount_total"`
 	}
 	if err := json.Unmarshal(body, &list); err != nil || list.Total != 2 || len(list.Items) != 2 {
 		t.Fatalf("list payments = %s err=%v", body, err)
+	}
+	if list.AmountTotal != 800 {
+		t.Fatalf("list amount_total = %v, want 800", list.AmountTotal)
 	}
 	// 关键词查询：收据号命中一笔。
 	resp, body = f.get(t, "/app/api/v1/payments?q=SJ-01-000002", false)

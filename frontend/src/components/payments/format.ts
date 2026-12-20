@@ -62,6 +62,19 @@ export function paymentStateClass(state: PaymentState | string | undefined): str
   }
 }
 
+/** 按显式 UTC 时间点取所在自然月首尾日（YYYY-MM-DD，含首尾）。 */
+export function currentMonthRange(now: string | Date): { dateFrom: string; dateTo: string } {
+  const date = typeof now === "string" ? new Date(now) : now;
+  const year = date.getUTCFullYear();
+  const month = date.getUTCMonth();
+  const monthPart = String(month + 1).padStart(2, "0");
+  const lastDay = String(new Date(Date.UTC(year, month + 1, 0)).getUTCDate()).padStart(2, "0");
+  return {
+    dateFrom: `${year}-${monthPart}-01`,
+    dateTo: `${year}-${monthPart}-${lastDay}`,
+  };
+}
+
 /** 金额小写（元，两位小数，无货币符号）：收据与表格复用。 */
 export function amountText(value: number | undefined): string {
   const amount = Number(value ?? 0);

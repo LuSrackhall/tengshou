@@ -83,9 +83,11 @@ type ContractPerformance struct {
 // all rented assets folded to a monthly equivalent (A 月租 / B 日租×当月天数 /
 // C 年租÷12).
 type PerformanceAmounts struct {
-	Receivable        float64 `json:"receivable"`
-	DueReceivable     float64 `json:"due_receivable"`
-	Received          float64 `json:"received"`
+	Receivable    float64 `json:"receivable"`
+	DueReceivable float64 `json:"due_receivable"`
+	Received      float64 `json:"received"`
+	// 本月实收：当前自然月内 paid_on 的未作废租金类收据的 direction=in 净额（收款 − 退款），押金与其他科目不计入
+	MonthReceived     float64 `json:"month_received"`
 	Outstanding       float64 `json:"outstanding"`
 	Prepaid           float64 `json:"prepaid"`
 	DepositReceived   float64 `json:"deposit_received"`

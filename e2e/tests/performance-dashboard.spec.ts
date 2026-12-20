@@ -173,6 +173,8 @@ test.describe("履约看板", () => {
         await expect(amounts.locator('[data-amount="receivable"] b')).toHaveText("¥3,500.00");
         await expect(amounts.locator('[data-amount="due-receivable"] b')).toHaveText("¥3,500.00");
         await expect(amounts.locator('[data-amount="received"] b')).toHaveText("¥1,800.00");
+        // 本月租金收款：400 + 500 + 800 + 100。
+        await expect(amounts.locator('[data-amount="month-received"] b')).toHaveText("¥1,800.00");
         await expect(amounts.locator('[data-amount="outstanding"] b')).toHaveText("¥1,700.00");
         await expect(amounts.locator('[data-amount="prepaid"] b')).toHaveText("¥0.00");
         await expect(amounts.locator('[data-amount="deposit-received"] b')).toHaveText("¥0.00");

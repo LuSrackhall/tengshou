@@ -6,7 +6,7 @@
 // 数据窗口：新建收款后打开收据打印；外部（MCP/agent）写入经
 // tengshou:data-changed 派发后数秒内刷新。
 import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
-import { listPayments } from "../../api/endpoints";
+import { getBootstrap, listPayments } from "../../api/endpoints";
 import type {
   PaymentCategory,
   PaymentDirection,
@@ -19,12 +19,14 @@ import ReceiptPrintDialog from "./ReceiptPrintDialog.vue";
 import {
   amountText,
   categoryLabel,
+  currentMonthRange,
   directionLabel,
 } from "./format";
 import { useReceiptActions } from "./useReceiptActions";
 
 const payments = ref<PaymentView[]>([]);
 const total = ref(0);
+const amountTotal = ref(0);
 const loaded = ref(false);
 const dateFrom = ref("");
 const dateTo = ref("");
@@ -105,6 +107,7 @@ async function fetchData(): Promise<void> {
     }
     payments.value = data.items ?? [];
     total.value = data.total ?? payments.value.length;
+    amountTotal.value = data.amount_total ?? 0;
     loaded.value = true;
   } catch (error) {
     if (seq !== loadSeq) {
@@ -123,6 +126,13 @@ function scheduleFetch(delay: number): void {
     reloadTimer = undefined;
     void fetchData();
   }, delay);
+}
+
+async function useThisMonth(): Promise<void> {
+  const { now } = await getBootstrap();
+  const { dateFrom: from, dateTo: to } = currentMonthRange(now);
+  dateFrom.value = from;
+  dateTo.value = to;
 }
 
 watch([dateFrom, dateTo, category, direction, includeVoided], () => {
@@ -164,6 +174,7 @@ onBeforeUnmount(() => {
     </label>
     <span class="toolbar-sep">至</span>
     <input id="paymentDateTo" v-model="dateTo" type="date" aria-label="收款日期上限">
+    <button type="button" id="paymentThisMonthBtn" @click="useThisMonth">本月</button>
     <select id="paymentCategoryFilter" v-model="category" aria-label="科目筛选">
       <option value="">全部科目</option>
       <option value="rent">租金</option>
@@ -190,6 +201,7 @@ onBeforeUnmount(() => {
     <button type="button" id="newPaymentBtn" class="primary" @click="openCreate">记一笔收款</button>
   </div>
   <div id="paymentSummary" class="summary">{{ loaded ? summary : "" }}</div>
+  <div id="paymentAmountTotal" class="summary">金额合计 ¥{{ amountText(amountTotal) }}</div>
   <p class="hint">收据号由系统按本册连续编号（如 SJ-01-000001），跨年不重置、作废不复用；收据是内部收款凭证，非财政票据、非发票。</p>
   <div class="table-wrap">
     <table id="paymentTable" class="data-table">

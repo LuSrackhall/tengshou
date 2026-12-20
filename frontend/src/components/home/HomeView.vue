@@ -55,6 +55,7 @@ const kpis = computed<HomeKpi[]>(() => {
   return [
     { key: "due-receivable", label: "到期应收", value: money(amounts?.due_receivable ?? 0), raw: amounts?.due_receivable ?? 0, tone: "accent" },
     { key: "received", label: "已收", value: money(amounts?.received ?? 0), raw: amounts?.received ?? 0 },
+    { key: "month-received", label: "本月实收", value: money(amounts?.month_received ?? 0), raw: amounts?.month_received ?? 0, tone: "accent" },
     { key: "outstanding", label: "欠款", value: money(amounts?.outstanding ?? 0), raw: amounts?.outstanding ?? 0, tone: "danger" },
     { key: "collect", label: "待收", value: String(counts?.collect ?? 0), raw: counts?.collect ?? 0, tone: "warn" },
     { key: "renew", label: "待续签", value: String(counts?.renew ?? 0), raw: counts?.renew ?? 0, tone: "warn" },

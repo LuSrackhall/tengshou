@@ -56,7 +56,7 @@ func (r *Reader) GetPayment(ctx context.Context, id string) (model.PaymentView, 
 }
 
 // ListPayments returns the collection list, newest receipt first.
-func (r *Reader) ListPayments(ctx context.Context, f model.PaymentFilter) (model.List[model.PaymentView], error) {
+func (r *Reader) ListPayments(ctx context.Context, f model.PaymentFilter) (model.PaymentList, error) {
 	f.Normalize()
 	where := []string{"1=1"}
 	args := []any{}
@@ -92,28 +92,47 @@ func (r *Reader) ListPayments(ctx context.Context, f model.PaymentFilter) (model
 	var total int
 	if err := r.db.QueryRowContext(ctx,
 		`SELECT COUNT(*) `+paymentViewFrom+` WHERE `+clause, args...).Scan(&total); err != nil {
-		return model.List[model.PaymentView]{}, err
+		return model.PaymentList{}, err
+	}
+	// 合计用同一筛选条件、强制排除作废，在分页之外对全量结果求有符号净额。
+	totalWhere := clause
+	if f.IncludeVoided {
+		totalWhere = strings.Join(append(append([]string{}, where...), "p.voided = 0"), " AND ")
+	}
+	var amountCents int64
+	if err := r.db.QueryRowContext(ctx,
+		`SELECT COALESCE(SUM(CASE WHEN p.direction = 'in'
+			THEN CAST(ROUND(p.amount * 100) AS INTEGER)
+			ELSE -CAST(ROUND(p.amount * 100) AS INTEGER) END), 0) `+paymentViewFrom+` WHERE `+totalWhere,
+		args...).Scan(&amountCents); err != nil {
+		return model.PaymentList{}, err
 	}
 	rows, err := r.db.QueryContext(ctx,
 		`SELECT `+paymentViewColumns+` `+paymentViewFrom+` WHERE `+clause+
 			` ORDER BY p.paid_on DESC, p.created_at DESC, p.id DESC LIMIT ? OFFSET ?`,
 		append(args, f.Limit, f.Offset)...)
 	if err != nil {
-		return model.List[model.PaymentView]{}, err
+		return model.PaymentList{}, err
 	}
 	defer rows.Close()
 	items := []model.PaymentView{}
 	for rows.Next() {
 		view, err := scanPaymentView(rows)
 		if err != nil {
-			return model.List[model.PaymentView]{}, err
+			return model.PaymentList{}, err
 		}
 		items = append(items, view)
 	}
 	if err := rows.Err(); err != nil {
-		return model.List[model.PaymentView]{}, err
+		return model.PaymentList{}, err
 	}
-	return model.List[model.PaymentView]{Items: items, Total: total, Limit: f.Limit, Offset: f.Offset}, nil
+	return model.PaymentList{
+		Items:       items,
+		Total:       total,
+		Limit:       f.Limit,
+		Offset:      f.Offset,
+		AmountTotal: float64(amountCents) / 100,
+	}, nil
 }
 
 // ListPaymentsByContract returns every receipt of one contract (voided rows
@@ -283,4 +302,37 @@ func (r *Reader) PaymentTotalsForContracts(ctx context.Context, contracts []mode
 		out[contractID] = total
 	}
 	return out, rows.Err()
+}
+
+// PaymentRentNetForContractsBetween sums the signed rent net of many contracts
+// within an inclusive paid_on window, in cents. Voided rows and non-rent
+// categories are excluded; refunds subtract. An empty candidate set is zero.
+func (r *Reader) PaymentRentNetForContractsBetween(ctx context.Context, contracts []model.Contract, dateFrom, dateTo string) (int64, error) {
+	if len(contracts) == 0 {
+		return 0, nil
+	}
+	ids := make([]any, 0, len(contracts))
+	seen := map[string]bool{}
+	for _, contract := range contracts {
+		id := strings.TrimSpace(contract.ID)
+		if id == "" || seen[id] {
+			continue
+		}
+		seen[id] = true
+		ids = append(ids, id)
+	}
+	if len(ids) == 0 {
+		return 0, nil
+	}
+	placeholders := strings.TrimSuffix(strings.Repeat("?,", len(ids)), ",")
+	args := append([]any{model.PaymentCategoryRent, dateFrom, dateTo}, ids...)
+	var cents int64
+	err := r.db.QueryRowContext(ctx, `
+		SELECT COALESCE(SUM(CASE WHEN direction = 'in'
+			THEN CAST(ROUND(amount * 100) AS INTEGER)
+			ELSE -CAST(ROUND(amount * 100) AS INTEGER) END), 0)
+		FROM payments
+		WHERE category = ? AND voided = 0 AND paid_on >= ? AND paid_on <= ?
+		  AND contract_id IN (`+placeholders+`)`, args...).Scan(&cents)
+	return cents, err
 }

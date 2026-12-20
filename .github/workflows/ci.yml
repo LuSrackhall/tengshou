@@ -381,6 +381,10 @@ jobs:
       - name: 安装 E2E 依赖
         working-directory: e2e
         run: npm ci
+      - name: 运行 e2e 工具单测（node --test）
+        working-directory: e2e
+        shell: bash
+        run: npm run test:tools
       # install 总会执行：缓存命中的浏览器被跳过，缺失/不完整的自动补装。
       - name: 安装 Playwright 浏览器（Linux · Chromium）
         if: runner.os == 'Linux'

@@ -168,7 +168,7 @@ tests/contract-quick-party-a.spec.ts --repeat-each=3` → 9 passed、3 skipped
 （receipt-pdf 的 3 条在 WebKit 上按既有 `test.skip` 跳过：page.pdf 仅 Chromium
 支持；其余 3 个 spec 各 3/3 通过）；`E2E_BROWSER=chromium` 补跑 12 passed（8.0m）。
 **本机 macOS webkit，Windows 侧待 e2e-full/CI 复跑确认**。详见「同一 spec 连续
-3 次复跑记录」。
+3 次复跑记录」与「剩余风险与未验证项」。
 
 ## 本地轻量验证记录（2026-12-21）
 

@@ -8,7 +8,7 @@
 //
 // 字段名与 Go JSON tag 完全一致；omitempty 的字段在这里是可选属性。
 
-import type { ISODateTime } from "./common";
+import type { ISODateTime, List } from "./common";
 
 /** 收款方向：in=收款，out=退款。 */
 export type PaymentDirection = "in" | "out";
@@ -65,6 +65,12 @@ export interface PaymentView extends Payment {
   party_b_name?: string;
   /** 已作废收据为「作废」，便于三联每联直接显示。 */
   voided_label?: string;
+}
+
+/** 收款列表信封（model.PaymentList）：通用列表信封加筛选结果金额合计。 */
+export interface PaymentList extends List<PaymentView> {
+  /** 筛选结果金额合计（收款 − 退款，全量筛选结果，不是当前页）。 */
+  amount_total: number;
 }
 
 /** 合同收款摘要（model.PaymentSummary）：金额均为净额（收款 − 退款，不含作废）。 */

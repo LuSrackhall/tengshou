@@ -9,8 +9,8 @@
 import { encodePathSegment, get, post, type RequestOptions } from "../client";
 import type {
   ItemResponse,
-  List,
   PaymentInput,
+  PaymentList,
   PaymentQuery,
   PaymentView,
   SettlementPreview,
@@ -22,7 +22,7 @@ const enc = encodePathSegment;
 export function listPayments(
   query: PaymentQuery = {},
   options: RequestOptions = {},
-): Promise<List<PaymentView>> {
+): Promise<PaymentList> {
   return get("/payments", { ...options, query });
 }
 

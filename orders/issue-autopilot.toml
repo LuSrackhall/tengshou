@@ -1,0 +1,7 @@
+[order]
+description = "One deputy-mayor patrol tick: advance one user-view-review issue by one stage and report to mayor"
+scope = "city"
+trigger = "cooldown"
+interval = "30m"
+exec = "$ORDER_DIR/scripts/nudge-deputy-mayor.sh"
+timeout = "1m"

@@ -1,0 +1,9 @@
+description = "Deputy mayor for background GitHub issue closure patrol"
+scope = "rig"
+wake_mode = "fresh"
+work_dir = ".gc/agents/{{.Rig}}/deputy-mayor"
+nudge = "Run 'gc prime' and begin one issue-autopilot patrol tick."
+idle_timeout = "1h"
+max_active_sessions = 1
+
+default_sling_formula = "mol-deputy-mayor-patrol"

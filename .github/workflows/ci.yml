@@ -187,6 +187,7 @@ jobs:
     name: E2E 界面测试（${{ matrix.label }}）
     needs: frontend
     # PR/main 保持 Windows/Linux 两端覆盖（macOS 异步见 build-macos.yml）；tag run 跳过（同 commit 已在 main 验证）。
+    # 核心冒烟分层：本 job 只跑 e2e/smoke.list.json 白名单（≤10 条）；全量见 e2e-full.yml（非阻塞）。
     if: ${{ !startsWith(github.ref, 'refs/tags/v') }}
     runs-on: ${{ matrix.os }}
     # 两端都安装 Word→PDF 转换器（Linux apt / Windows Chocolatey），
@@ -380,6 +381,10 @@ jobs:
       - name: 安装 E2E 依赖
         working-directory: e2e
         run: npm ci
+      - name: 运行 e2e 工具单测（node --test）
+        working-directory: e2e
+        shell: bash
+        run: npm run test:tools
       # install 总会执行：缓存命中的浏览器被跳过，缺失/不完整的自动补装。
       - name: 安装 Playwright 浏览器（Linux · Chromium）
         if: runner.os == 'Linux'
@@ -429,14 +434,18 @@ jobs:
             echo "错误：ffmpeg 缺少 libvpx-vp9 编码器，主录像无法保持 VP9" >&2
             exit 1
           }
-      - name: 运行 E2E 套件
+      - name: 运行 E2E 核心冒烟套件
         working-directory: e2e
         env:
           TENGHSHOU_CLI: ${{ github.workspace }}/${{ matrix.cli }}
           # 两端都已安装转换器：真实业务场景验收必须真实运行，
           # 转换器缺失时失败而不是静默跳过。
           E2E_REQUIRE_DOCX: "1"
-        run: npx playwright test
+        run: npm run test:smoke
+      - name: 写入 E2E flake 摘要（$GITHUB_STEP_SUMMARY）
+        if: always()
+        shell: bash
+        run: node scripts/e2e-flake-ledger.mjs --report e2e/test-results/e2e-flake-report.json --summary >> "$GITHUB_STEP_SUMMARY"
       - name: 上传可视报告与工件（每 OS 一份，保留 90 天）
         if: always()
         uses: actions/upload-artifact@v4

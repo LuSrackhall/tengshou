@@ -7,6 +7,23 @@
 E2E 只断言 UI 层事实（页面出现什么、切到哪一页、文件能否下载）；业务规则仍由
 Go 单元/集成测试负责，二者不重复。
 
+## 分层门禁
+
+E2E 分两层（治理规则、38 spec 分类与 flake 台账见 `docs/e2e-reliability.md`）：
+
+- **核心冒烟（blocking）**：CI 的 `E2E 界面测试（Windows · Chromium / Linux · Chromium）`
+  job 只跑 `npm run test:smoke`。白名单 `e2e/smoke.list.json`（≤10 条，当前
+  contract-flow / workbench-home / payments-receipts / contract-lifecycle）由
+  `e2e/tests/support/smoke-selection.ts` 读取并应用 `e2e/quarantine.txt` 排除；
+  whitelist spec 的 describe 带 `@smoke` 标记。
+- **扩展全量（非阻塞）**：`.github/workflows/e2e-full.yml`（每日 UTC 18:00
+  `schedule` + `workflow_dispatch`，Windows/Linux 两端）跑 `npm run test:full`
+  全量 38 spec，不作为 required check。
+
+改 smoke 白名单：修改 `e2e/smoke.list.json` 并在对应 spec 的 describe 加
+`@smoke` 标记（只加标记，不改断言），PR 说明理由并 review；不要扩大白名单
+超过 10 条。quarantine 命中项会被 smoke 选择自动排除，full suite 仍跑。
+
 ## 场景
 
 ### 场景 A：合同主流程
@@ -258,6 +275,8 @@ npx playwright install chromium   # macOS 需要 webkit：npx playwright install
 cd e2e
 npm test                          # 当前系统默认浏览器（macOS=WebKit，其余=Chromium）
 E2E_BROWSER=chromium npm test     # 本地临时改用 Chromium
+npm run test:smoke                # 核心冒烟白名单（blocking 层用）
+npm run test:full                 # 全量 38 spec（扩展层用）
 npm run report                    # 打开 HTML 报告
 ```
 
@@ -339,6 +358,11 @@ Playwright 配置为：
   （显式指定尺寸，避免缺省缩到 800×800）；
 - `trace: "retain-on-failure"`：失败时保留 trace；
 - 关键业务步骤通过 `testInfo.attach` 附加全页截图（中文步骤名）；
+- `e2e/tests/support/flake-reporter.ts` 每次运行写 `e2e/test-results/e2e-flake-report.json`
+  （schemaVersion 1：file/titlePath/projectName/attempts/firstAttemptStatus/
+  finalStatus/flaky/durationMs）；CI e2e 与 e2e-full 的 `if: always()` 步骤把
+  flake 表写 `$GITHUB_STEP_SUMMARY`，`scripts/e2e-flake-ledger.mjs` 更新
+  `docs/e2e-flake-ledger.md`；
 - HTML 报告离线可打开，按中文 `test.step` 展示截图、视频与失败堆栈。
 
 CI 在 `e2e` job 中**始终**上传 `e2e/playwright-report` 与 `e2e/test-results`

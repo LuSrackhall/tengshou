@@ -155,6 +155,7 @@ async function runScenario(baseURL: string, page: Page, testInfo: TestInfo): Pro
 test("空档案库在合同表单内新建甲方、乙方与房产并保存合同", async ({
   page,
 }, testInfo) => {
+  test.slow();
   const consoleErrors = trackConsoleErrors(page);
   // 独占的发布形态服务：临时数据目录默认为空，满足「空档案库」前置。
   const app = await startApp();

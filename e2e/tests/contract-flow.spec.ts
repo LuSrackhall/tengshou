@@ -10,7 +10,7 @@ import { expect, test } from "./support/app-fixture";
 import { repoRoot } from "./support/app";
 import { shot, trackConsoleErrors } from "./support/ui";
 
-test.describe("场景 A：合同主流程", () => {
+test.describe("场景 A：合同主流程", { tag: "@smoke" }, () => {
   test("导入模板 → 新建字段 → 新建三方档案 → 三方选合同 → 预检 → 生成并下载 PDF", async ({
     app,
     page,
@@ -326,7 +326,7 @@ test.describe("场景 A：合同主流程", () => {
 //
 // 业务含义：合同录入按名称自动建立的档案可以没有证件号（保持旧流程），但选中
 // 这类档案时要提示一次补录；同一浏览器对同一档案只提示一次，补录后长期有效。
-test.describe("场景 A2：缺证件号档案的补录提示", () => {
+test.describe("场景 A2：缺证件号档案的补录提示", { tag: "@smoke" }, () => {
   test("合同表单选中无证件号档案时只提示一次，刷新后不再提示", async ({
     app,
     page,

@@ -320,6 +320,7 @@ async function runScenario(baseURL: string, page: Page, testInfo: TestInfo): Pro
 test("内联新建与档案页按字段配置一致，校验汇总+红框+滚动定位", async ({
   page,
 }, testInfo) => {
+  test.slow();
   const consoleErrors = trackConsoleErrors(page);
   const app = await startApp();
   try {

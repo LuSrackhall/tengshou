@@ -1,0 +1,14 @@
+# e2e/quarantine.txt — E2E quarantine 清单
+#
+# 规则（详见 docs/e2e-reliability.md）：
+#   7 天内同一用例 flake >=2 次 → 列入本表并从核心冒烟选择中排除；
+#   full suite 仍照常运行；修好后从此表移出回归。
+#
+# 格式：file | title regex | reason | issue
+#   file         相对 e2e/ 根的 spec 文件路径
+#   title regex  匹配 Playwright 完整标题（describe + test，不区分大小写）
+#   reason       入表原因（日期窗口 + 次数）
+#   issue        跟踪用的 issue / bead 编号
+
+tests/asset-rent-schemes.spec.ts | 表单切换、台账摘要、合同自动计价与缺金额拦截 | 2026-12-20 窗口内 flake 2 次，按 7 天 >=2 规则 quarantine | te-dknqz
+tests/contract-inline-archive.spec.ts | 内联新建与档案页按字段配置一致 | 2026-12-20 窗口内 flake 2 次，按 7 天 >=2 规则 quarantine | te-dknqz

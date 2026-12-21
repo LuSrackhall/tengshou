@@ -99,7 +99,7 @@ test("flakeReportBaseDir 与 resolveFlakeOutputPath 以 configFile 的 dirname �
   assert.equal(flakeReportBaseDir({ rootDir: "/x/e2e/tests" }), "/x/e2e/tests");
   assert.equal(
     resolveFlakeOutputPath("test-results/e2e-flake-report.json", config),
-    path.join("/x/e2e", "test-results", "e2e-flake-report.json"),
+    path.resolve("/x/e2e", "test-results", "e2e-flake-report.json"),
   );
   assert.equal(resolveFlakeOutputPath("/abs/report.json", config), "/abs/report.json");
 });

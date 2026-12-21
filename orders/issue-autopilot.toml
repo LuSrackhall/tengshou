@@ -1,5 +1,5 @@
 [order]
-description = "每 20 分钟做本地状态检查：仅状态变化或 60 分钟看门狗才向 mayor 投递副市长巡检班提示（无变化不打扰）"
+description = "每 20 分钟做本地状态检查：仅状态变化或 60 分钟看门狗才向 mayor 投递副市长推进班提示（无变化不打扰）"
 scope = "city"
 trigger = "cron"
 schedule = "4,24,44 * * * *"

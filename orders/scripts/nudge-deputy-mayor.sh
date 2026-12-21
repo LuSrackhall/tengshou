@@ -7,7 +7,7 @@ deputy="${DEPUTY_ALIAS:-deputy-mayor}"
 state_dir="${ISSUE_AUTOPILOT_STATE_DIR:-$HOME/.cache/gc-watch}"
 state_file="$state_dir/issue-autopilot.state"
 watchdog_seconds="${ISSUE_AUTOPILOT_WATCHDOG_SECONDS:-3600}"
-message='【副市长巡检班】先 gc session wake deputy-mayor（若 asleep），再用 gc session nudge deputy-mayor 发送「开始本轮定时巡检：检查 PR 队列、在途 bead 和 worker 状态、CI 结果；按既有规则推进并回一份 ≤5 行简报给 mayor」。发完即结束本回合，不要自己执行巡检、不要等待。'
+message='【副市长推进班】先 gc session wake deputy-mayor（若 asleep），再用 gc session nudge deputy-mayor 发送「开始本轮推进：按市长同等能力全面检查项目（PR 队列、在途 bead 与 worker、CI、Issue、发版与改进机会），自主判定并推进最有价值的工作，回一份 ≤5 行简报给 mayor」。发完即结束本回合，不要自己执行推进、不要等待。'
 
 sessions=$(gc session list --json 2>/dev/null || true)
 
@@ -35,7 +35,7 @@ now=$(date +%s)
 if [ "$digest" = "$last_digest" ]; then
   age=$(( now - ${last_ts:-0} ))
   if [ "$active" -gt 0 ] && [ "$age" -ge "$watchdog_seconds" ]; then
-    message='【副市长巡检班·看门狗】已 60 分钟无状态变化且仍有 in_progress 工作，请核查是否卡住：先 gc session wake deputy-mayor（若 asleep），再 gc session nudge deputy-mayor 发送「开始本轮定时巡检：检查 PR 队列、在途 bead 和 worker 状态、CI 结果；按既有规则推进并回一份 ≤5 行简报给 mayor」。发完即结束本回合，不要自己执行巡检、不要等待。'
+    message='【副市长推进班·看门狗】已 60 分钟无状态变化且仍有 in_progress 工作，请核查是否卡住：先 gc session wake deputy-mayor（若 asleep），再 gc session nudge deputy-mayor 发送「开始本轮推进：按市长同等能力全面检查项目（PR 队列、在途 bead 与 worker、CI、Issue、发版与改进机会），自主判定并推进最有价值的工作，回一份 ≤5 行简报给 mayor」。发完即结束本回合，不要自己执行推进、不要等待。'
     echo "watchdog fired: no state change for ${age}s with active work"
   else
     echo "skip: no state change (active=$active, age=${age}s)"

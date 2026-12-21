@@ -50,7 +50,7 @@ trace:
 
 ## Intended Behavior
 
-`issue-autopilot` order 每 20 分钟（cron `4,24,44 * * * *`）做一次本地状态检查：只有状态有变化或 60 分钟无变化看门狗（仍有 in_progress 工作）才向 mayor 投递「【副市长巡检班】」轻通知，deputy-mayor active 时跳过；无变化不打扰、不唤醒。市长只把巡检提示转给 `deputy-mayor` 后结束回合。副市长按 `mol-deputy-mayor-patrol` 的单个 tick 扫描 `user-view-review` open Issue，以 Issue 编号、当前 body hash 与 `gc:github-issue-fix-status` 评论为幂等键，把一个 Issue 贯穿推进到合入+发版核验或边界：复用/启动 triage、启动 `github-issue-fix`（autonomous + ready PR）、跟踪 PR CI、合入门请示市长、合入后核验 tag 与 post-download pipeline。关键节点走汇报→市长决策→handoff→继续闭环；所有 mail ≤5 行中文，详细证据写 bead 备注。副市长不自行 `gh pr merge`、不改产品代码、不关闭争议 Issue，也不扩大范围。
+`issue-autopilot` order 每 20 分钟（cron `4,24,44 * * * *`）做一次本地状态检查：只有状态有变化或 60 分钟无变化看门狗（仍有 in_progress 工作）才向 mayor 投递「【副市长推进班】」轻通知，deputy-mayor active 时跳过；无变化不打扰、不唤醒。市长只把推进提示转给 `deputy-mayor` 后结束回合。副市长是市长的全权代市长，拥有市长全部能力与授权：可规划、建 bead、sling 任意 formula、协调 agent/order、做日常决策（含门禁满足后的 squash 合入与发版核验），主动推进项目改进（不限于 `user-view-review` Issue）。每轮按 `mol-deputy-mayor-patrol` 的 survey→drive→report 三步，全量扫描 PR 队列、在途 bead/workflow、worker/session、CI、Issue、发版与改进机会，选最高价值目标贯穿到底；所有 mail ≤5 行中文，详细证据写 bead 备注。硬边界：不改产品代码（走 formula）、不跳门禁、不碰 LingGan/wang_pu_tong、不注册 runner、不付费。
 
 ## Changed Files
 

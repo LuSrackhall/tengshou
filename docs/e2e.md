@@ -182,7 +182,9 @@ job 化不改变 MCP 与既有 API 的行为。
 预发布标签还会额外运行一个「汇总验收证据」任务：先在 `main` 上找到同一
 commit 的 push run，等它 completed 且 conclusion=success（把「打 tag 前
 main 已全绿」的发版前提变成机制，不重跑 E2E），再用 `gh run download`
-取回三端 `business-acceptance-*` 工件，按平台各打一个
+取回 Linux 与 Windows 两端 `business-acceptance-*` 工件
+（`business-acceptance-linux-chromium`、`business-acceptance-windows-chromium`，
+来自 main CI 的 business-acceptance 专用证据 job），按平台各打一个
 `tengshou-acceptance-<tag>-<platform>.zip`（只保留业务验收报告、过程录像、
 示例 PDF 与 SHA256SUMS；工件里重复的教程 HTML 不进入）。
 
@@ -370,15 +372,18 @@ CI 在 `e2e` job 中**始终**上传 `e2e/playwright-report` 与 `e2e/test-resul
 `e2e-report-windows-chromium` / `e2e-report-macos-webkit`。下载后在本地解压，
 打开 `playwright-report/index.html` 即可离线查看。
 
-三端还会各自上传场景 C 的**业务验收工件**：
-`business-acceptance-linux-chromium` / `business-acceptance-windows-chromium` /
-`business-acceptance-macos-webkit`，内容是
+main CI 的 E2E 核心冒烟 job 只跑 `npm run test:smoke`，不再产出业务验收工件；
+新增的 business-acceptance 证据 job（Linux · Chromium + Windows · Chromium
+matrix）上传 `business-acceptance-linux-chromium` /
+`business-acceptance-windows-chromium`；macOS WebKit 的
+`business-acceptance-macos-webkit` 仍由 `build-macos.yml` 的 e2e 上传。内容是
 `e2e/test-results/business-acceptance/`（中文报告 + 使用教程 + 过程录像 WebM +
 最终合同 PDF）。产品负责人按平台下载对应工件，解压后双击
 `业务验收报告.html` 或 `腾手使用教程.html`，无需安装任何软件；报告内的逐页
 PDF 图已内嵌，过程视频为同目录相对引用。报告「运行环境」行标明平台与浏览器，
-转换器步骤与实际转换器信息随平台如实呈现。预发布时，这些工件还会被发布任务
-汇总为三端各一个验收包（见上文「汇总验收证据」），随 Release 一起发布。
+转换器步骤与实际转换器信息随平台如实呈现。预发布时，Linux 与 Windows 两端的
+工件被「汇总验收证据」任务打成各端验收包，macOS WebKit 的工件由 build-macos.yml
+打成验收包，随 Release 一起发布。
 
 ## 定位界面回归
 

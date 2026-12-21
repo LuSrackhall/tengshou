@@ -95,7 +95,7 @@ E2E 不再用 38 个 spec 全量当 blocking 主门禁，改为两层，并把 f
 | 3 | e2e/tests/asset-rent-schemes.spec.ts | extended | 租金方案；quarantine |
 | 4 | e2e/tests/assets-crud.spec.ts | extended | 资产 CRUD |
 | 5 | e2e/tests/brand-icon.spec.ts | extended | 品牌图标 |
-| 6 | e2e/tests/business-acceptance.spec.ts | extended | 真实业务场景验收报告（长） |
+| 6 | e2e/tests/business-acceptance.spec.ts | extended | 真实业务场景验收报告（长）；预发布验收证据依赖 |
 | 7 | e2e/tests/business-report-html.spec.ts | extended | 报告 HTML 纯数据渲染断言 |
 | 8 | e2e/tests/business-video-pip.spec.ts | extended | 画中画合成 |
 | 9 | e2e/tests/contract-countdown.spec.ts | downshift-to-go | 剩余天数的纯数据断言已下沉 Go |

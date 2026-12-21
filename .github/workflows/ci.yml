@@ -457,6 +457,262 @@ jobs:
           retention-days: 90
           include-hidden-files: true
           if-no-files-found: warn
+
+  business-acceptance:
+    name: 业务验收证据（${{ matrix.label }}）
+    # 预发布验收证据链：main/PR 专用 business-acceptance 证据 job，只跑场景 C
+    # （business-acceptance.spec.ts）并上传 business-acceptance-* 工件；tag run 跳过
+    # （同 commit 已在 main 验证）。core-smoke 门禁保持 4 文件 7 条不变。
+    needs: frontend
+    if: ${{ !startsWith(github.ref, 'refs/tags/v') }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            label: Linux · Chromium
+            artifact: linux-chromium
+            cli: dist/tengshou-cli
+            pw-dir: ~/.cache/ms-playwright
+          - os: windows-latest
+            label: Windows · Chromium
+            artifact: windows-chromium
+            cli: dist/tengshou-cli-windows-amd64.exe
+            pw-dir: ~/AppData/Local/ms-playwright
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: e2e/package-lock.json
+      - name: 取回前端构建产物（go:embed 需要）
+        uses: actions/download-artifact@v4
+        with:
+          name: frontend-dist
+          path: internal/httpapi/web/app/dist
+      - name: 读取 Playwright 版本（浏览器缓存 key 绑定版本）
+        id: pw-version
+        working-directory: e2e
+        shell: bash
+        run: |
+          set -euo pipefail
+          version="$(node -p "require('./package-lock.json').packages['node_modules/@playwright/test'].version")"
+          test -n "$version"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      - name: 恢复 Playwright 浏览器缓存
+        id: pw-cache
+        uses: actions/cache/restore@v4
+        # 缓存只用于提速；恢复失败不阻断，playwright install 会补装缺失浏览器。
+        continue-on-error: true
+        with:
+          path: ${{ matrix.pw-dir }}
+          key: playwright-${{ runner.os }}-${{ steps.pw-version.outputs.version }}
+      # LibreOffice 安装包缓存：缓存 key 绑定安装包版本 + runner OS；
+      # 恢复失败、命中损坏或下载失败时一律回退到正常安装，不让 E2E 变红。
+      - name: 更新 apt 索引并解析 LibreOffice 版本（Linux）
+        id: lo-linux
+        if: runner.os == 'Linux'
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          # Candidate 形如 4:24.2.7-0ubuntu0.24.04.4，去掉 epoch 冒号后作缓存 key。
+          version="$(apt-cache policy libreoffice-writer | awk '/Candidate:/ {print $2}')"
+          version="${version#*:}"
+          test -n "$version"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      - name: 解析 LibreOffice 版本（Windows）
+        id: lo-windows
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $line = @(choco search libreoffice-fresh --exact --limit-output --no-progress)[0]
+          if (-not $line -or $line -notmatch '\|') { throw "无法解析 libreoffice-fresh 版本" }
+          $version = ($line -split '\|')[1].Trim()
+          "version=$version" >> $env:GITHUB_OUTPUT
+      - name: 恢复 LibreOffice 安装包缓存（Linux）
+        id: lo-cache-linux
+        if: runner.os == 'Linux'
+        uses: actions/cache/restore@v4
+        continue-on-error: true
+        with:
+          path: ${{ runner.temp }}/libreoffice-debs
+          key: libreoffice-linux-${{ steps.lo-linux.outputs.version }}
+      - name: 恢复 LibreOffice 安装包缓存（Windows）
+        id: lo-cache-windows
+        if: runner.os == 'Windows'
+        uses: actions/cache/restore@v4
+        continue-on-error: true
+        with:
+          path: ${{ runner.temp }}/libreoffice-choco
+          key: libreoffice-windows-${{ steps.lo-windows.outputs.version }}
+      - name: 安装中文字体与 LibreOffice（Linux，缓存命中时跳过下载）
+        if: runner.os == 'Linux'
+        env:
+          LO_CACHE_HIT: ${{ steps.lo-cache-linux.outputs.cache-hit }}
+        run: |
+          set -euo pipefail
+          # 先按 SHA256SUMS 校验恢复的安装包，只把校验通过的包回填 apt 缓存；
+          # 损坏/缺失的包丢弃，apt 会正常联网补装——缓存问题不会让 E2E 变红。
+          cache="$RUNNER_TEMP/libreoffice-debs"
+          if [ -f "$cache/SHA256SUMS" ]; then
+            while read -r digest name; do
+              deb="$cache/$name"
+              if [ -f "$deb" ] && [ "$(sha256sum "$deb" | cut -d' ' -f1)" = "$digest" ]; then
+                sudo cp -f "$deb" /var/cache/apt/archives/
+              else
+                echo "丢弃无效的缓存安装包：$name"
+              fi
+            done < "$cache/SHA256SUMS"
+          fi
+          # fonts-noto-cjk 供 LibreOffice 渲染 Word 合同；fonts-arphic-uming
+          # （TrueType）继续供 Go PDF 子集化使用；ffmpeg（带 overlay 滤镜与
+          # libvpx-vp9）用于把手机侧录像合成进主录像画中画。
+          sudo apt-get install -y fonts-arphic-uming fonts-noto-cjk libreoffice-writer ffmpeg
+          echo "TENGHSHOU_FONT=/usr/share/fonts/truetype/arphic/uming.ttc" >> "$GITHUB_ENV"
+          # 缓存未命中时收集本次下载的安装包（缓存条目不可覆盖，命中后不重传）。
+          if [ "$LO_CACHE_HIT" != "true" ]; then
+            mkdir -p "$cache"
+            shopt -s nullglob
+            debs=(/var/cache/apt/archives/*.deb)
+            if [ "${#debs[@]}" -gt 0 ]; then
+              cp -f "${debs[@]}" "$cache/"
+              ( cd "$cache" && sha256sum ./*.deb > SHA256SUMS )
+            fi
+            shopt -u nullglob
+          fi
+      - name: 安装 LibreOffice（Windows，缓存命中时跳过下载）
+        if: runner.os == 'Windows'
+        shell: pwsh
+        env:
+          LO_CACHE_HIT: ${{ steps.lo-cache-windows.outputs.cache-hit }}
+          LO_VERSION: ${{ steps.lo-windows.outputs.version }}
+        run: |
+          $cache = Join-Path $env:RUNNER_TEMP 'libreoffice-choco'
+          # 1) 校验恢复的缓存安装包；清单缺失/不匹配时清空缓存目录，正常下载。
+          $manifest = Join-Path $cache 'SHA256SUMS.txt'
+          if (Test-Path -LiteralPath $manifest) {
+            $ok = $true
+            foreach ($line in Get-Content -LiteralPath $manifest) {
+              $parts = $line -split '  ', 2
+              if ($parts.Count -ne 2) { $ok = $false; break }
+              $file = Join-Path $cache $parts[1]
+              if (-not (Test-Path -LiteralPath $file)) { $ok = $false; break }
+              if ((Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash -ne $parts[0]) { $ok = $false; break }
+            }
+            if (-not $ok) {
+              Write-Warning 'LibreOffice 安装包缓存校验失败，清空缓存目录并重新下载。'
+              Remove-Item -Recurse -Force $cache
+            }
+          }
+          # 2) 未命中时下载内部化安装包（nupkg 内嵌 MSI），供本地安装与缓存保存。
+          $nupkg = Get-ChildItem -Path $cache -Filter 'libreoffice-fresh*.nupkg' -ErrorAction SilentlyContinue | Select-Object -First 1
+          if (-not $nupkg) {
+            New-Item -ItemType Directory -Force -Path $cache | Out-Null
+            choco download libreoffice-fresh --version=$env:LO_VERSION --internalize --output-directory=$cache --no-progress
+            $nupkg = Get-ChildItem -Path $cache -Filter 'libreoffice-fresh*.nupkg' -ErrorAction SilentlyContinue | Select-Object -First 1
+          }
+          # 3) 优先从缓存包本地安装；任何失败都回退到正常安装，不让缓存拖红 CI。
+          $installed = $false
+          if ($nupkg) {
+            choco install libreoffice-fresh --version=$env:LO_VERSION --source=$cache --no-progress -y
+            $installed = ($LASTEXITCODE -eq 0)
+            if (-not $installed) { Write-Warning '缓存安装包不可用，回退到正常安装。' }
+          }
+          if (-not $installed) {
+            choco install libreoffice-fresh -y --no-progress
+          }
+          # 产品检测路径：internal/doctopdf/libreoffice.go 的 Windows 候选。
+          $soffice = Join-Path $env:ProgramFiles 'LibreOffice\program\soffice.exe'
+          if (-not (Test-Path -LiteralPath $soffice)) {
+            throw "LibreOffice 未安装到产品检测路径：$soffice"
+          }
+          # 4) 缓存未命中时写入校验清单，随后由保存步骤打包缓存。
+          if ($env:LO_CACHE_HIT -ne 'true' -and $nupkg) {
+            $lines = Get-ChildItem -Path $cache -File | Where-Object { $_.Name -ne 'SHA256SUMS.txt' } | ForEach-Object {
+              '{0}  {1}' -f (Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash, $_.Name
+            }
+            Set-Content -LiteralPath $manifest -Value $lines -Encoding ascii
+          }
+      # Windows runner 不自带 ffmpeg；画中画合成需要带 overlay 滤镜与
+      # libvpx-vp9 的系统 ffmpeg（Playwright 自带的 ffmpeg 不满足，见
+      # e2e/tests/support/business-video-pip.ts）。
+      - name: 安装 ffmpeg（Windows，画中画合成）
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: choco install ffmpeg -y --no-progress
+      - name: 构建本端 tengshou-cli（与发布同一命令）
+        env:
+          CGO_ENABLED: "0"
+        run: go run ./tools/tengshoubuild build cli
+      - name: 安装 E2E 依赖
+        working-directory: e2e
+        run: npm ci
+      - name: 运行 e2e 工具单测（node --test）
+        working-directory: e2e
+        shell: bash
+        run: npm run test:tools
+      # install 总会执行：缓存命中的浏览器被跳过，缺失/不完整的自动补装。
+      - name: 安装 Playwright 浏览器（Linux · Chromium）
+        if: runner.os == 'Linux'
+        working-directory: e2e
+        run: npx playwright install --with-deps chromium
+      - name: 安装 Playwright 浏览器（Windows · Chromium）
+        if: runner.os == 'Windows'
+        working-directory: e2e
+        run: npx playwright install chromium
+      # 缓存只在未命中时写入；保存失败不影响结论（并发 job 可能已写同 key）。
+      - name: 保存 Playwright 浏览器缓存
+        if: steps.pw-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        continue-on-error: true
+        with:
+          path: ${{ matrix.pw-dir }}
+          key: playwright-${{ runner.os }}-${{ steps.pw-version.outputs.version }}
+      - name: 保存 LibreOffice 安装包缓存（Linux）
+        if: runner.os == 'Linux' && steps.lo-cache-linux.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        continue-on-error: true
+        with:
+          path: ${{ runner.temp }}/libreoffice-debs
+          key: libreoffice-linux-${{ steps.lo-linux.outputs.version }}
+      - name: 保存 LibreOffice 安装包缓存（Windows）
+        if: runner.os == 'Windows' && steps.lo-cache-windows.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        continue-on-error: true
+        with:
+          path: ${{ runner.temp }}/libreoffice-choco
+          key: libreoffice-windows-${{ steps.lo-windows.outputs.version }}
+      - name: 检查 ffmpeg 支持画中画合成（overlay + libvpx-vp9）
+        shell: bash
+        run: |
+          set -euo pipefail
+          command -v ffmpeg
+          ffmpeg -hide_banner -version | head -1
+          # 验收录像里手机侧过程必须以画中画出现：CI 明确要求系统 ffmpeg
+          # 可用（缺失时安装步骤已失败），这里再核对滤镜与编码器，避免产物
+          # 静默降级成「只有内嵌播放器」。本地开发没有 ffmpeg 时仍可跑 E2E，
+          # 报告会写明降级原因（business-video-pip.ts）。
+          ffmpeg -hide_banner -filters 2>/dev/null | grep -q ' overlay ' || {
+            echo "错误：ffmpeg 缺少 overlay 滤镜，无法合成手机侧画中画" >&2
+            exit 1
+          }
+          ffmpeg -hide_banner -encoders 2>/dev/null | grep -q 'libvpx-vp9' || {
+            echo "错误：ffmpeg 缺少 libvpx-vp9 编码器，主录像无法保持 VP9" >&2
+            exit 1
+          }
+      - name: 运行场景 C 业务验收（business-acceptance.spec.ts）
+        working-directory: e2e
+        env:
+          TENGHSHOU_CLI: ${{ github.workspace }}/${{ matrix.cli }}
+          E2E_REQUIRE_DOCX: "1"
+        run: npx playwright test business-acceptance.spec.ts
       - name: 上传业务验收报告与最终合同（两端各一份，用户可读）
         if: always()
         uses: actions/upload-artifact@v4
@@ -465,7 +721,7 @@ jobs:
           path: e2e/test-results/business-acceptance
           retention-days: 90
           include-hidden-files: true
-          if-no-files-found: warn
+          if-no-files-found: error
 
   tutorial:
     name: 生成使用教程包（Linux · Chromium）

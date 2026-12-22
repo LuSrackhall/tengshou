@@ -13,15 +13,22 @@ import {
   buildSystemPrompt,
   callChatCompletion,
   countJournalRounds,
+  normalizeDesignConclusion,
+  normalizeDesignQuestion,
   normalizeFinding,
   parseActionResponse,
   parseBoundedInt,
   stepHistoryMessage,
 } from "./user-view-agent.mjs";
 import {
+  DESIGN_QUESTION_FINGERPRINT_PREFIX,
+  buildDesignQuestionIssueBody,
+  buildDesignQuestionIssueTitle,
   buildIssueBody,
   buildIssueTitle,
   buildSearchQuery,
+  designQuestionIssueMarker,
+  fingerprintDesignQuestion,
   fingerprintFinding,
   issueMarker,
   reportFindings,
@@ -45,14 +52,16 @@ async function readBody(req) {
   return raw ? JSON.parse(raw) : null;
 }
 
-test("系统提示：第一次用的普通用户 + 场景原文 + 可做动作，无步骤字段", () => {
+test("系统提示：长期使用的用户 + 设计/体验评审者 + 场景原文 + 可做动作，无步骤字段", () => {
   const scenario = "我是第一次开店的王老板，想给新店办一份租赁合同。";
   const prompt = buildSystemPrompt({ scenario, visitCount: 0 });
   assert.ok(prompt.includes(scenario));
-  assert.match(prompt, /第一次使用/);
-  assert.match(prompt, /普通用户/);
+  assert.match(prompt, /长期使用的用户/);
+  assert.match(prompt, /设计\/体验评审者/);
+  assert.match(prompt, /设计是否合理/);
+  assert.match(prompt, /是否复杂/);
   assert.match(prompt, /你可以做的动作/);
-  for (const term of ["steps", "selector", "选择器", "data-testid", "预期答案"]) {
+  for (const term of ["selector", "选择器", "data-testid", "预期答案"]) {
     assert.equal(prompt.includes(term), false, `系统提示不应包含 ${term}`);
   }
   for (const action of ["click", "type", "key", "scroll", "finish"]) {
@@ -60,10 +69,27 @@ test("系统提示：第一次用的普通用户 + 场景原文 + 可做动作�
   }
 });
 
+test("系统提示：设计/体验评价要求含维度词与 design 指引", () => {
+  const prompt = buildSystemPrompt({ scenario: "场景" });
+  assert.match(prompt, /评价要求/);
+  const dims = ["绕路", "步骤数", "术语", "冗余确认"].filter((term) => prompt.includes(term));
+  assert.ok(dims.length >= 3, `评价维度词不足 3 项：${dims.join("、")}`);
+  assert.ok(prompt.includes("design_questions"));
+  assert.ok(prompt.includes("design_conclusion"));
+  assert.ok(prompt.includes("设计/体验质疑"));
+});
+
 test("长期用户记忆：之前来过 N 次时提示带上 journal", () => {
   const prompt = buildSystemPrompt({ scenario: "续租场景", visitCount: 2, journal: "## 第 1 轮\n- 场景：上次的" });
   assert.match(prompt, /你之前来过 2 次/);
   assert.ok(prompt.includes("上次的"));
+});
+
+test("系统提示：finish 模板含 design_questions 与 design_conclusion 取值提示", () => {
+  const prompt = buildSystemPrompt({ scenario: "场景" });
+  for (const term of ["design_questions", "design_conclusion", "verdict", "complexity", "reasonable", "not_evaluated"]) {
+    assert.ok(prompt.includes(term), `缺 ${term}`);
+  }
 });
 
 test("动作解析：纯 JSON 与代码围栏都能解析并校验字段", () => {
@@ -77,6 +103,42 @@ test("动作解析：纯 JSON 与代码围栏都能解析并校验字段", () =>
   assert.equal(finish.findings[0].severity, "high");
   assert.throws(() => parseActionResponse("不是 JSON"), /无法从模型响应中解析/);
   assert.throws(() => parseActionResponse('{"action":"move"}'), /未知动作/);
+});
+
+test("design 规范化：normalizeDesignQuestion 返回四个字符串并容错", () => {
+  assert.deepEqual(normalizeDesignQuestion({ title: " 流程绕 ", why: " 为什么 ", steps: " 步骤 ", repro: " 复现 " }), {
+    title: "流程绕", why: "为什么", steps: "步骤", repro: "复现",
+  });
+  assert.deepEqual(normalizeDesignQuestion(null, 1), { title: "设计/体验质疑 2", why: "", steps: "", repro: "" });
+  assert.deepEqual(normalizeDesignQuestion({ title: 7, why: 8, steps: 9, repro: 10 }, 0), { title: "7", why: "8", steps: "9", repro: "10" });
+  assert.deepEqual(normalizeDesignQuestion("非对象", 2), { title: "设计/体验质疑 3", why: "", steps: "", repro: "" });
+});
+
+test("design 结论：normalizeDesignConclusion 枚举校验与 not_evaluated 缺省", () => {
+  assert.deepEqual(normalizeDesignConclusion({ verdict: "reasonable", complexity: "simple", reason: " 合理 " }), { verdict: "reasonable", complexity: "simple", reason: "合理" });
+  assert.deepEqual(normalizeDesignConclusion({ verdict: "questionable", complexity: "complex", reason: "步骤多" }), { verdict: "questionable", complexity: "complex", reason: "步骤多" });
+  assert.deepEqual(normalizeDesignConclusion({ verdict: "maybe", complexity: "huge" }), { verdict: "not_evaluated", complexity: "not_evaluated", reason: "" });
+  assert.deepEqual(normalizeDesignConclusion(null), { verdict: "not_evaluated", complexity: "not_evaluated", reason: "" });
+});
+
+test("动作解析：finish 接受 design_questions / design_conclusion 并规范化", () => {
+  const finish = parseActionResponse(JSON.stringify({
+    action: "finish",
+    summary: "看完了",
+    findings: [],
+    design_questions: [{ title: " 入口难找 ", why: " 绕路 ", steps: " 先点 A ", repro: " 再点 B " }, "脏数据"],
+    design_conclusion: { verdict: "questionable", complexity: "complex", reason: " 步骤偏多 " },
+  }));
+  assert.deepEqual(finish.design_questions[0], { title: "入口难找", why: "绕路", steps: "先点 A", repro: "再点 B" });
+  assert.deepEqual(finish.design_questions[1], { title: "设计/体验质疑 2", why: "", steps: "", repro: "" });
+  assert.deepEqual(finish.design_conclusion, { verdict: "questionable", complexity: "complex", reason: "步骤偏多" });
+
+  const bare = parseActionResponse('{"action":"finish","summary":"看完了"}');
+  assert.deepEqual(bare.design_questions, []);
+  assert.deepEqual(bare.design_conclusion, { verdict: "not_evaluated", complexity: "not_evaluated", reason: "" });
+  const nonArray = parseActionResponse('{"action":"finish","design_questions":"x","design_conclusion":null}');
+  assert.deepEqual(nonArray.design_questions, []);
+  assert.equal(nonArray.design_conclusion.verdict, "not_evaluated");
 });
 
 test("预算上限：MAX_STEPS 默认 60，超过 100 报错", () => {
@@ -122,6 +184,52 @@ test("report.md 含场景、尝试过程、原话感受与严重度", () => {
   assert.ok(md.includes("我的感受"));
 });
 
+test("report.md 设计/体验质疑：空占位、逐条渲染与结论行", () => {
+  const base = { scenario: "场景文字", steps: 1, summary: "我的感受", findings: [] };
+  const empty = buildReportMarkdown(base, []);
+  assert.ok(empty.includes("## 设计/体验质疑"));
+  assert.ok(empty.includes("（本次走查未提出）"));
+  assert.ok(empty.includes("设计结论：not_evaluated（复杂度：not_evaluated）"));
+  const order = ["## 场景", "## 尝试过程", "## 原话感受", "## 发现", "## 设计/体验质疑", "## 证据截图"].map((h) => empty.indexOf(h));
+  assert.deepEqual([...order].sort((a, b) => a - b), order);
+  assert.ok(order.every((i) => i >= 0));
+
+  const md = buildReportMarkdown({
+    ...base,
+    design_questions: [{ title: "流程绕", why: "多绕了两步", steps: "点合同 → 新建", repro: "再走一遍" }],
+    design_conclusion: { verdict: "questionable", complexity: "complex", reason: "步骤偏多" },
+  }, []);
+  assert.ok(md.includes("### 1. 流程绕"));
+  assert.ok(md.includes("- 为什么：多绕了两步"));
+  assert.ok(md.includes("- 步骤：点合同 → 新建"));
+  assert.ok(md.includes("- 复现：再走一遍"));
+  assert.ok(md.includes("设计结论：questionable（复杂度：complex） — 步骤偏多"));
+  assert.ok(md.indexOf("## 发现") < md.indexOf("## 设计/体验质疑"));
+  assert.ok(md.indexOf("## 设计/体验质疑") < md.indexOf("## 证据截图"));
+});
+
+test("report.json roundtrip：design 字段一致，旧报告缺字段兼容", () => {
+  const report = {
+    schema: "user-view-review-report.v1",
+    scenario: "场景文字",
+    steps: 1,
+    summary: "我的感受",
+    findings: [],
+    design_questions: [{ title: "流程绕", why: "多绕了两步", steps: "点合同 → 新建", repro: "再走一遍" }],
+    design_conclusion: { verdict: "unreasonable", complexity: "complex", reason: "太复杂" },
+  };
+  const roundtrip = JSON.parse(JSON.stringify(report));
+  assert.deepEqual(roundtrip.design_questions, report.design_questions);
+  assert.deepEqual(roundtrip.design_conclusion, report.design_conclusion);
+  assert.equal(buildReportMarkdown(roundtrip, []), buildReportMarkdown(report, []));
+
+  const old = { schema: "user-view-review-report.v1", scenario: "旧场景", steps: 0, summary: "旧报告", findings: [] };
+  const oldMd = buildReportMarkdown(old, []);
+  assert.ok(oldMd.includes("## 设计/体验质疑"));
+  assert.ok(oldMd.includes("（本次走查未提出）"));
+  assert.ok(oldMd.includes("设计结论：not_evaluated（复杂度：not_evaluated）"));
+});
+
 test("指纹稳定：同样内容同指纹，内容变化指纹变", () => {
   const finding = { title: "看不到新建合同入口", area: "合同台账", description: "d", expected: "e", actual: "a" };
   const fp = fingerprintFinding(finding);
@@ -140,6 +248,23 @@ test("issue 模板：七段齐全并带隐藏指纹", () => {
     assert.ok(body.includes(heading), `缺 ${heading}`);
   }
   assert.ok(body.includes(issueMarker(fingerprintFinding(finding))));
+  assert.ok(body.includes("https://github.com/acme/tengshou/actions/runs/9"));
+});
+
+test("design question issue 模板：独立指纹、发现类型与四字段正文", () => {
+  const question = { title: "流程太绕", why: "多绕了两步", steps: "点合同 → 新建", repro: "重走一遍" };
+  const fp = fingerprintDesignQuestion(question);
+  assert.match(fp, /^[0-9a-f]{64}$/);
+  assert.equal(fp, fingerprintDesignQuestion({ ...question }));
+  assert.notEqual(fp, fingerprintDesignQuestion({ ...question, why: "换个理由" }));
+  assert.notEqual(fp, fingerprintFinding(question));
+  assert.equal(designQuestionIssueMarker(fp), `<!-- user-view-review-design-question:${fp} -->`);
+  assert.ok(buildSearchQuery("acme/tengshou", fp, DESIGN_QUESTION_FINGERPRINT_PREFIX).includes(`${DESIGN_QUESTION_FINGERPRINT_PREFIX}:${fp}`));
+  assert.equal(buildDesignQuestionIssueTitle(question), "[用户视角] 流程太绕");
+  const body = buildDesignQuestionIssueBody({ question, scenario: "场景原文", runUrl: "https://github.com/acme/tengshou/actions/runs/9" });
+  assert.ok(body.includes("- 发现类型：设计/体验质疑"));
+  for (const part of ["为什么", "步骤", "复现", question.why, question.steps, question.repro]) assert.ok(body.includes(part), `缺 ${part}`);
+  assert.ok(body.includes(designQuestionIssueMarker(fp)));
   assert.ok(body.includes("https://github.com/acme/tengshou/actions/runs/9"));
 });
 
@@ -198,6 +323,121 @@ test("issue reporter：GitHub search 命中指纹则去重，未命中才建 iss
     assert.ok(created.body.body.includes(issueMarker(fingerprintFinding(findingB))));
     const saved = JSON.parse(await readFile(issuesPath, "utf8"));
     assert.equal(saved.total, 2);
+  } finally {
+    await server.close();
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test("issue reporter：design_questions 生成 [用户视角] Issue 与独立指纹", async () => {
+  const dir = await mkdtemp(path.join(tmpdir(), "uvr-reporter-design-"));
+  const question = { title: "流程太绕", why: "多绕了两步", steps: "点合同 → 新建", repro: "重走一遍" };
+  const reportPath = path.join(dir, "report.json");
+  const issuesPath = path.join(dir, "issues.json");
+  await writeFile(reportPath, JSON.stringify({ scenario: "场景原文", findings: [], design_questions: [question] }));
+  const fp = fingerprintDesignQuestion(question);
+  const seen = [];
+  const server = await withServer(async (req, res) => {
+    const body = await readBody(req);
+    seen.push({ method: req.method, url: req.url, body });
+    if (req.method === "POST" && req.url.endsWith("/labels")) {
+      res.writeHead(422, { "content-type": "application/json" });
+      res.end(JSON.stringify({ message: "already exists" }));
+      return;
+    }
+    if (req.method === "GET" && req.url.startsWith("/search/issues")) {
+      const query = new URL(req.url, "http://x").searchParams.get("q") ?? "";
+      assert.ok(query.includes(`${DESIGN_QUESTION_FINGERPRINT_PREFIX}:${fp}`));
+      res.writeHead(200, { "content-type": "application/json" });
+      res.end(JSON.stringify({ total_count: 0, items: [] }));
+      return;
+    }
+    if (req.method === "POST" && req.url.endsWith("/issues")) {
+      res.writeHead(201, { "content-type": "application/json" });
+      res.end(JSON.stringify({ number: 12, html_url: "https://github.com/x/y/issues/12", title: body.title }));
+      return;
+    }
+    res.writeHead(404);
+    res.end();
+  });
+  try {
+    const out = await reportFindings({ reportPath, issuesPath, token: "test-token", repo: "acme/tengshou", runUrl: "https://github.com/acme/tengshou/actions/runs/99", maxIssues: 5, apiBase: server.url, fetchImpl: fetch });
+    assert.equal(out.created, 1); assert.equal(out.items[0].status, "created"); assert.equal(out.items[0].kind, "design_question"); assert.equal(out.items[0].title, "[用户视角] 流程太绕");
+    const created = seen.find((entry) => entry.method === "POST" && entry.url.endsWith("/issues"));
+    assert.equal(created.body.title, "[用户视角] 流程太绕"); assert.ok(created.body.body.includes("- 发现类型：设计/体验质疑")); assert.ok(created.body.body.includes(designQuestionIssueMarker(fp)));
+  } finally {
+    await server.close();
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test("issue reporter：design_questions 独立指纹 search 命中即去重", async () => {
+  const dir = await mkdtemp(path.join(tmpdir(), "uvr-reporter-design-dup-"));
+  const question = { title: "流程太绕", why: "多绕了两步", steps: "点合同 → 新建", repro: "重走一遍" };
+  const reportPath = path.join(dir, "report.json");
+  const issuesPath = path.join(dir, "issues.json");
+  await writeFile(reportPath, JSON.stringify({ scenario: "场景原文", findings: [], design_questions: [question] }));
+  const fp = fingerprintDesignQuestion(question);
+  let issuePosts = 0;
+  const server = await withServer(async (req, res) => {
+    if (req.method === "POST" && req.url.endsWith("/labels")) {
+      res.writeHead(422, { "content-type": "application/json" });
+      res.end(JSON.stringify({ message: "already exists" }));
+      return;
+    }
+    if (req.method === "GET" && req.url.startsWith("/search/issues")) {
+      res.writeHead(200, { "content-type": "application/json" });
+      res.end(JSON.stringify({ total_count: 1, items: [{ number: 7, html_url: "https://github.com/x/y/issues/7", body: `x ${designQuestionIssueMarker(fp)}` }] }));
+      return;
+    }
+    if (req.method === "POST" && req.url.endsWith("/issues")) issuePosts += 1;
+    res.writeHead(404);
+    res.end();
+  });
+  try {
+    const out = await reportFindings({ reportPath, issuesPath, token: "test-token", repo: "acme/tengshou", runUrl: "https://github.com/acme/tengshou/actions/runs/99", maxIssues: 5, apiBase: server.url, fetchImpl: fetch });
+    assert.equal(out.duplicates, 1); assert.equal(out.items[0].status, "duplicate"); assert.equal(out.items[0].number, 7); assert.equal(issuePosts, 0);
+  } finally {
+    await server.close();
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test("issue reporter：design_questions 与 findings 共用 max_issues 预算与合并序号", async () => {
+  const dir = await mkdtemp(path.join(tmpdir(), "uvr-reporter-design-budget-"));
+  const finding = { title: "找不到入口", severity: "high", area: "合同", description: "d", expected: "e", actual: "a", evidence: "screens/step-001.png" };
+  const q1 = { title: "流程太绕", why: "w1", steps: "s1", repro: "r1" };
+  const q2 = { title: "步骤太多", why: "w2", steps: "s2", repro: "r2" };
+  const reportPath = path.join(dir, "report.json");
+  const issuesPath = path.join(dir, "issues.json");
+  await writeFile(reportPath, JSON.stringify({ scenario: "场景原文", findings: [finding], design_questions: [q1, q2] }));
+  let issuePosts = 0;
+  const server = await withServer(async (req, res) => {
+    const body = await readBody(req);
+    if (req.method === "POST" && req.url.endsWith("/labels")) {
+      res.writeHead(422, { "content-type": "application/json" });
+      res.end(JSON.stringify({ message: "already exists" }));
+      return;
+    }
+    if (req.method === "GET" && req.url.startsWith("/search/issues")) {
+      res.writeHead(200, { "content-type": "application/json" });
+      res.end(JSON.stringify({ total_count: 0, items: [] }));
+      return;
+    }
+    if (req.method === "POST" && req.url.endsWith("/issues")) {
+      issuePosts += 1;
+      res.writeHead(201, { "content-type": "application/json" });
+      res.end(JSON.stringify({ number: 100 + issuePosts, html_url: `https://github.com/x/y/issues/${100 + issuePosts}`, title: body?.title }));
+      return;
+    }
+    res.writeHead(404);
+    res.end();
+  });
+  try {
+    const out = await reportFindings({ reportPath, issuesPath, token: "test-token", repo: "acme/tengshou", runUrl: "https://github.com/acme/tengshou/actions/runs/99", maxIssues: 2, apiBase: server.url, fetchImpl: fetch });
+    assert.equal(out.total, 3); assert.equal(out.created, 2); assert.equal(out.skipped, 1); assert.equal(out.items.length, 2);
+    assert.equal(out.items[0].index, 0); assert.equal(out.items[0].title, "[用户视角] 找不到入口");
+    assert.equal(out.items[1].index, 1); assert.equal(out.items[1].kind, "design_question"); assert.equal(out.items[1].title, "[用户视角] 流程太绕");
   } finally {
     await server.close();
     await rm(dir, { recursive: true, force: true });
@@ -341,4 +581,12 @@ test("场景地图：覆盖全部功能域且只给场景", async () => {
   for (const domain of ["工作台", "合同台账", "模板", "字段", "公章", "相对方", "资产档案", "履约看板", "收款", "变更记录", "数据安全", "设置", "新手引导"]) {
     assert.ok(doc.includes(domain), `场景地图缺 ${domain}`);
   }
+});
+
+test("docs 同步：设计/体验质疑定义与全链路说明", async () => {
+  const review = await readFile(new URL("../../docs/user-view-review.md", import.meta.url), "utf8");
+  const scenarios = await readFile(new URL("../../docs/user-view-scenarios.md", import.meta.url), "utf8");
+  assert.ok(review.includes("设计/体验质疑"));
+  assert.ok(review.includes("设计结论："));
+  assert.ok(scenarios.includes("设计/体验质疑"));
 });

@@ -29,9 +29,7 @@ export function parseBoundedInt(raw, name, fallback, max) {
 export function buildSystemPrompt({ scenario, visitCount = 0, journal = "" } = {}) {
   const text = String(scenario ?? "").trim();
   if (!text) throw new Error("buildSystemPrompt 需要 scenario");
-  const identity = visitCount > 0
-    ? "你是一个「腾手」的普通用户。"
-    : "你是一个第一次使用「腾手」的普通用户。";
+  const identity = "你是一位长期使用的用户，长期使用「腾手」，同时也是一位设计/体验评审者。";
   const memory = visitCount > 0
     ? `你之前来过 ${visitCount} 次。以下是你之前的使用记忆：\n${String(journal ?? "").trim()}`
     : "";
@@ -41,6 +39,11 @@ export function buildSystemPrompt({ scenario, visitCount = 0, journal = "" } = {
     "",
     "本次场景：",
     text,
+    "",
+    "评价要求（3 条）：",
+    "- 评价这条流程的设计是否合理、是否复杂：是否绕路、步骤数是否相称、术语是否易懂、是否有冗余确认。",
+    "- 把设计/体验质疑写入 design_questions。",
+    "- 在 design_conclusion 给出结论。",
     "",
     "你可以做的动作（每次只返回一个 JSON 对象，不要输出其它文字）：",
     '{"action":"click","x":<数字>,"y":<数字>} 点击屏幕坐标',

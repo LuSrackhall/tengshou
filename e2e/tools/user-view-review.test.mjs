@@ -47,12 +47,14 @@ async function readBody(req) {
   return raw ? JSON.parse(raw) : null;
 }
 
-test("系统提示：第一次用的普通用户 + 场景原文 + 可做动作，无步骤字段", () => {
+test("系统提示：长期使用的用户 + 设计/体验评审者 + 场景原文 + 可做动作，无步骤字段", () => {
   const scenario = "我是第一次开店的王老板，想给新店办一份租赁合同。";
   const prompt = buildSystemPrompt({ scenario, visitCount: 0 });
   assert.ok(prompt.includes(scenario));
-  assert.match(prompt, /第一次使用/);
-  assert.match(prompt, /普通用户/);
+  assert.match(prompt, /长期使用的用户/);
+  assert.match(prompt, /设计\/体验评审者/);
+  assert.match(prompt, /设计是否合理/);
+  assert.match(prompt, /是否复杂/);
   assert.match(prompt, /你可以做的动作/);
   for (const term of ["selector", "选择器", "data-testid", "预期答案"]) {
     assert.equal(prompt.includes(term), false, `系统提示不应包含 ${term}`);
@@ -60,6 +62,16 @@ test("系统提示：第一次用的普通用户 + 场景原文 + 可做动作�
   for (const action of ["click", "type", "key", "scroll", "finish"]) {
     assert.ok(prompt.includes(`"${action}"`), `缺少动作 ${action}`);
   }
+});
+
+test("系统提示：设计/体验评价要求含维度词与 design 指引", () => {
+  const prompt = buildSystemPrompt({ scenario: "场景" });
+  assert.match(prompt, /评价要求/);
+  const dims = ["绕路", "步骤数", "术语", "冗余确认"].filter((term) => prompt.includes(term));
+  assert.ok(dims.length >= 3, `评价维度词不足 3 项：${dims.join("、")}`);
+  assert.ok(prompt.includes("design_questions"));
+  assert.ok(prompt.includes("design_conclusion"));
+  assert.ok(prompt.includes("设计/体验质疑"));
 });
 
 test("长期用户记忆：之前来过 N 次时提示带上 journal", () => {

@@ -26,7 +26,8 @@ gh workflow run user-view-review.yml --repo LuSrackhall/tengshou -f scenario='�
 
 | 输入 | 默认 | 说明 |
 | --- | --- | --- |
-| `scenario` | 必填 | 场景自由文本：角色、背景、想办成的事。**只给场景，不给步骤、选择器、预期答案** |
+| `scenario` | 空 | 场景自由文本：角色、背景、想办成的事。**只给场景，不给步骤、选择器、预期答案**；留空时按 `scenario_dimension` 从维度轮换表取一条 |
+| `scenario_dimension` | `none` | 场景维度：`none` / 首次使用 / 日常主流程 / 异常与恢复 / 多角色权限 / 边界场景；`scenario` 非空时原样优先；`scenario` 与 `scenario_dimension` 都为空（默认 `none`）时报错 |
 | `max_steps` | `60` | 单轮最多探索步数，上限 100（超过直接报错） |
 | `max_issues` | `5` | 每轮最多提交的 Issue 数 |
 | `model` | 空 | 模型名，留空用仓库变量 `MAGPIE_MODEL` |
@@ -81,6 +82,12 @@ runs-on `windows-latest`，`timeout-minutes: 30`。
 工作台、合同台账与新建合同、模板、字段、公章、相对方、资产档案、履约看板、
 收款与收据、变更记录、数据安全、设置、新手引导等全部功能域；没有任何
 step-by-step 脚本。**规则：新增功能必须同 PR 加 1-2 个场景。**
+
+场景池按五个维度轮换：首次使用 / 日常主流程 / 异常与恢复 / 多角色权限 / 边界场景。
+每个维度的场景 ID 轮换顺序见 `docs/user-view-scenarios.md` 的「维度轮换表」
+（循环取用）；`user-view-review.yml` 的 `scenario_dimension` 输入选择维度，
+`scenario` 留空时按 `github.run_number` 轮换取一条（`scenario` 非空时原样优先）；
+`scenario` 与 `scenario_dimension` 都为空（默认 `none`）时 workflow 报错提示。
 
 ## 本地验证
 

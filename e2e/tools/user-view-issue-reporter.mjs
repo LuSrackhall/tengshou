@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// 用户视角体验评审 issue reporter：把 report.json 的 findings 逐条开成 GitHub Issue。
+// 用户视角体验评审 issue reporter：把 report.json 的 findings 与 design_questions 逐条开成 GitHub Issue。
 // 统一模板 + 隐藏指纹去重 + label 幂等创建；只建 Issue，不改代码、不建珠。
 
 import { createHash } from "node:crypto";
@@ -9,6 +9,7 @@ import { pathToFileURL } from "node:url";
 
 export const LABEL = "user-view-review";
 export const FINGERPRINT_PREFIX = "user-view-review";
+export const DESIGN_QUESTION_FINGERPRINT_PREFIX = "user-view-review-design-question";
 
 export function fingerprintFinding(finding) {
   const basis = [
@@ -27,8 +28,24 @@ export function issueMarker(fingerprint) {
   return `<!-- ${FINGERPRINT_PREFIX}:${fingerprint} -->`;
 }
 
+export function fingerprintDesignQuestion(question) {
+  const basis = [question?.title, question?.why, question?.steps, question?.repro]
+    .map((value) => String(value ?? "").trim())
+    .join("\n");
+  return createHash("sha256").update(basis, "utf8").digest("hex");
+}
+
+export function designQuestionIssueMarker(fingerprint) {
+  return `<!-- ${DESIGN_QUESTION_FINGERPRINT_PREFIX}:${fingerprint} -->`;
+}
+
 export function buildIssueTitle(finding) {
   const title = String(finding?.title ?? "").trim() || "（无标题）";
+  return `[用户视角] ${title}`;
+}
+
+export function buildDesignQuestionIssueTitle(question) {
+  const title = String(question?.title ?? "").trim() || "（无标题）";
   return `[用户视角] ${title}`;
 }
 
@@ -70,8 +87,37 @@ export function buildIssueBody({ finding, scenario, runUrl }) {
   ].join("\n");
 }
 
-export function buildSearchQuery(repo, fingerprint) {
-  return `repo:${repo} is:issue label:${LABEL} \"${FINGERPRINT_PREFIX}:${fingerprint}\" in:body`;
+export function buildDesignQuestionIssueBody({ question, scenario, runUrl }) {
+  const fingerprint = fingerprintDesignQuestion(question);
+  const text = (value, fallback) => String(value ?? "").trim() || fallback;
+  return [
+    "## 场景",
+    "",
+    text(scenario, "（未提供）"),
+    "",
+    "- 发现类型：设计/体验质疑",
+    "",
+    "## 设计/体验质疑",
+    "",
+    `### ${text(question?.title, "（无标题）")}`,
+    "",
+    `- 为什么：${text(question?.why, "（未填）")}`,
+    "",
+    `- 步骤：${text(question?.steps, "（未填）")}`,
+    "",
+    `- 复现：${text(question?.repro, "（未填）")}`,
+    "",
+    "## run 链接",
+    "",
+    text(runUrl, "（无）"),
+    "",
+    designQuestionIssueMarker(fingerprint),
+    "",
+  ].join("\n");
+}
+
+export function buildSearchQuery(repo, fingerprint, prefix = FINGERPRINT_PREFIX) {
+  return `repo:${repo} is:issue label:${LABEL} \"${prefix}:${fingerprint}\" in:body`;
 }
 
 function headers(token) {
@@ -97,8 +143,8 @@ export async function ensureLabel({ apiBase, repo, token, fetchImpl = fetch }) {
   return true;
 }
 
-export async function searchExisting({ apiBase, repo, token, fingerprint, fetchImpl = fetch }) {
-  const query = buildSearchQuery(repo, fingerprint);
+export async function searchExisting({ apiBase, repo, token, fingerprint, prefix = FINGERPRINT_PREFIX, fetchImpl = fetch }) {
+  const query = buildSearchQuery(repo, fingerprint, prefix);
   const url = `${apiBase}/search/issues?q=${encodeURIComponent(query)}&per_page=100`;
   const response = await fetchImpl(url, { headers: headers(token) });
   if (!response.ok) {
@@ -106,7 +152,7 @@ export async function searchExisting({ apiBase, repo, token, fingerprint, fetchI
   }
   const data = await response.json();
   const items = Array.isArray(data.items) ? data.items : [];
-  return items.filter((item) => String(item?.body ?? "").includes(`${FINGERPRINT_PREFIX}:${fingerprint}`));
+  return items.filter((item) => String(item?.body ?? "").includes(`${prefix}:${fingerprint}`));
 }
 
 export async function createIssue({ apiBase, repo, token, issue, fetchImpl = fetch }) {
@@ -133,11 +179,62 @@ export async function reportFindings({
 }) {
   const report = JSON.parse(await readFile(reportPath, "utf8"));
   const findings = Array.isArray(report.findings) ? report.findings : [];
-  const limited = findings.slice(0, maxIssues);
+  const designQuestions = Array.isArray(report.design_questions) ? report.design_questions : [];
+  const candidates = [
+    ...findings.map((finding) => ({ kind: "finding", value: finding })),
+    ...designQuestions.map((question) => ({ kind: "design_question", value: question })),
+  ];
+  const limited = candidates.slice(0, maxIssues);
   await ensureLabel({ apiBase, repo, token, fetchImpl });
   const items = [];
   for (let i = 0; i < limited.length; i++) {
-    const finding = limited[i];
+    const candidate = limited[i];
+    if (candidate.kind === "design_question") {
+      const question = candidate.value;
+      const fingerprint = fingerprintDesignQuestion(question);
+      const existing = await searchExisting({
+        apiBase,
+        repo,
+        token,
+        fingerprint,
+        prefix: DESIGN_QUESTION_FINGERPRINT_PREFIX,
+        fetchImpl,
+      });
+      if (existing.length > 0) {
+        items.push({
+          index: i,
+          kind: "design_question",
+          title: buildDesignQuestionIssueTitle(question),
+          fingerprint,
+          status: "duplicate",
+          number: existing[0].number,
+          url: existing[0].html_url,
+        });
+        continue;
+      }
+      const created = await createIssue({
+        apiBase,
+        repo,
+        token,
+        issue: {
+          title: buildDesignQuestionIssueTitle(question),
+          body: buildDesignQuestionIssueBody({ question, scenario: report.scenario, runUrl }),
+          labels: [LABEL],
+        },
+        fetchImpl,
+      });
+      items.push({
+        index: i,
+        kind: "design_question",
+        title: created.title ?? buildDesignQuestionIssueTitle(question),
+        fingerprint,
+        status: "created",
+        number: created.number,
+        url: created.html_url,
+      });
+      continue;
+    }
+    const finding = candidate.value;
     const fingerprint = fingerprintFinding(finding);
     const existing = await searchExisting({ apiBase, repo, token, fingerprint, fetchImpl });
     if (existing.length > 0) {
@@ -169,10 +266,10 @@ export async function reportFindings({
   }
   const output = {
     schema: "user-view-review-issues.v1",
-    total: findings.length,
+    total: candidates.length,
     created: items.filter((item) => item.status === "created").length,
     duplicates: items.filter((item) => item.status === "duplicate").length,
-    skipped: findings.length - limited.length,
+    skipped: candidates.length - limited.length,
     items,
   };
   await mkdir(path.dirname(path.resolve(issuesPath)), { recursive: true });

@@ -21,9 +21,14 @@ import {
   stepHistoryMessage,
 } from "./user-view-agent.mjs";
 import {
+  DESIGN_QUESTION_FINGERPRINT_PREFIX,
+  buildDesignQuestionIssueBody,
+  buildDesignQuestionIssueTitle,
   buildIssueBody,
   buildIssueTitle,
   buildSearchQuery,
+  designQuestionIssueMarker,
+  fingerprintDesignQuestion,
   fingerprintFinding,
   issueMarker,
   reportFindings,
@@ -246,6 +251,23 @@ test("issue 模板：七段齐全并带隐藏指纹", () => {
   assert.ok(body.includes("https://github.com/acme/tengshou/actions/runs/9"));
 });
 
+test("design question issue 模板：独立指纹、发现类型与四字段正文", () => {
+  const question = { title: "流程太绕", why: "多绕了两步", steps: "点合同 → 新建", repro: "重走一遍" };
+  const fp = fingerprintDesignQuestion(question);
+  assert.match(fp, /^[0-9a-f]{64}$/);
+  assert.equal(fp, fingerprintDesignQuestion({ ...question }));
+  assert.notEqual(fp, fingerprintDesignQuestion({ ...question, why: "换个理由" }));
+  assert.notEqual(fp, fingerprintFinding(question));
+  assert.equal(designQuestionIssueMarker(fp), `<!-- user-view-review-design-question:${fp} -->`);
+  assert.ok(buildSearchQuery("acme/tengshou", fp, DESIGN_QUESTION_FINGERPRINT_PREFIX).includes(`${DESIGN_QUESTION_FINGERPRINT_PREFIX}:${fp}`));
+  assert.equal(buildDesignQuestionIssueTitle(question), "[用户视角] 流程太绕");
+  const body = buildDesignQuestionIssueBody({ question, scenario: "场景原文", runUrl: "https://github.com/acme/tengshou/actions/runs/9" });
+  assert.ok(body.includes("- 发现类型：设计/体验质疑"));
+  for (const part of ["为什么", "步骤", "复现", question.why, question.steps, question.repro]) assert.ok(body.includes(part), `缺 ${part}`);
+  assert.ok(body.includes(designQuestionIssueMarker(fp)));
+  assert.ok(body.includes("https://github.com/acme/tengshou/actions/runs/9"));
+});
+
 test("issue reporter：GitHub search 命中指纹则去重，未命中才建 issue", async () => {
   const dir = await mkdtemp(path.join(tmpdir(), "uvr-reporter-"));
   const findingA = { title: "找不到入口", severity: "high", area: "合同", description: "我点很久", expected: "能直接新建", actual: "没找到", evidence: "screens/step-001.png" };
@@ -301,6 +323,121 @@ test("issue reporter：GitHub search 命中指纹则去重，未命中才建 iss
     assert.ok(created.body.body.includes(issueMarker(fingerprintFinding(findingB))));
     const saved = JSON.parse(await readFile(issuesPath, "utf8"));
     assert.equal(saved.total, 2);
+  } finally {
+    await server.close();
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test("issue reporter：design_questions 生成 [用户视角] Issue 与独立指纹", async () => {
+  const dir = await mkdtemp(path.join(tmpdir(), "uvr-reporter-design-"));
+  const question = { title: "流程太绕", why: "多绕了两步", steps: "点合同 → 新建", repro: "重走一遍" };
+  const reportPath = path.join(dir, "report.json");
+  const issuesPath = path.join(dir, "issues.json");
+  await writeFile(reportPath, JSON.stringify({ scenario: "场景原文", findings: [], design_questions: [question] }));
+  const fp = fingerprintDesignQuestion(question);
+  const seen = [];
+  const server = await withServer(async (req, res) => {
+    const body = await readBody(req);
+    seen.push({ method: req.method, url: req.url, body });
+    if (req.method === "POST" && req.url.endsWith("/labels")) {
+      res.writeHead(422, { "content-type": "application/json" });
+      res.end(JSON.stringify({ message: "already exists" }));
+      return;
+    }
+    if (req.method === "GET" && req.url.startsWith("/search/issues")) {
+      const query = new URL(req.url, "http://x").searchParams.get("q") ?? "";
+      assert.ok(query.includes(`${DESIGN_QUESTION_FINGERPRINT_PREFIX}:${fp}`));
+      res.writeHead(200, { "content-type": "application/json" });
+      res.end(JSON.stringify({ total_count: 0, items: [] }));
+      return;
+    }
+    if (req.method === "POST" && req.url.endsWith("/issues")) {
+      res.writeHead(201, { "content-type": "application/json" });
+      res.end(JSON.stringify({ number: 12, html_url: "https://github.com/x/y/issues/12", title: body.title }));
+      return;
+    }
+    res.writeHead(404);
+    res.end();
+  });
+  try {
+    const out = await reportFindings({ reportPath, issuesPath, token: "test-token", repo: "acme/tengshou", runUrl: "https://github.com/acme/tengshou/actions/runs/99", maxIssues: 5, apiBase: server.url, fetchImpl: fetch });
+    assert.equal(out.created, 1); assert.equal(out.items[0].status, "created"); assert.equal(out.items[0].kind, "design_question"); assert.equal(out.items[0].title, "[用户视角] 流程太绕");
+    const created = seen.find((entry) => entry.method === "POST" && entry.url.endsWith("/issues"));
+    assert.equal(created.body.title, "[用户视角] 流程太绕"); assert.ok(created.body.body.includes("- 发现类型：设计/体验质疑")); assert.ok(created.body.body.includes(designQuestionIssueMarker(fp)));
+  } finally {
+    await server.close();
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test("issue reporter：design_questions 独立指纹 search 命中即去重", async () => {
+  const dir = await mkdtemp(path.join(tmpdir(), "uvr-reporter-design-dup-"));
+  const question = { title: "流程太绕", why: "多绕了两步", steps: "点合同 → 新建", repro: "重走一遍" };
+  const reportPath = path.join(dir, "report.json");
+  const issuesPath = path.join(dir, "issues.json");
+  await writeFile(reportPath, JSON.stringify({ scenario: "场景原文", findings: [], design_questions: [question] }));
+  const fp = fingerprintDesignQuestion(question);
+  let issuePosts = 0;
+  const server = await withServer(async (req, res) => {
+    if (req.method === "POST" && req.url.endsWith("/labels")) {
+      res.writeHead(422, { "content-type": "application/json" });
+      res.end(JSON.stringify({ message: "already exists" }));
+      return;
+    }
+    if (req.method === "GET" && req.url.startsWith("/search/issues")) {
+      res.writeHead(200, { "content-type": "application/json" });
+      res.end(JSON.stringify({ total_count: 1, items: [{ number: 7, html_url: "https://github.com/x/y/issues/7", body: `x ${designQuestionIssueMarker(fp)}` }] }));
+      return;
+    }
+    if (req.method === "POST" && req.url.endsWith("/issues")) issuePosts += 1;
+    res.writeHead(404);
+    res.end();
+  });
+  try {
+    const out = await reportFindings({ reportPath, issuesPath, token: "test-token", repo: "acme/tengshou", runUrl: "https://github.com/acme/tengshou/actions/runs/99", maxIssues: 5, apiBase: server.url, fetchImpl: fetch });
+    assert.equal(out.duplicates, 1); assert.equal(out.items[0].status, "duplicate"); assert.equal(out.items[0].number, 7); assert.equal(issuePosts, 0);
+  } finally {
+    await server.close();
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test("issue reporter：design_questions 与 findings 共用 max_issues 预算与合并序号", async () => {
+  const dir = await mkdtemp(path.join(tmpdir(), "uvr-reporter-design-budget-"));
+  const finding = { title: "找不到入口", severity: "high", area: "合同", description: "d", expected: "e", actual: "a", evidence: "screens/step-001.png" };
+  const q1 = { title: "流程太绕", why: "w1", steps: "s1", repro: "r1" };
+  const q2 = { title: "步骤太多", why: "w2", steps: "s2", repro: "r2" };
+  const reportPath = path.join(dir, "report.json");
+  const issuesPath = path.join(dir, "issues.json");
+  await writeFile(reportPath, JSON.stringify({ scenario: "场景原文", findings: [finding], design_questions: [q1, q2] }));
+  let issuePosts = 0;
+  const server = await withServer(async (req, res) => {
+    const body = await readBody(req);
+    if (req.method === "POST" && req.url.endsWith("/labels")) {
+      res.writeHead(422, { "content-type": "application/json" });
+      res.end(JSON.stringify({ message: "already exists" }));
+      return;
+    }
+    if (req.method === "GET" && req.url.startsWith("/search/issues")) {
+      res.writeHead(200, { "content-type": "application/json" });
+      res.end(JSON.stringify({ total_count: 0, items: [] }));
+      return;
+    }
+    if (req.method === "POST" && req.url.endsWith("/issues")) {
+      issuePosts += 1;
+      res.writeHead(201, { "content-type": "application/json" });
+      res.end(JSON.stringify({ number: 100 + issuePosts, html_url: `https://github.com/x/y/issues/${100 + issuePosts}`, title: body?.title }));
+      return;
+    }
+    res.writeHead(404);
+    res.end();
+  });
+  try {
+    const out = await reportFindings({ reportPath, issuesPath, token: "test-token", repo: "acme/tengshou", runUrl: "https://github.com/acme/tengshou/actions/runs/99", maxIssues: 2, apiBase: server.url, fetchImpl: fetch });
+    assert.equal(out.total, 3); assert.equal(out.created, 2); assert.equal(out.skipped, 1); assert.equal(out.items.length, 2);
+    assert.equal(out.items[0].index, 0); assert.equal(out.items[0].title, "[用户视角] 找不到入口");
+    assert.equal(out.items[1].index, 1); assert.equal(out.items[1].kind, "design_question"); assert.equal(out.items[1].title, "[用户视角] 流程太绕");
   } finally {
     await server.close();
     await rm(dir, { recursive: true, force: true });
@@ -444,4 +581,12 @@ test("场景地图：覆盖全部功能域且只给场景", async () => {
   for (const domain of ["工作台", "合同台账", "模板", "字段", "公章", "相对方", "资产档案", "履约看板", "收款", "变更记录", "数据安全", "设置", "新手引导"]) {
     assert.ok(doc.includes(domain), `场景地图缺 ${domain}`);
   }
+});
+
+test("docs 同步：设计/体验质疑定义与全链路说明", async () => {
+  const review = await readFile(new URL("../../docs/user-view-review.md", import.meta.url), "utf8");
+  const scenarios = await readFile(new URL("../../docs/user-view-scenarios.md", import.meta.url), "utf8");
+  assert.ok(review.includes("设计/体验质疑"));
+  assert.ok(review.includes("设计结论："));
+  assert.ok(scenarios.includes("设计/体验质疑"));
 });

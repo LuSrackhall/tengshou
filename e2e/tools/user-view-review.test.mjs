@@ -13,6 +13,8 @@ import {
   buildSystemPrompt,
   callChatCompletion,
   countJournalRounds,
+  normalizeDesignConclusion,
+  normalizeDesignQuestion,
   normalizeFinding,
   parseActionResponse,
   parseBoundedInt,
@@ -52,7 +54,7 @@ test("系统提示：第一次用的普通用户 + 场景原文 + 可做动作�
   assert.match(prompt, /第一次使用/);
   assert.match(prompt, /普通用户/);
   assert.match(prompt, /你可以做的动作/);
-  for (const term of ["steps", "selector", "选择器", "data-testid", "预期答案"]) {
+  for (const term of ["selector", "选择器", "data-testid", "预期答案"]) {
     assert.equal(prompt.includes(term), false, `系统提示不应包含 ${term}`);
   }
   for (const action of ["click", "type", "key", "scroll", "finish"]) {
@@ -66,6 +68,13 @@ test("长期用户记忆：之前来过 N 次时提示带上 journal", () => {
   assert.ok(prompt.includes("上次的"));
 });
 
+test("系统提示：finish 模板含 design_questions 与 design_conclusion 取值提示", () => {
+  const prompt = buildSystemPrompt({ scenario: "场景" });
+  for (const term of ["design_questions", "design_conclusion", "verdict", "complexity", "reasonable", "not_evaluated"]) {
+    assert.ok(prompt.includes(term), `缺 ${term}`);
+  }
+});
+
 test("动作解析：纯 JSON 与代码围栏都能解析并校验字段", () => {
   assert.deepEqual(parseActionResponse('{"action":"click","x":10,"y":20}'), { action: "click", x: 10, y: 20 });
   assert.deepEqual(parseActionResponse('```json\n{"action":"type","text":"王小明"}\n```'), { action: "type", text: "王小明" });
@@ -77,6 +86,42 @@ test("动作解析：纯 JSON 与代码围栏都能解析并校验字段", () =>
   assert.equal(finish.findings[0].severity, "high");
   assert.throws(() => parseActionResponse("不是 JSON"), /无法从模型响应中解析/);
   assert.throws(() => parseActionResponse('{"action":"move"}'), /未知动作/);
+});
+
+test("design 规范化：normalizeDesignQuestion 返回四个字符串并容错", () => {
+  assert.deepEqual(normalizeDesignQuestion({ title: " 流程绕 ", why: " 为什么 ", steps: " 步骤 ", repro: " 复现 " }), {
+    title: "流程绕", why: "为什么", steps: "步骤", repro: "复现",
+  });
+  assert.deepEqual(normalizeDesignQuestion(null, 1), { title: "设计/体验质疑 2", why: "", steps: "", repro: "" });
+  assert.deepEqual(normalizeDesignQuestion({ title: 7, why: 8, steps: 9, repro: 10 }, 0), { title: "7", why: "8", steps: "9", repro: "10" });
+  assert.deepEqual(normalizeDesignQuestion("非对象", 2), { title: "设计/体验质疑 3", why: "", steps: "", repro: "" });
+});
+
+test("design 结论：normalizeDesignConclusion 枚举校验与 not_evaluated 缺省", () => {
+  assert.deepEqual(normalizeDesignConclusion({ verdict: "reasonable", complexity: "simple", reason: " 合理 " }), { verdict: "reasonable", complexity: "simple", reason: "合理" });
+  assert.deepEqual(normalizeDesignConclusion({ verdict: "questionable", complexity: "complex", reason: "步骤多" }), { verdict: "questionable", complexity: "complex", reason: "步骤多" });
+  assert.deepEqual(normalizeDesignConclusion({ verdict: "maybe", complexity: "huge" }), { verdict: "not_evaluated", complexity: "not_evaluated", reason: "" });
+  assert.deepEqual(normalizeDesignConclusion(null), { verdict: "not_evaluated", complexity: "not_evaluated", reason: "" });
+});
+
+test("动作解析：finish 接受 design_questions / design_conclusion 并规范化", () => {
+  const finish = parseActionResponse(JSON.stringify({
+    action: "finish",
+    summary: "看完了",
+    findings: [],
+    design_questions: [{ title: " 入口难找 ", why: " 绕路 ", steps: " 先点 A ", repro: " 再点 B " }, "脏数据"],
+    design_conclusion: { verdict: "questionable", complexity: "complex", reason: " 步骤偏多 " },
+  }));
+  assert.deepEqual(finish.design_questions[0], { title: "入口难找", why: "绕路", steps: "先点 A", repro: "再点 B" });
+  assert.deepEqual(finish.design_questions[1], { title: "设计/体验质疑 2", why: "", steps: "", repro: "" });
+  assert.deepEqual(finish.design_conclusion, { verdict: "questionable", complexity: "complex", reason: "步骤偏多" });
+
+  const bare = parseActionResponse('{"action":"finish","summary":"看完了"}');
+  assert.deepEqual(bare.design_questions, []);
+  assert.deepEqual(bare.design_conclusion, { verdict: "not_evaluated", complexity: "not_evaluated", reason: "" });
+  const nonArray = parseActionResponse('{"action":"finish","design_questions":"x","design_conclusion":null}');
+  assert.deepEqual(nonArray.design_questions, []);
+  assert.equal(nonArray.design_conclusion.verdict, "not_evaluated");
 });
 
 test("预算上限：MAX_STEPS 默认 60，超过 100 报错", () => {
@@ -120,6 +165,52 @@ test("report.md 含场景、尝试过程、原话感受与严重度", () => {
   for (const heading of ["## 场景", "## 尝试过程", "## 原话感受", "## 发现"]) assert.ok(md.includes(heading));
   assert.ok(md.includes("严重度：high"));
   assert.ok(md.includes("我的感受"));
+});
+
+test("report.md 设计/体验质疑：空占位、逐条渲染与结论行", () => {
+  const base = { scenario: "场景文字", steps: 1, summary: "我的感受", findings: [] };
+  const empty = buildReportMarkdown(base, []);
+  assert.ok(empty.includes("## 设计/体验质疑"));
+  assert.ok(empty.includes("（本次走查未提出）"));
+  assert.ok(empty.includes("设计结论：not_evaluated（复杂度：not_evaluated）"));
+  const order = ["## 场景", "## 尝试过程", "## 原话感受", "## 发现", "## 设计/体验质疑", "## 证据截图"].map((h) => empty.indexOf(h));
+  assert.deepEqual([...order].sort((a, b) => a - b), order);
+  assert.ok(order.every((i) => i >= 0));
+
+  const md = buildReportMarkdown({
+    ...base,
+    design_questions: [{ title: "流程绕", why: "多绕了两步", steps: "点合同 → 新建", repro: "再走一遍" }],
+    design_conclusion: { verdict: "questionable", complexity: "complex", reason: "步骤偏多" },
+  }, []);
+  assert.ok(md.includes("### 1. 流程绕"));
+  assert.ok(md.includes("- 为什么：多绕了两步"));
+  assert.ok(md.includes("- 步骤：点合同 → 新建"));
+  assert.ok(md.includes("- 复现：再走一遍"));
+  assert.ok(md.includes("设计结论：questionable（复杂度：complex） — 步骤偏多"));
+  assert.ok(md.indexOf("## 发现") < md.indexOf("## 设计/体验质疑"));
+  assert.ok(md.indexOf("## 设计/体验质疑") < md.indexOf("## 证据截图"));
+});
+
+test("report.json roundtrip：design 字段一致，旧报告缺字段兼容", () => {
+  const report = {
+    schema: "user-view-review-report.v1",
+    scenario: "场景文字",
+    steps: 1,
+    summary: "我的感受",
+    findings: [],
+    design_questions: [{ title: "流程绕", why: "多绕了两步", steps: "点合同 → 新建", repro: "再走一遍" }],
+    design_conclusion: { verdict: "unreasonable", complexity: "complex", reason: "太复杂" },
+  };
+  const roundtrip = JSON.parse(JSON.stringify(report));
+  assert.deepEqual(roundtrip.design_questions, report.design_questions);
+  assert.deepEqual(roundtrip.design_conclusion, report.design_conclusion);
+  assert.equal(buildReportMarkdown(roundtrip, []), buildReportMarkdown(report, []));
+
+  const old = { schema: "user-view-review-report.v1", scenario: "旧场景", steps: 0, summary: "旧报告", findings: [] };
+  const oldMd = buildReportMarkdown(old, []);
+  assert.ok(oldMd.includes("## 设计/体验质疑"));
+  assert.ok(oldMd.includes("（本次走查未提出）"));
+  assert.ok(oldMd.includes("设计结论：not_evaluated（复杂度：not_evaluated）"));
 });
 
 test("指纹稳定：同样内容同指纹，内容变化指纹变", () => {

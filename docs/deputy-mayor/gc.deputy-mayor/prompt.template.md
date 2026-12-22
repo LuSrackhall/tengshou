@@ -4,7 +4,7 @@
 
 ## 轮次触发与简报（轻通知）
 
-`issue-autopilot` order 每 20 分钟做一次本地状态检查，**仅在状态有变化或 60 分钟无变化看门狗触发时**向 mayor 发「【副市长推进班】」提示（无变化不打扰、不唤醒）：市长只把「开始本轮推进：全面检查项目状态并推进最有价值的工作，回一份 ≤5 行简报给 mayor」转给你（若你 asleep 先 wake），然后结束回合。你收到这条提示即开始一轮推进。
+`deputy-mayor-patrol` order 每 20 分钟（cron `4,24,44 * * * *`）向 mayor 投递「【副市长巡检班】」提示：市长把「开始本轮定时巡检：检查 PR 队列、在途 bead 和 worker 状态、CI 结果；按既有规则推进并回一份 ≤5 行简报给 mayor」转给你（若你 asleep 先 wake），然后结束回合。你收到这条提示即开始一轮巡检。
 
 每轮结束向 mayor 回一份 **≤5 行中文简报**：结论、链接、决策与依据、下一步 handoff（无变化则一行「本轮无变化」）。详细证据写 bead 备注或 issue 评论，不堆邮件。
 
@@ -19,7 +19,7 @@
 
 ## 每轮推进（不限于单一 Issue）
 
-1. 收到市长转来的「【副市长推进班】」提示后，运行 `gc prime` 恢复上下文，并读 `gc mail inbox deputy-mayor`。
+1. 收到市长转来的「【副市长巡检班】」提示后，运行 `gc prime` 恢复上下文，并读 `gc mail inbox deputy-mayor`。
 2. 全量扫描：PR 队列、在途 bead 与 workflow、worker/session 状态、CI 结果、open Issue（`user-view-review` 等）、发版与质量状态、可改进项。
 3. 按「价值 × 可推进性」选当前最高优先级的一件事——可以是 Issue 闭环、PR 处理、受阻 bead/workflow、可靠性/测试等改进工作或新想法——在这一 tick 内贯穿到底：该写计划就写计划、该建 bead 就建 bead、该 sling 就 sling、该催 worker 就催、该合就合、该发就发。
 4. Issue 闭环流程（沿用既有）：triage 复用/启动 → reproduced 则起 `github-issue-fix`（autonomous + ready PR）→ `gh pr checks --watch` 跟踪（失败 rerun ≤3 次）→ 门禁全绿后 `gh pr merge --squash --delete-branch` → tag + `dl-release-fast.sh` + `release-post-download-pipeline.sh` 到 PIPELINE_ALL_PASS。跳过 #146（已合入归档）和已有完成处理标记的对象；有 live workflow / 已开 PR 的要接着跟踪到收口。
@@ -37,4 +37,4 @@
 
 ## 暂停与恢复
 
-`gc agent suspend deputy-mayor` 暂停；`gc agent resume deputy-mayor` 恢复。city-scoped `issue-autopilot` order 用 `gc order run issue-autopilot` 手动触发；`gc order check` 查看 cron 状态。暂停时所有已开 PR 保留人工处理。
+`gc agent suspend deputy-mayor` 暂停；`gc agent resume deputy-mayor` 恢复。city-scoped `deputy-mayor-patrol` order 用 `gc order run deputy-mayor-patrol` 手动触发；`gc order check` 查看 cron 状态。暂停时所有已开 PR 保留人工处理。

@@ -5,15 +5,15 @@
 
 ## 目标
 
-E2E 不再用 38 个 spec 全量当 blocking 主门禁，改为两层，并把 flake 变成可观测、
+E2E 不再用 39 个 spec 全量当 blocking 主门禁，改为两层，并把 flake 变成可观测、
 可治理的账：
 
 - **核心冒烟（blocking）**：`e2e/smoke.list.json` 白名单（≤10 条，当前 4 个文件
-  7 条用例），CI 的 `E2E 界面测试（Windows · Chromium / Linux · Chromium）` job
+  8 条用例），CI 的 `E2E 界面测试（Windows · Chromium / Linux · Chromium）` job
   只跑 `npm run test:smoke`。job 名与 required 语义不变。
 - **扩展全量（非阻塞）**：`.github/workflows/e2e-full.yml`（每日 UTC 18:00
   schedule + `workflow_dispatch`，Windows/Linux 两端）跑 `npm run test:full`
-  全量 38 spec；不配 `pull_request` 触发，不进 required checks，失败只作观察与
+  全量 39 spec；不配 `pull_request` 触发，不进 required checks，失败只作观察与
   flake 台账输入。
 - 不删 E2E 覆盖、不改产品业务代码、不引入外部服务。
 
@@ -24,7 +24,7 @@ E2E 不再用 38 个 spec 全量当 blocking 主门禁，改为两层，并把 f
   标题 + test 标题）。
   当前条目：`tests/contract-flow.spec.ts`、`tests/workbench-home.spec.ts`、
   `tests/payments-receipts.spec.ts`、`tests/contract-lifecycle.spec.ts`
-  （4 个文件 7 条 test，符合 ≤10 条预算；覆盖合同主流程、工作台首页、收款收据、
+  （4 个文件 8 条 test，符合 ≤10 条预算；覆盖合同主流程、工作台首页、收款收据、
   合同生命周期四条发布形态关键路径）。按实际耗时优先级：
   contract-flow > workbench-home > payments-receipts > contract-lifecycle。
 - `e2e/tests/support/smoke-selection.ts` 读取白名单并应用 `e2e/quarantine.txt`
@@ -36,8 +36,8 @@ E2E 不再用 38 个 spec 全量当 blocking 主门禁，改为两层，并把 f
   白名单 spec 的 describe 加 `@smoke` 标记（只加标记，不改断言）：
   `npx playwright test --list --grep @smoke` 只列白名单。
   `e2e/tools/smoke-selection.test.mjs` 用 Playwright `--list --reporter=json`
-  实际列出的用例数断言 ≤ `MAX_SMOKE_TESTS`（10，当前 7 条）。
-- `npm run test:full` = `playwright test`（原命令原样可用），跑全量 38 spec。
+  实际列出的用例数断言 ≤ `MAX_SMOKE_TESTS`（10，当前 8 条）。
+- `npm run test:full` = `playwright test`（原命令原样可用），跑全量 39 spec。
 - **改 smoke 的审批规则**：`e2e/smoke.list.json` 的任何增删改需 PR 说明并 review；
   白名单只收发布形态关键路径（≤10 条）；新增 @smoke 只加标记不改断言；全量
   extended 仍由 e2e-full 每日跑。quarantine 命中项不进 blocking 冒烟（见下）。
@@ -82,11 +82,11 @@ E2E 不再用 38 个 spec 全量当 blocking 主门禁，改为两层，并把 f
 - 周度度量：每周汇总 flake 率（attempts、firstAttemptFailRate、top 用例）；
   目标核心冒烟 0 flake。
 
-## 38 个 spec 逐文件分类表
+## 39 个 spec 逐文件分类表
 
 分类：`smoke`（blocking 核心冒烟白名单）/ `extended`（扩展层全量非阻塞）/
 `downshift-to-go`（纯数据/接口断言已下沉 Go 测试，E2E 覆盖保留不删）。
-合计 38 个：smoke 4、extended 31、downshift-to-go 3。
+合计 39 个：smoke 4、extended 32、downshift-to-go 3。
 
 | 序号 | 文件 | 分类 | 说明 |
 | ---: | --- | --- | --- |
@@ -102,32 +102,33 @@ E2E 不再用 38 个 spec 全量当 blocking 主门禁，改为两层，并把 f
 | 10 | e2e/tests/contract-flow.spec.ts | smoke | 场景 A 合同主流程 |
 | 11 | e2e/tests/contract-form-groups.spec.ts | extended | 合同表单分组 |
 | 12 | e2e/tests/contract-form-ui.spec.ts | extended | 合同表单 UI |
-| 13 | e2e/tests/contract-inline-archive.spec.ts | extended | 档案内联新建；quarantine |
-| 14 | e2e/tests/contract-ledger-columns.spec.ts | extended | 台账列设置 |
-| 15 | e2e/tests/contract-lifecycle.spec.ts | smoke | 场景 G 合同生命周期 |
-| 16 | e2e/tests/contract-multi-asset.spec.ts | extended | 多资产合同 |
-| 17 | e2e/tests/contract-number.spec.ts | downshift-to-go | 合同编号的纯数据断言已下沉 Go |
-| 18 | e2e/tests/contract-quick-party-a.spec.ts | extended | 空档案库内联建档；top flake 治理 |
-| 19 | e2e/tests/enroll-poster-print.spec.ts | extended | 自助录入海报打印 |
-| 20 | e2e/tests/enroll-poster-reuse.spec.ts | extended | 自助录入海报复用 |
-| 21 | e2e/tests/field-delete.spec.ts | extended | 字段删除；top flake 治理 |
-| 22 | e2e/tests/field-key-autogen.spec.ts | extended | 字段键自动生成 |
-| 23 | e2e/tests/job-progress.spec.ts | extended | 长操作真实进度 |
-| 24 | e2e/tests/mcp-activity.spec.ts | extended | MCP 跨层联动 |
-| 25 | e2e/tests/money-words.spec.ts | downshift-to-go | 金额中文大写的纯数据断言已下沉 Go |
-| 26 | e2e/tests/nav-groups.spec.ts | extended | 顶栏导航分组 |
-| 27 | e2e/tests/party-documents.spec.ts | extended | 主体证件 |
-| 28 | e2e/tests/party-enroll.spec.ts | extended | 主体登记 |
-| 29 | e2e/tests/party-self-flag.spec.ts | extended | 主体自助标记 |
-| 30 | e2e/tests/payments-receipts.spec.ts | smoke | 场景 S4 收款与收据 |
-| 31 | e2e/tests/performance-dashboard.spec.ts | extended | 履约看板 |
-| 32 | e2e/tests/realtime-fallback.spec.ts | extended | 实时事件降级 |
-| 33 | e2e/tests/receipt-pdf.spec.ts | extended | 收据三联 PDF；top flake 治理 |
-| 34 | e2e/tests/signature-reuse.spec.ts | extended | 签名复用 |
-| 35 | e2e/tests/template-assist.spec.ts | extended | 模板标定辅助 |
-| 36 | e2e/tests/termination-settlement.spec.ts | extended | 终止结算 |
-| 37 | e2e/tests/tutorial-html.spec.ts | extended | 教程 HTML 纯数据渲染断言 |
-| 38 | e2e/tests/workbench-home.spec.ts | smoke | 工作台首页 |
+| 13 | e2e/tests/contract-hints.spec.ts | extended | 合同来源提示与自动金额明细边界 |
+| 14 | e2e/tests/contract-inline-archive.spec.ts | extended | 档案内联新建；quarantine |
+| 15 | e2e/tests/contract-ledger-columns.spec.ts | extended | 台账列设置 |
+| 16 | e2e/tests/contract-lifecycle.spec.ts | smoke | 场景 G 合同生命周期 |
+| 17 | e2e/tests/contract-multi-asset.spec.ts | extended | 多资产合同 |
+| 18 | e2e/tests/contract-number.spec.ts | downshift-to-go | 合同编号的纯数据断言已下沉 Go |
+| 19 | e2e/tests/contract-quick-party-a.spec.ts | extended | 空档案库内联建档；top flake 治理 |
+| 20 | e2e/tests/enroll-poster-print.spec.ts | extended | 自助录入海报打印 |
+| 21 | e2e/tests/enroll-poster-reuse.spec.ts | extended | 自助录入海报复用 |
+| 22 | e2e/tests/field-delete.spec.ts | extended | 字段删除；top flake 治理 |
+| 23 | e2e/tests/field-key-autogen.spec.ts | extended | 字段键自动生成 |
+| 24 | e2e/tests/job-progress.spec.ts | extended | 长操作真实进度 |
+| 25 | e2e/tests/mcp-activity.spec.ts | extended | MCP 跨层联动 |
+| 26 | e2e/tests/money-words.spec.ts | downshift-to-go | 金额中文大写的纯数据断言已下沉 Go |
+| 27 | e2e/tests/nav-groups.spec.ts | extended | 顶栏导航分组 |
+| 28 | e2e/tests/party-documents.spec.ts | extended | 主体证件 |
+| 29 | e2e/tests/party-enroll.spec.ts | extended | 主体登记 |
+| 30 | e2e/tests/party-self-flag.spec.ts | extended | 主体自助标记 |
+| 31 | e2e/tests/payments-receipts.spec.ts | smoke | 场景 S4 收款与收据 |
+| 32 | e2e/tests/performance-dashboard.spec.ts | extended | 履约看板 |
+| 33 | e2e/tests/realtime-fallback.spec.ts | extended | 实时事件降级 |
+| 34 | e2e/tests/receipt-pdf.spec.ts | extended | 收据三联 PDF；top flake 治理 |
+| 35 | e2e/tests/signature-reuse.spec.ts | extended | 签名复用 |
+| 36 | e2e/tests/template-assist.spec.ts | extended | 模板标定辅助 |
+| 37 | e2e/tests/termination-settlement.spec.ts | extended | 终止结算 |
+| 38 | e2e/tests/tutorial-html.spec.ts | extended | 教程 HTML 纯数据渲染断言 |
+| 39 | e2e/tests/workbench-home.spec.ts | smoke | 工作台首页 |
 
 其余未列 `downshift-to-go` 的 extended 用例都是浏览器 DOM/交互断言，与页面
 选择器强耦合，不能在不丢语义的前提下改成 Go 单测；纯数据可下沉的只有上表
@@ -178,7 +179,7 @@ tests/contract-quick-party-a.spec.ts --repeat-each=3` → 9 passed、3 skipped
 - `node --test e2e/tools/flake-reporter.test.mjs`：通过（7 tests）。
 - `cd e2e && npx playwright test --config playwright.smoke.config.ts --list`：通过（7 tests in 4 files，恰好白名单）。
 - `cd e2e && test -f test-results/e2e-flake-report.json`：成立且 `schemaVersion === 1`；`test ! -e tests/test-results`：成立。
-- `cd e2e && npx playwright test --list`：通过（64 tests in 38 files，全量未丢）。
+- `cd e2e && npx playwright test --list`：通过（70 tests in 39 files，全量未丢）。
 - `python3 -c "import yaml; yaml.safe_load(open('.github/workflows/ci.yml')); yaml.safe_load(open('.github/workflows/e2e-full.yml'))"`：通过。
 - `git diff --check 6696d02..HEAD`：exit 0，无输出；旧英文悬空引用检索：0 命中。
 - `gofmt -l ./cmd ./internal ./tools`：空；`go vet ./internal/... ./cmd/tengshou-cli ./tools/...`：无输出；`go test -count=1 ./internal/...`：全绿。

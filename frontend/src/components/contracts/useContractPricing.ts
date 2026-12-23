@@ -10,8 +10,15 @@
 //     状态只能按生命周期前进，只有模板可以更换。
 
 import { computed, ref, type ComputedRef, type Ref } from "vue";
-import type { Asset, Contract, ContractDetail, RenewalDraft } from "../../api/types";
+import type {
+  Asset,
+  Contract,
+  ContractDetail,
+  ContractPricePreviewItem,
+  RenewalDraft,
+} from "../../api/types";
 import { dedupeByID } from "./archiveOptions";
+import { amountSourceSummary } from "./sourceHints";
 
 export interface ContractPricingFormOptions {
   mode: "create" | "edit";
@@ -20,11 +27,12 @@ export interface ContractPricingFormOptions {
   renewal: RenewalDraft | null;
 }
 
-/** 资产区预览上报的状态（错误原因 / 非阻断提示 / 是否计算中）。 */
+/** 资产区预览上报的状态（错误原因 / 非阻断提示 / 是否计算中 / 每件资产明细）。 */
 export interface ContractPreviewState {
   error: string;
   warnings: string[];
   pending: boolean;
+  items: ContractPricePreviewItem[];
 }
 
 export interface ContractPricingForm {
@@ -55,7 +63,12 @@ export function useContractPricing(
 ): ContractPricingForm {
   const assetIDs = ref<string[]>(initialAssetIDs());
   const deposit = ref<string>(initialDeposit());
-  const previewState = ref<ContractPreviewState>({ error: "", warnings: [], pending: false });
+  const previewState = ref<ContractPreviewState>({
+    error: "",
+    warnings: [],
+    pending: false,
+    items: [],
+  });
 
   const formLocked = computed(() => {
     const { mode, contract } = options();
@@ -104,7 +117,10 @@ export function useContractPricing(
       if (state.warnings.length) {
         return state.warnings.join("；");
       }
-      return "金额按资产租金自动计算（只读）";
+      const source = amountSourceSummary(state.items);
+      return source
+        ? `金额按资产租金自动计算（只读）：${source}`
+        : "金额按资产租金自动计算（只读）";
     }
     if (manualPricing.value) {
       return "历史合同：金额手工填写";

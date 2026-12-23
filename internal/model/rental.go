@@ -14,6 +14,9 @@ const (
 // signing time; later asset price edits never touch an existing contract.
 // Amount is the asset's full receivable over the contract lease term, and
 // Asset is filled at read time for detail views (lists may leave it nil).
+// AssetName / Months / PartialDays / Formula are read-only display fields
+// filled for the app contract list (omitempty, never persisted); detail views
+// keep their original Asset field.
 type ContractAsset struct {
 	AssetID     string  `json:"asset_id"`
 	Position    int     `json:"position"`
@@ -23,4 +26,8 @@ type ContractAsset struct {
 	AnnualRent  float64 `json:"annual_rent,omitempty"`
 	Amount      float64 `json:"amount,omitempty"` // 快照全额应收
 	Asset       *Asset  `json:"asset,omitempty"`  // 读取时填充（列表可为空）
+	AssetName   string  `json:"asset_name,omitempty"`
+	Months      int     `json:"months,omitempty"`
+	PartialDays int     `json:"partial_days,omitempty"`
+	Formula     string  `json:"formula,omitempty"`
 }

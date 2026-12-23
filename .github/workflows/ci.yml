@@ -462,7 +462,7 @@ jobs:
     name: 业务验收证据（${{ matrix.label }}）
     # 预发布验收证据链：main/PR 专用 business-acceptance 证据 job，只跑场景 C
     # （business-acceptance.spec.ts）并上传 business-acceptance-* 工件；tag run 跳过
-    # （同 commit 已在 main 验证）。core-smoke 门禁保持 4 文件 7 条不变。
+    # （同 commit 已在 main 验证）。core-smoke 门禁保持 4 文件 8 条不变。
     needs: frontend
     if: ${{ !startsWith(github.ref, 'refs/tags/v') }}
     runs-on: ${{ matrix.os }}

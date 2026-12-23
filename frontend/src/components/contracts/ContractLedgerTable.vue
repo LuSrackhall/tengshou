@@ -5,6 +5,7 @@
 import { computed } from "vue";
 import type { Contract, FieldDefinition, Party } from "../../api/types";
 import { contractFieldValue } from "./format";
+import { contractAmountSource } from "./sourceHints";
 
 const props = defineProps<{
   contracts: Contract[];
@@ -62,6 +63,10 @@ function cellClass(contract: Contract, field: FieldDefinition): string {
 
 function expiryLabel(contract: Contract): string {
   return contract.expiry_state === "expired" ? "已到期未续签" : "即将到期";
+}
+
+function amountAutoTitle(contract: Contract): string {
+  return contractAmountSource(contract) || "金额由资产租金自动计算";
 }
 
 function onToggleAll(event: Event): void {
@@ -123,7 +128,8 @@ function onToggleSelect(id: string): void {
                 <span
                   v-if="cellValue(contract, field).auto"
                   class="badge auto"
-                  title="金额由资产租金自动计算"
+                  :title="amountAutoTitle(contract)"
+                  :aria-label="amountAutoTitle(contract)"
                 >自动</span>
                 <span
                   v-if="field.key === 'status' && contract.expiry_state"

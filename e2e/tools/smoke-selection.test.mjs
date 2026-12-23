@@ -161,5 +161,5 @@ test("Playwright 实际列出的核心冒烟用例数 ≤ MAX_SMOKE_TESTS", () =
   for (const suite of report.suites ?? []) walk(suite);
   assert.ok(count > 0, "Playwright 没有列出任何核心冒烟用例");
   assert.ok(count <= MAX_SMOKE_TESTS, `核心冒烟用例数 ${count} 超过预算 ${MAX_SMOKE_TESTS}`);
-  assert.equal(count, 7);
+  assert.equal(count, 8);
 });

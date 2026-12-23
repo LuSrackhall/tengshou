@@ -47,10 +47,12 @@ import { useContractPricing } from "./useContractPricing";
 import { useContractFormSubmit } from "./useContractFormSubmit";
 import {
   CONTRACT_GROUP_BASIC,
+  CONTRACT_GROUP_LEASE,
   CONTRACT_GROUP_MONEY,
   contractFormEntryKey,
   groupContractFields,
 } from "./fieldGroups";
+import { draftCompleteness, LEASE_DEFAULT_HINT, LEASE_DEFAULT_TEXT } from "./sourceHints";
 import {
   defaultPartyAID,
   oneYearLeaseEnd,
@@ -264,6 +266,7 @@ syncContractValues(values, props.fields, seed.value, partyBName.value, props.cur
 syncWordsValues(values, props.fields, seed.value);
 
 // 租期默认一年：新建（含续签）时带出今天 → 一年后的前一天，用户可改。
+const leaseAutoStart = ref("");
 const leaseAutoEnd = ref("");
 function applyLeaseDefaults(): void {
   if (props.mode !== "create" || !("lease_start" in values) || values.lease_start) {
@@ -271,9 +274,30 @@ function applyLeaseDefaults(): void {
   }
   values.lease_start = todayISO();
   values.lease_end = oneYearLeaseEnd(values.lease_start);
+  leaseAutoStart.value = values.lease_start;
   leaseAutoEnd.value = values.lease_end;
 }
 applyLeaseDefaults();
+
+// 默认一年提示只在新建且起止日仍为系统默认值时显示（issue #158）：
+// leaseAutoEnd 非空守卫让「清空到期日」同样退场（"" === "" 不算默认）。
+const leaseDefaultActive = computed(
+  () =>
+    props.mode === "create" &&
+    leaseAutoStart.value !== "" &&
+    leaseAutoEnd.value !== "" &&
+    values.lease_start === leaseAutoStart.value &&
+    values.lease_end === leaseAutoEnd.value,
+);
+const leaseDefaultHint = LEASE_DEFAULT_HINT;
+
+function sourceHintFor(key: string): string {
+  return leaseDefaultActive.value && (key === "lease_start" || key === "lease_end")
+    ? LEASE_DEFAULT_TEXT
+    : "";
+}
+
+const draftCompletenessText = computed(() => draftCompleteness(props.fields, values));
 
 function setFieldValue(key: string, value: string): void {
   if (key === "lease_start") {
@@ -389,6 +413,12 @@ onBeforeUnmount(() => {
           <div id="contractErrors">
             <FormErrors :field-errors="fieldErrors" :error-text="errorText" />
           </div>
+          <p
+            v-if="mode === 'create'"
+            id="contractDraftCompleteness"
+            class="help source-note"
+            data-source-kind="optional"
+          >{{ draftCompletenessText }}</p>
 
           <ContractRenewalBanners
             :show-source="mode === 'edit' && Boolean(contract?.source_contract_id)"
@@ -471,6 +501,7 @@ onBeforeUnmount(() => {
                 "
                 :option-override="entry.field.key === 'status' ? statusOptions : undefined"
                 :invalid="invalidKeys.has(entry.field.key)"
+                :source-hint="sourceHintFor(entry.field.key)"
                 @update:model-value="setFieldValue(entry.field.key, $event)"
                 @update:words-value="values[moneyWordsKey(entry.field.key)] = $event"
               />
@@ -489,6 +520,12 @@ onBeforeUnmount(() => {
               v-model:note="terminationNote"
               :invalid-keys="invalidKeys"
             />
+            <p
+              v-if="group.name === CONTRACT_GROUP_LEASE && leaseDefaultActive"
+              id="contractLeaseDefaultHint"
+              class="help source-note"
+              data-source-kind="default"
+            >{{ leaseDefaultHint }}</p>
           </ContractFormSection>
 
           <ContractArchiveReusePair

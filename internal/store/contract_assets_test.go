@@ -404,3 +404,97 @@ func TestContractPricingFieldsRoundTrip(t *testing.T) {
 		t.Fatalf("unsettled receivable = %v, want nil", *got.TerminationReceivable)
 	}
 }
+
+// TestListContractAssetsWithNamesBatch pins the issue #158 batch read: stored
+// links keep position order and join the asset name, a legacy asset_id-only
+// contract synthesizes one Position 0 link from the archive (Amount 0), a
+// dangling legacy id still yields its id as name, and a cancelled context
+// surfaces an error. ListContractAssetsForContracts keeps its old shape.
+func TestListContractAssetsWithNamesBatch(t *testing.T) {
+	st, _ := openStore(t)
+	ctx := context.Background()
+	assets := []model.Asset{
+		{Name: "幸福里 501", RentScheme: model.RentSchemeNaturalMonth, MonthlyRent: 3000},
+		{Name: "幸福里 502", RentScheme: model.RentSchemeDailyToMonth, DailyRent: 150},
+		{Name: "幸福里 503", RentScheme: model.RentSchemeAnnualAverage, AnnualRent: 36000, DailyRent: 150},
+	}
+	for i := range assets {
+		putTestAsset(t, st, &assets[i])
+	}
+	contract := model.Contract{
+		Title: "命名合同", Status: model.ContractActive, Year: 2026,
+		PricingMode: model.PricingModeAssets,
+		Assets: []model.ContractAsset{
+			{AssetID: assets[1].ID, RentScheme: model.RentSchemeDailyToMonth, DailyRent: 150, Amount: 54750},
+			{AssetID: assets[0].ID, RentScheme: model.RentSchemeNaturalMonth, MonthlyRent: 3000, Amount: 36000},
+			{AssetID: assets[2].ID, RentScheme: model.RentSchemeAnnualAverage, AnnualRent: 36000, DailyRent: 150, Amount: 36000},
+		},
+	}
+	if err := st.PutContract(ctx, &contract); err != nil {
+		t.Fatal(err)
+	}
+	plain := model.Contract{Title: "无资产合同", Status: model.ContractDraft, Year: 2026}
+	if err := st.PutContract(ctx, &plain); err != nil {
+		t.Fatal(err)
+	}
+	legacyAsset := model.Asset{Name: "旧列房产", RentScheme: model.RentSchemeDailyToMonth, DailyRent: 150}
+	putTestAsset(t, st, &legacyAsset)
+	legacy := model.Contract{Title: "旧列合同", AssetID: legacyAsset.ID}
+	dangling := model.Contract{Title: "悬空旧列合同", AssetID: "ast_missing"}
+	for _, c := range []*model.Contract{&legacy, &dangling} {
+		if err := st.PutContract(ctx, c); err != nil {
+			t.Fatal(err)
+		}
+	}
+	rd := mustReader(t, st)
+	got, err := rd.ListContractAssetsWithNames(ctx, []string{
+		contract.ID, plain.ID, legacy.ID, dangling.ID, contract.ID, " ",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	links := got[contract.ID]
+	if len(links) != 3 {
+		t.Fatalf("links = %+v", links)
+	}
+	wantOrder := []string{assets[1].ID, assets[0].ID, assets[2].ID}
+	wantNames := []string{"幸福里 502", "幸福里 501", "幸福里 503"}
+	for i := range links {
+		if links[i].AssetID != wantOrder[i] || links[i].Position != i || links[i].AssetName != wantNames[i] {
+			t.Fatalf("link[%d] = %+v, want id=%s position=%d name=%s", i, links[i], wantOrder[i], i, wantNames[i])
+		}
+	}
+	if links[0].DailyRent != 150 || links[1].MonthlyRent != 3000 || links[1].Amount != 36000 || links[2].AnnualRent != 36000 {
+		t.Fatalf("rent snapshots lost: %+v", links)
+	}
+	if _, ok := got[plain.ID]; ok {
+		t.Fatalf("contract without assets must not appear: %+v", got[plain.ID])
+	}
+	legacyLinks := got[legacy.ID]
+	if len(legacyLinks) != 1 || legacyLinks[0].Position != 0 || legacyLinks[0].AssetID != legacyAsset.ID ||
+		legacyLinks[0].RentScheme != model.RentSchemeDailyToMonth || legacyLinks[0].DailyRent != 150 ||
+		legacyLinks[0].AssetName != "旧列房产" || legacyLinks[0].Amount != 0 {
+		t.Fatalf("legacy link = %+v", legacyLinks)
+	}
+	danglingLinks := got[dangling.ID]
+	if len(danglingLinks) != 1 || danglingLinks[0].AssetName != "ast_missing" || danglingLinks[0].Position != 0 {
+		t.Fatalf("dangling legacy link = %+v", danglingLinks)
+	}
+	// 原批量方法行为不变：只看 contract_assets 行，不返回 legacy 合同。
+	old, err := rd.ListContractAssetsForContracts(ctx, []string{contract.ID, legacy.ID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(old[contract.ID]) != 3 {
+		t.Fatalf("old batch = %+v", old)
+	}
+	if _, ok := old[legacy.ID]; ok {
+		t.Fatalf("old batch must not synthesize legacy links: %+v", old[legacy.ID])
+	}
+	// 取消的 ctx 返回非 nil error。
+	cancelled, cancel := context.WithCancel(ctx)
+	cancel()
+	if _, err := rd.ListContractAssetsWithNames(cancelled, []string{contract.ID}); err == nil {
+		t.Fatal("cancelled ctx must return an error")
+	}
+}

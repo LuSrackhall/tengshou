@@ -12,6 +12,7 @@ import type { FieldDefinition } from "../../api/types";
 import { contractFieldAutoNumbered, requiredNoteFor } from "../../ui/fieldNotes";
 import { templateHintCode } from "./format";
 import { moneyWords } from "./moneyWords";
+import { optionalFieldNote } from "./sourceHints";
 
 const props = withDefaults(
   defineProps<{
@@ -26,8 +27,10 @@ const props = withDefaults(
     invalid?: boolean;
     /** 下拉选项覆盖（如状态列在已签订合同里只允许生命周期前进的选项）。 */
     optionOverride?: string[];
+    /** 系统自动带出值的来源提示（如「默认一年」）；空串不渲染。 */
+    sourceHint?: string;
   }>(),
-  { readonly: false, mode: "edit", wordsValue: "", invalid: false, optionOverride: undefined },
+  { readonly: false, mode: "edit", wordsValue: "", invalid: false, optionOverride: undefined, sourceHint: "" },
 );
 
 const emit = defineEmits<{
@@ -92,6 +95,9 @@ const requiredNote = computed(() => {
   return requiredNoteFor(props.field, { isNew: props.mode === "create" });
 });
 
+/** 非必填且当前为空时的「非必填 / 可后补」说明（issue #158）。 */
+const optionalNote = computed(() => optionalFieldNote(props.field, props.modelValue));
+
 /** 合同编号由服务端分配/创建后锁定，任何模式都不标必填红星。 */
 const showRequiredStar = computed(
   () => props.field.required && !isContractNo.value,
@@ -144,6 +150,8 @@ function onInput(event: Event): void {
     <label :for="id">
       {{ field.label }}<span v-if="showRequiredStar" class="req">*</span>
       <span v-if="requiredNote" class="req-note">{{ requiredNote }}</span>
+      <span v-if="sourceHint" class="help source-note" data-source-kind="default">{{ sourceHint }}</span>
+      <span v-if="optionalNote" class="help source-note" data-source-kind="optional">{{ optionalNote }}</span>
     </label>
 
     <textarea

@@ -1,7 +1,7 @@
 name: E2E 全量（非阻塞）
 
 # 全量 E2E 扩展层：每日 UTC 18:00 schedule + workflow_dispatch，Windows/Linux
-# 两端跑 npm run test:full 全量 38 spec。非阻塞：不配 pull_request 触发，也不
+# 两端跑 npm run test:full 全量 39 spec。非阻塞：不配 pull_request 触发，也不
 # 进入 required checks；失败只作观察与 flake 台账输入，不阻断 PR 与发版。
 
 on:

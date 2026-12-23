@@ -683,9 +683,17 @@ func (s *Service) deleteContract(ctx context.Context, id, source string) error {
 	return nil
 }
 
-// ListContracts is the read surface used by the app API and exports.
+// ListContracts is the read surface used by the app API and exports. The app
+// list additionally carries read-only asset display fields (issue #158).
 func (s *Service) ListContracts(ctx context.Context, f model.ListFilter) (model.List[model.Contract], error) {
-	return s.rd.ListContracts(ctx, f)
+	list, err := s.rd.ListContracts(ctx, f)
+	if err != nil {
+		return list, err
+	}
+	if err := s.attachContractAssetDisplay(ctx, list.Items); err != nil {
+		return model.List[model.Contract]{}, err
+	}
+	return list, nil
 }
 
 // ContractYears returns per-year counts for the year switcher.

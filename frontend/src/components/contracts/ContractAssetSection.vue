@@ -16,6 +16,7 @@ import { errorMessage } from "../../bridge/app";
 import { money } from "../../ui/format";
 import { RENT_SCHEME_LABELS } from "../assets/format";
 import AssetMultiPicker from "./AssetMultiPicker.vue";
+import { amountSourceSummary } from "./sourceHints";
 
 const props = withDefaults(
   defineProps<{
@@ -51,8 +52,15 @@ const emit = defineEmits<{
   created: [asset: Asset];
   /** 预览成功后的合同金额（自动计价时写回金额字段）。 */
   "amount-preview": [amount: number];
-  /** 预览状态：错误原因 / 非阻断提示 / 是否计算中。 */
-  "preview-state": [state: { error: string; warnings: string[]; pending: boolean }];
+  /** 预览状态：错误原因 / 非阻断提示 / 是否计算中 / 每件资产明细。 */
+  "preview-state": [
+    state: {
+      error: string;
+      warnings: string[];
+      pending: boolean;
+      items: ContractPricePreviewItem[];
+    },
+  ];
 }>();
 
 const pickerValue = computed({
@@ -122,18 +130,22 @@ const rows = computed<SubtotalRow[]>(() =>
 
 const warningsText = computed(() => (preview.value?.warnings ?? []).join("；"));
 
+const amountSource = computed(() =>
+  props.autoPriced ? amountSourceSummary(preview.value?.items ?? []) : "",
+);
+
 async function runPreview(): Promise<void> {
   if (!props.autoPriced || props.modelValue.length === 0) {
     preview.value = null;
     previewError.value = "";
     pending.value = false;
     emit("amount-preview", 0);
-    emit("preview-state", { error: "", warnings: [], pending: false });
+    emit("preview-state", { error: "", warnings: [], pending: false, items: [] });
     return;
   }
   const current = ++seq;
   pending.value = true;
-  emit("preview-state", { error: "", warnings: [], pending: true });
+  emit("preview-state", { error: "", warnings: [], pending: true, items: [] });
   try {
     const result = await previewContractPrice({
       contract_id: props.contractId || undefined,
@@ -147,7 +159,12 @@ async function runPreview(): Promise<void> {
     preview.value = result;
     previewError.value = "";
     emit("amount-preview", result.amount);
-    emit("preview-state", { error: "", warnings: result.warnings ?? [], pending: false });
+    emit("preview-state", {
+      error: "",
+      warnings: result.warnings ?? [],
+      pending: false,
+      items: result.items ?? [],
+    });
   } catch (error) {
     if (current !== seq) {
       return;
@@ -155,7 +172,12 @@ async function runPreview(): Promise<void> {
     preview.value = null;
     previewError.value = errorMessage(error);
     emit("amount-preview", 0);
-    emit("preview-state", { error: previewError.value, warnings: [], pending: false });
+    emit("preview-state", {
+      error: previewError.value,
+      warnings: [],
+      pending: false,
+      items: [],
+    });
   } finally {
     if (current === seq) {
       pending.value = false;
@@ -234,6 +256,12 @@ onBeforeUnmount(() => {
       <p v-if="warningsText" id="contractAssetWarnings" class="help">
         {{ warningsText }}
       </p>
+      <p
+        v-if="amountSource"
+        id="contractAmountSource"
+        class="help source-note"
+        data-source-kind="auto"
+      >自动来源：{{ amountSource }}</p>
     </div>
   </div>
 </template>

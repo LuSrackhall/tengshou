@@ -62,6 +62,24 @@ func TestAppMultiAssetContractAndPricePreview(t *testing.T) {
 		t.Fatalf("contract detail: %d %s", resp.StatusCode, body)
 	}
 
+	// app 合同列表附带只读资产展示明细（issue #158）；公共 API 响应不变。
+	resp, body = f.get(t, "/app/api/v1/contracts?year=2026", false)
+	if resp.StatusCode != 200 {
+		t.Fatalf("app list contracts: %d %s", resp.StatusCode, body)
+	}
+	for _, want := range []string{
+		`"assets"`, `"asset_name":"接口房产甲"`,
+		`"formula":"12 个月 × 3,000.00"`, `"formula":"365 天 × 150.00"`,
+	} {
+		if !strings.Contains(string(body), want) {
+			t.Fatalf("app list contracts missing %s: %s", want, body)
+		}
+	}
+	resp, body = f.get(t, "/api/v1/contracts?year=2026", true)
+	if resp.StatusCode != 200 || strings.Contains(string(body), `"formula"`) {
+		t.Fatalf("public list contracts must not carry display details: %d %s", resp.StatusCode, body)
+	}
+
 	// 计价预览：每件资产方案/租金/小计与合计，公式为展示明细。
 	resp, body = f.appRequest(t, http.MethodPost, "/app/api/v1/contracts/price-preview", map[string]any{
 		"lease_start": "2026-01-01", "lease_end": "2026-12-31",

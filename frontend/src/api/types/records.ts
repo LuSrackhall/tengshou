@@ -99,6 +99,11 @@ export interface ContractAsset {
   /** 该资产在本次租期内的全额应收（快照）。 */
   amount?: number;
   asset?: Asset;
+  /** 只读展示字段：仅 app 列表读取时由服务端填充（omitempty），不持久化。 */
+  asset_name?: string;
+  months?: number;
+  partial_days?: number;
+  formula?: string;
 }
 
 export interface Contract {

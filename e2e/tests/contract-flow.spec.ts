@@ -7,7 +7,7 @@
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { expect, test } from "./support/app-fixture";
-import { repoRoot } from "./support/app";
+import { repoRoot, startApp } from "./support/app";
 import { shot, trackConsoleErrors } from "./support/ui";
 
 test.describe("场景 A：合同主流程", { tag: "@smoke" }, () => {
@@ -418,5 +418,167 @@ test.describe("场景 A2：缺证件号档案的补录提示", { tag: "@smoke" }
       consoleErrors,
       `浏览器控制台出现错误：\n${consoleErrors.join("\n")}`,
     ).toEqual([]);
+  });
+});
+
+// 场景 A3：新建合同提示与自动金额来源（issue #158）。
+//
+// 业务含义：新建合同只填名称、选相对方与资产保存时，用户能看到「默认一年」
+// 与金额「自动」的来源、空字段的「非必填 / 可后补」说明与草稿完整度；保存后
+// 台账「自动」角标的 title/aria-label 给出 资产名 月租 × 月数 = 金额 来源。
+// 用例内独占 startApp()（独立临时数据目录），全新空白数据下完整度固定计数成立。
+test.describe("场景 A3：新建合同提示与自动金额来源", { tag: "@smoke" }, () => {
+  test("默认一年、非必填提示、自动金额来源与台账自动角标来源", async ({ page }, testInfo) => {
+    test.slow();
+    const consoleErrors = trackConsoleErrors(page);
+    const app = await startApp();
+    try {
+      const stamp = Date.now().toString(36);
+      const partyName = `E2E 提示租户 ${stamp}`;
+      const assetName = `幸福村 2 组 8 号 ${stamp}`;
+      const contractTitle = `E2E 提示合同 ${stamp}`;
+      const headers = { "X-Tengshou-App": "1" };
+      const partyResp = await page.request.post(`${app.baseURL}/app/api/v1/parties`, {
+        headers,
+        data: { kind: "person", name: partyName, id_number: `EH${stamp}` },
+      });
+      expect(partyResp.ok()).toBeTruthy();
+      const assetResp = await page.request.post(`${app.baseURL}/app/api/v1/assets`, {
+        headers,
+        data: { name: assetName, rent_scheme: "natural_month", monthly_rent: 1000 },
+      });
+      expect(assetResp.ok()).toBeTruthy();
+
+      // 租期默认值的期望：在测试内独立按本地时区计算，不引用被测实现 lease.ts。
+      const now = new Date();
+      const isoLocal = (d: Date): string =>
+        `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(
+          d.getDate(),
+        ).padStart(2, "0")}`;
+      const expectedLeaseStart = isoLocal(now);
+      const leaseEndDate = new Date(now.getFullYear() + 1, now.getMonth(), now.getDate());
+      leaseEndDate.setDate(leaseEndDate.getDate() - 1);
+      const expectedLeaseEnd = isoLocal(leaseEndDate);
+      // 改期值按自身期望派生，避免恰逢当天与默认起租日相等；仍取整年以便金额为 12 个月。
+      const changedLeaseStart =
+        expectedLeaseStart === "2027-01-01" ? "2026-01-01" : "2027-01-01";
+      const changedEndDate = new Date(
+        Number(changedLeaseStart.slice(0, 4)) + 1,
+        Number(changedLeaseStart.slice(5, 7)) - 1,
+        Number(changedLeaseStart.slice(8, 10)),
+      );
+      changedEndDate.setDate(changedEndDate.getDate() - 1);
+      const expectedChangedLeaseEnd = isoLocal(changedEndDate);
+      const sourceText = `${assetName} 月租 1,000.00 × 12 个月 = ¥12,000.00`;
+
+      await page.goto(`${app.baseURL}/app/`, { waitUntil: "domcontentloaded" });
+      // TR4-1：先等 bootstrap 落定（首次引导自动切页已完成）再点 tab。
+      await expect(page.locator("#meta")).toContainText("相对方", { timeout: 15_000 });
+      await page.locator('#tabs button[data-tab="contracts"]').click();
+      // 等 reload(true) 完成（字段/年度已加载）再打开新建弹窗。
+      await expect(page.locator("#contractSummary")).toContainText(/共 \d+ 份/);
+      await page.locator("#newContractBtn").click();
+      const dialog = page
+        .getByRole("dialog")
+        .filter({ has: page.getByRole("heading", { name: "新建合同" }) });
+      await expect(dialog).toBeVisible();
+
+      await test.step("新建初始：默认一年、非必填说明与草稿完整度", async () => {
+        await expect(dialog.locator("#f_contract_lease_start")).toHaveValue(expectedLeaseStart);
+        await expect(dialog.locator("#f_contract_lease_end")).toHaveValue(expectedLeaseEnd);
+        const hint = dialog.locator("#contractLeaseDefaultHint");
+        await expect(hint).toHaveText(
+          "租期默认一年：起租日默认今天，到期日默认一年后前一天（可改）",
+        );
+        await expect(hint).toHaveClass(/source-note/);
+        await expect(
+          dialog.locator('[data-key="lease_start"] [data-source-kind="default"]'),
+        ).toHaveText("默认一年");
+        await expect(
+          dialog.locator('[data-key="lease_end"] [data-source-kind="default"]'),
+        ).toHaveText("默认一年");
+        await expect(dialog.locator("#contractDraftCompleteness")).toHaveText(
+          "草稿完整度：必填 1/3 已填 · 3 项选填可后补",
+        );
+        await expect(
+          dialog.locator('[data-key="type"] [data-source-kind="optional"]'),
+        ).toHaveText("非必填 / 可后补");
+        await expect(
+          dialog.locator('[data-key="signed_on"] [data-source-kind="optional"]'),
+        ).toHaveText("非必填 / 可后补");
+      });
+
+      await test.step("改起租日：默认一年提示与徽标退场", async () => {
+        await dialog.locator("#f_contract_lease_start").fill(changedLeaseStart);
+        await expect(dialog.locator("#f_contract_lease_end")).toHaveValue(expectedChangedLeaseEnd);
+        await expect(dialog.locator("#contractLeaseDefaultHint")).toHaveCount(0);
+        await expect(dialog.locator('[data-source-kind="default"]')).toHaveCount(0);
+      });
+
+      await test.step("填名称后完整度 2/3；缺相对方只报相对方必填", async () => {
+        await dialog.locator("#f_contract_title").fill(contractTitle);
+        await expect(dialog.locator("#contractDraftCompleteness")).toHaveText(
+          "草稿完整度：必填 2/3 已填 · 3 项选填可后补",
+        );
+        await dialog.getByRole("button", { name: "保存", exact: true }).click();
+        await expect(dialog.locator(".form-errors li")).toHaveText(["相对方：不能为空"]);
+      });
+
+      await test.step("选相对方与合同类型：完整度 3/3，类型非必填提示消失", async () => {
+        await dialog.locator("#f_contract_party_b").fill(partyName);
+        await dialog
+          .locator(`#partyBPickerList button[data-party-id]:has-text("${partyName}")`)
+          .click();
+        await expect(dialog.locator("#contractDraftCompleteness")).toHaveText(
+          "草稿完整度：必填 3/3 已填 · 3 项选填可后补",
+        );
+        await dialog.locator("#f_contract_type").fill("住宅租赁");
+        await expect(
+          dialog.locator('[data-key="type"] [data-source-kind="optional"]'),
+        ).toHaveCount(0);
+        await expect(dialog.locator("#contractDraftCompleteness")).toHaveText(
+          "草稿完整度：必填 3/3 已填 · 2 项选填可后补",
+        );
+      });
+
+      await test.step("选资产：自动来源、金额回填与完整度 3/3 · 1", async () => {
+        await dialog.locator("#f_contract_asset").fill(assetName);
+        await dialog.locator("#assetPickerList button[data-asset-id]").click();
+        await dialog.locator("#assetPickerDone").click();
+        await expect(dialog.locator("#f_contract_amount")).toHaveValue("12000");
+        const source = dialog.locator("#contractAmountSource");
+        await expect(source).toHaveText(`自动来源：${sourceText}`);
+        await expect(source).toHaveClass(/source-note/);
+        await expect(dialog.locator("[data-asset-id] .picker-meta")).toHaveText(
+          "12 个月 × 1,000.00",
+        );
+        await expect(dialog.locator("#contractAmountHint")).toHaveText(
+          `金额按资产租金自动计算（只读）：${sourceText}`,
+        );
+        await expect(dialog.locator("#contractDraftCompleteness")).toHaveText(
+          "草稿完整度：必填 3/3 已填 · 1 项选填可后补",
+        );
+      });
+
+      await test.step("保存后台账「自动」角标带来源 title/aria-label", async () => {
+        await dialog.getByRole("button", { name: "保存", exact: true }).click();
+        await expect(dialog).toBeHidden();
+        const row = page.locator(`#contractTable tr[data-id]:has-text("${contractTitle}")`);
+        await expect(row).toBeVisible();
+        const badge = row.locator(".badge.auto");
+        await expect(badge).toHaveText("自动");
+        await expect(badge).toHaveAttribute("title", sourceText);
+        await expect(badge).toHaveAttribute("aria-label", sourceText);
+        await expect(row.locator("td.money")).toContainText("¥12,000.00");
+        await shot(page, testInfo, "01-新建合同提示与台账自动来源");
+      });
+
+      expect(
+        consoleErrors,
+        `浏览器控制台出现错误：\n${consoleErrors.join("\n")}`,
+      ).toEqual([]);
+    } finally {
+      await app.stop();
+    }
   });
 });

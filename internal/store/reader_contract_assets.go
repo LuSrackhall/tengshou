@@ -116,6 +116,83 @@ func (r *Reader) legacyContractAsset(ctx context.Context, assetID string) []mode
 	return []model.ContractAsset{fallback}
 }
 
+// ListContractAssetsWithNames batch-loads the ordered asset-link snapshots
+// together with each asset's display name for the app contract list (issue
+// #158). Two batch IN queries run regardless of page size: stored links, then
+// a legacy fallback for contracts written before contract_assets existed
+// (synthesized Position 0 with the archive's current rent, Amount 0). Contracts
+// without any asset link have no map entry.
+func (r *Reader) ListContractAssetsWithNames(ctx context.Context, contractIDs []string) (map[string][]model.ContractAsset, error) {
+	out := map[string][]model.ContractAsset{}
+	ids := make([]any, 0, len(contractIDs))
+	seen := map[string]bool{}
+	for _, id := range contractIDs {
+		id = strings.TrimSpace(id)
+		if id == "" || seen[id] {
+			continue
+		}
+		seen[id] = true
+		ids = append(ids, id)
+	}
+	if len(ids) == 0 {
+		return out, nil
+	}
+	placeholders := strings.TrimSuffix(strings.Repeat("?,", len(ids)), ",")
+	rows, err := r.db.QueryContext(ctx,
+		`SELECT ca.contract_id, ca.asset_id, ca.position, ca.rent_scheme,
+		        ca.monthly_rent, ca.daily_rent, ca.annual_rent, ca.amount,
+		        COALESCE(a.name, ca.asset_id)
+		 FROM contract_assets ca
+		 LEFT JOIN assets a ON a.id = ca.asset_id
+		 WHERE ca.contract_id IN (`+placeholders+`)
+		 ORDER BY ca.contract_id, ca.position, ca.asset_id`, ids...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var contractID string
+		var a model.ContractAsset
+		if err := rows.Scan(&contractID, &a.AssetID, &a.Position, &a.RentScheme,
+			&a.MonthlyRent, &a.DailyRent, &a.AnnualRent, &a.Amount, &a.AssetName); err != nil {
+			return nil, err
+		}
+		if a.RentScheme == "" {
+			a.RentScheme = model.RentSchemeNaturalMonth
+		}
+		out[contractID] = append(out[contractID], a)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	legacy, err := r.db.QueryContext(ctx,
+		`SELECT c.id, c.asset_id, COALESCE(a.rent_scheme, 'natural_month'),
+		        COALESCE(a.monthly_rent, 0), COALESCE(a.daily_rent, 0),
+		        COALESCE(a.annual_rent, 0), COALESCE(a.name, c.asset_id)
+		 FROM contracts c
+		 LEFT JOIN assets a ON a.id = c.asset_id
+		 WHERE c.id IN (`+placeholders+`) AND c.asset_id <> ''
+		   AND NOT EXISTS (SELECT 1 FROM contract_assets ca WHERE ca.contract_id = c.id)
+		 ORDER BY c.id`, ids...)
+	if err != nil {
+		return nil, err
+	}
+	defer legacy.Close()
+	for legacy.Next() {
+		var contractID string
+		var a model.ContractAsset
+		if err := legacy.Scan(&contractID, &a.AssetID, &a.RentScheme,
+			&a.MonthlyRent, &a.DailyRent, &a.AnnualRent, &a.AssetName); err != nil {
+			return nil, err
+		}
+		if a.RentScheme == "" {
+			a.RentScheme = model.RentSchemeNaturalMonth
+		}
+		out[contractID] = append(out[contractID], a)
+	}
+	return out, legacy.Err()
+}
+
 // ListContractAssetsForContracts batch-loads the asset-link snapshots for many
 // contracts at once (dashboards and template rendering need the asset list
 // without an N+1 read). Contracts without stored links have no map entry.

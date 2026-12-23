@@ -162,7 +162,7 @@ func (s *Service) renewalTerminationDate(source, renewal model.Contract, confirm
 		}
 		return day, false, nil
 	}
-	return s.now().UTC().Format("2006-01-02"), false, nil
+	return model.BusinessDate(s.now()), false, nil
 }
 
 // TerminationSettlement is the settle-up preview for ending a contract on a

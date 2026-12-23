@@ -45,7 +45,7 @@ X-Api-Token: <token>
 - 错误：`{"error":{"code":"...","message":"..."}}`。
 - 分页：`?limit=50&offset=0`，`limit` 上限 500；响应为
   `{"items":[...],"total":n,"limit":50,"offset":0}`。
-- 时间：RFC3339 UTC 字符串；日期字段为 `YYYY-MM-DD`。
+- 时间：RFC3339 UTC 字符串；日期字段为 `YYYY-MM-DD`（日期为本地业务日，按本机本地时区日历日计算；时间戳仍为 UTC）。
 - `data` 字段为对象，承载合同 / 相对方的扩展字段（B2 动态字段）。
 - 接口契约版本：`tengshou.data.v1`（见 `/api/v1/schema`）。
 - 应用版本：`/api/v1` 与 `/api/v1/schema` 均返回 `app_version`（构建时注入；

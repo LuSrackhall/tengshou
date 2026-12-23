@@ -13,7 +13,7 @@ import (
 )
 
 func dayOffset(days int) string {
-	return time.Now().UTC().AddDate(0, 0, days).Format("2006-01-02")
+	return time.Now().AddDate(0, 0, days).Format("2006-01-02")
 }
 
 // TestTerminateContractValidationAndAssetRelease covers the explicit

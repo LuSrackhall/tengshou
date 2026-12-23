@@ -10,14 +10,7 @@ import { trackConsoleErrors } from "./support/ui";
 
 const API_HEADERS = { "X-Tengshou-App": "1" };
 
-/** UTC 日期 +offset 天；与后端日期口径一致。 */
-function utcDay(offset: number): string {
-  const date = new Date();
-  date.setUTCDate(date.getUTCDate() + offset);
-  return date.toISOString().slice(0, 10);
-}
-
-/** 本地日期 +offset 天；页面 todayISO 的收款日期默认值用本地时区。 */
+/** 本地日期 +offset 天；与后端日期口径一致（页面 todayISO 的收款日期默认值也用它）。 */
 function localDay(offset: number): string {
   const date = new Date();
   date.setDate(date.getDate() + offset);
@@ -67,9 +60,9 @@ test.describe("收款与收据", { tag: "@smoke" }, () => {
       party_b_id: tenantID,
       year,
       status: "active",
-      signed_on: utcDay(-30),
-      lease_start: utcDay(-30),
-      lease_end: utcDay(335),
+      signed_on: localDay(-30),
+      lease_start: localDay(-30),
+      lease_end: localDay(335),
       amount: 1200,
     });
 

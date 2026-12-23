@@ -17,6 +17,15 @@ function apiHeaders(): Record<string, string> {
   return { "X-Tengshou-App": "1" };
 }
 
+/** 本地日期 +offset 天；与后端日期口径一致。 */
+function localDay(offset: number): string {
+  const date = new Date();
+  date.setDate(date.getDate() + offset);
+  const month = String(date.getMonth() + 1).padStart(2, "0");
+  const day = String(date.getDate()).padStart(2, "0");
+  return `${date.getFullYear()}-${month}-${day}`;
+}
+
 interface SeededContract {
   id: string;
   contract_no: string;
@@ -230,13 +239,11 @@ test.describe("场景 G：终止 → 重新出租 → 续签", { tag: "@smoke" }
       const stamp = Date.now().toString(36);
       const tenant = await seedParty(page, app, `E2E 到期租户 ${stamp}`, `EX${stamp}`);
       const asset = await seedAsset(page, app, `E2E 到期房产 ${stamp}`);
-      const soon = new Date();
-      soon.setDate(soon.getDate() + 10);
-      const end = soon.toISOString().slice(0, 10);
+      const end = localDay(10);
       const contract = await seedContract(page, app, tenant.id, asset.id, {
         year: new Date().getFullYear(),
         title: `E2E 即将到期合同 ${stamp}`,
-        lease_start: new Date().toISOString().slice(0, 10),
+        lease_start: localDay(0),
         lease_end: end,
         status: "active",
       });

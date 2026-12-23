@@ -106,10 +106,10 @@ func (r *Reader) CountContractLeaseExpiry(ctx context.Context, today, cutoff str
 
 // leaseDaysRemaining computes lease_end − today for an active contract with a
 // lease end date; 0 means the lease ends today and negative values are
-// overdue. Dates are YYYY-MM-DD compared at day granularity in UTC, matching
-// how lease dates are stored. ok is false when the contract is not active or
-// has no parseable lease end.
-func leaseDaysRemaining(status, leaseEnd string, now time.Time) (days int, ok bool) {
+// overdue. Dates are YYYY-MM-DD compared at day granularity in the local
+// calendar, matching how lease dates are stored. ok is false when the contract
+// is not active or has no parseable lease end.
+func leaseDaysRemaining(status, leaseEnd, today string) (days int, ok bool) {
 	if status != model.ContractActive || strings.TrimSpace(leaseEnd) == "" {
 		return 0, false
 	}
@@ -117,18 +117,18 @@ func leaseDaysRemaining(status, leaseEnd string, now time.Time) (days int, ok bo
 	if err != nil {
 		return 0, false
 	}
-	today, err := time.Parse("2006-01-02", now.Format("2006-01-02"))
+	todayDate, err := time.Parse("2006-01-02", today)
 	if err != nil {
 		return 0, false
 	}
-	return int(end.Sub(today).Hours() / 24), true
+	return int(end.Sub(todayDate).Hours() / 24), true
 }
 
 // deriveDaysRemaining is the always-visible countdown (S3 / REQ-006 COUNT-1).
 // It is a read-time derivation only: expiry never changes the contract status
 // and never releases the asset (te-l0hh0 D4).
-func deriveDaysRemaining(status, leaseEnd string, now time.Time) *int {
-	days, ok := leaseDaysRemaining(status, leaseEnd, now)
+func deriveDaysRemaining(status, leaseEnd, today string) *int {
+	days, ok := leaseDaysRemaining(status, leaseEnd, today)
 	if !ok {
 		return nil
 	}
@@ -138,11 +138,11 @@ func deriveDaysRemaining(status, leaseEnd string, now time.Time) *int {
 // deriveExpiryState labels an active contract whose lease is about to end or
 // has already ended. The label is a read-time reminder only: expiry never
 // changes the contract status and never releases the asset (te-l0hh0 D4).
-func deriveExpiryState(status, leaseEnd string, now time.Time) string {
+func deriveExpiryState(status, leaseEnd, today string) string {
 	if status != model.ContractActive || strings.TrimSpace(leaseEnd) == "" {
 		return ""
 	}
-	days, ok := leaseDaysRemaining(status, leaseEnd, now)
+	days, ok := leaseDaysRemaining(status, leaseEnd, today)
 	if !ok {
 		return ""
 	}

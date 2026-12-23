@@ -3,18 +3,20 @@
 // 业务含义：剩余天数 = 租赁到期日 − 今天（到期当天为 0，已过期为负数），
 // 逐日递减、按紧急程度着色；状态徽标保持短标签，不拼接「剩 N 天」长句；
 // 草稿/无到期日显示占位符。列设置默认勾选该派生列，用户可自行隐藏。
-// 倒计时按 UTC 日期计算（与后端派生口径一致），数据经页面接口准备。
+// 倒计时按本地日历日计算（与后端派生口径一致），数据经页面接口准备。
 import { expect, test } from "./support/app-fixture";
 import type { Locator, Page } from "@playwright/test";
 import { trackConsoleErrors } from "./support/ui";
 
 const API_HEADERS = { "X-Tengshou-App": "1" };
 
-/** UTC 日期 +offset 天：与后端 deriveDaysRemaining 的「今天」口径一致。 */
+/** 本地日期 +offset 天：与后端 deriveDaysRemaining 的「今天」口径一致。 */
 function utcDay(offset: number): string {
   const date = new Date();
-  date.setUTCDate(date.getUTCDate() + offset);
-  return date.toISOString().slice(0, 10);
+  date.setDate(date.getDate() + offset);
+  const month = String(date.getMonth() + 1).padStart(2, "0");
+  const day = String(date.getDate()).padStart(2, "0");
+  return `${date.getFullYear()}-${month}-${day}`;
 }
 
 async function seedTenant(page: Page, app: { baseURL: string }, name: string): Promise<string> {

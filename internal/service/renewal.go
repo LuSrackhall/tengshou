@@ -2,7 +2,9 @@ package service
 
 import (
 	"context"
+	"fmt"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -81,7 +83,11 @@ func (s *Service) RenewalDraft(ctx context.Context, contractID string) (RenewalD
 		return RenewalDraft{}, err
 	}
 
-	today := s.now().UTC().Format(billingDateLayout)
+	today := model.BusinessDate(s.now())
+	year, err := strconv.Atoi(today[:4])
+	if err != nil {
+		return RenewalDraft{}, fmt.Errorf("解析续签年份: %w", err)
+	}
 	leaseStart := shiftLeaseYear(source.LeaseStart, 1)
 	if leaseStart == "" {
 		leaseStart = today
@@ -105,7 +111,7 @@ func (s *Service) RenewalDraft(ctx context.Context, contractID string) (RenewalD
 	}
 
 	input := ContractInput{
-		Year:             s.now().Year(),
+		Year:             year,
 		Title:            source.Title,
 		PartyAID:         source.PartyAID,
 		PartyBID:         source.PartyBID,

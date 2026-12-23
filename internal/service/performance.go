@@ -60,8 +60,12 @@ func (s *Service) DashboardContracts(ctx context.Context, f model.PerformanceFil
 		ids = append(ids, contract.ID)
 		partyIDs = append(partyIDs, contract.PartyBID)
 	}
-	now := s.now().UTC()
-	summaries, err := s.paymentSummariesForContracts(ctx, candidates, now)
+	now := s.now()
+	asOf, err := time.ParseInLocation("2006-01-02", model.BusinessDate(now), time.Local)
+	if err != nil {
+		return model.PerformanceList{}, fmt.Errorf("解析看板日期: %w", err)
+	}
+	summaries, err := s.paymentSummariesForContracts(ctx, candidates, asOf)
 	if err != nil {
 		return model.PerformanceList{}, fmt.Errorf("统计看板收款: %w", err)
 	}
@@ -111,7 +115,7 @@ func (s *Service) DashboardContracts(ctx context.Context, f model.PerformanceFil
 	summary.Amounts.Outstanding = roundMoney(summary.Amounts.Outstanding)
 	summary.Amounts.Prepaid = roundMoney(summary.Amounts.Prepaid)
 	summary.Amounts.DepositReceived = roundMoney(summary.Amounts.DepositReceived)
-	summary.Amounts.RentedMonthlyRent, err = s.rentedAssetMonthlyRent(ctx, now)
+	summary.Amounts.RentedMonthlyRent, err = s.rentedAssetMonthlyRent(ctx, asOf)
 	if err != nil {
 		return model.PerformanceList{}, err
 	}
@@ -172,7 +176,7 @@ func (s *Service) dashboardCandidates(ctx context.Context, f model.PerformanceFi
 // ASSETVIEW-2口径: 标准月租按月租、日租折月按日租 × 当月实际天数、年租平摊
 // 按年租 ÷ 12。It is a property of the asset archive, not of the filtered
 // contracts.
-func (s *Service) rentedAssetMonthlyRent(ctx context.Context, now time.Time) (float64, error) {
+func (s *Service) rentedAssetMonthlyRent(ctx context.Context, asOf time.Time) (float64, error) {
 	assets, err := pageAll(func(offset int) (model.List[model.Asset], error) {
 		return s.rd.ListAssets(ctx, model.ListFilter{
 			LeaseStatus: model.LeaseStatusRented, Limit: 500, Offset: offset,
@@ -181,7 +185,7 @@ func (s *Service) rentedAssetMonthlyRent(ctx context.Context, now time.Time) (fl
 	if err != nil {
 		return 0, fmt.Errorf("统计在租资产月租金: %w", err)
 	}
-	days := time.Date(now.Year(), now.Month()+1, 0, 0, 0, 0, 0, time.UTC).Day()
+	days := time.Date(asOf.Year(), asOf.Month()+1, 0, 0, 0, 0, 0, time.Local).Day()
 	total := 0.0
 	for _, asset := range assets {
 		switch asset.RentScheme {

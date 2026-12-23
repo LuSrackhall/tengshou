@@ -107,9 +107,9 @@ func scanContract(sc scanner) (model.Contract, error) {
 	c.SignedOn = signedOn
 	c.LeaseStart, c.LeaseEnd = leaseStart, leaseEnd
 	c.TerminatedOn, c.TerminationReason, c.TerminationNote = terminatedOn, terminationReason, terminationNote
-	now := time.Now().UTC()
-	c.ExpiryState = deriveExpiryState(status, leaseEnd, now)
-	c.DaysRemaining = deriveDaysRemaining(status, leaseEnd, now)
+	today := model.BusinessDate(time.Now())
+	c.ExpiryState = deriveExpiryState(status, leaseEnd, today)
+	c.DaysRemaining = deriveDaysRemaining(status, leaseEnd, today)
 	c.Data = parseJSONMap(dataJSON)
 	c.SourceContractID = sourceContractID
 	if pricingMode == "" {

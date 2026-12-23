@@ -79,16 +79,16 @@ const assetFrom = ` FROM assets a
 
 // daysSince returns today − date in whole days, clamped to 0 when the stored
 // date lies in the future; ok is false when date is not a YYYY-MM-DD value.
-func daysSince(date string, now time.Time) (days int, ok bool) {
+func daysSince(date, today string) (days int, ok bool) {
 	d, err := time.Parse("2006-01-02", strings.TrimSpace(date))
 	if err != nil {
 		return 0, false
 	}
-	today, err := time.Parse("2006-01-02", now.Format("2006-01-02"))
+	todayDate, err := time.Parse("2006-01-02", today)
 	if err != nil {
 		return 0, false
 	}
-	days = int(today.Sub(d).Hours() / 24)
+	days = int(todayDate.Sub(d).Hours() / 24)
 	if days < 0 {
 		days = 0
 	}
@@ -117,7 +117,7 @@ func scanAsset(sc scanner) (model.Asset, error) {
 	if a.RentScheme == "" {
 		a.RentScheme = model.RentSchemeNaturalMonth
 	}
-	now := time.Now().UTC()
+	today := model.BusinessDate(time.Now())
 	a.LeaseStatus = model.LeaseStatusVacant
 	if activeContracts > 0 {
 		a.LeaseStatus = model.LeaseStatusRented
@@ -133,10 +133,10 @@ func scanAsset(sc scanner) (model.Asset, error) {
 	// 剩余天数只对在租且有到期日的资产有意义；空置天数只在空置时展示，
 	// 按最近一次终止日期起算（无终止记录留空）。
 	if a.LeaseStatus == model.LeaseStatusRented && a.CurrentLeaseEnd != "" {
-		a.DaysRemaining = deriveDaysRemaining(model.ContractActive, a.CurrentLeaseEnd, now)
+		a.DaysRemaining = deriveDaysRemaining(model.ContractActive, a.CurrentLeaseEnd, today)
 	}
 	if a.LeaseStatus == model.LeaseStatusVacant && maxTerminatedOn.Valid {
-		if days, ok := daysSince(maxTerminatedOn.String, now); ok {
+		if days, ok := daysSince(maxTerminatedOn.String, today); ok {
 			a.VacantDays = &days
 		}
 	}

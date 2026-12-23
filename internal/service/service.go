@@ -154,10 +154,10 @@ func (s *Service) Stats(ctx context.Context) (model.Stats, error) {
 	if err != nil {
 		return stats, err
 	}
-	today := s.now().UTC()
-	expiring, expired, err := s.rd.CountContractLeaseExpiry(ctx,
-		today.Format("2006-01-02"),
-		today.AddDate(0, 0, model.ExpiryReminderDays).Format("2006-01-02"))
+	now := s.now()
+	today := model.BusinessDate(now)
+	cutoff := model.BusinessDate(now.AddDate(0, 0, model.ExpiryReminderDays))
+	expiring, expired, err := s.rd.CountContractLeaseExpiry(ctx, today, cutoff)
 	if err != nil {
 		return stats, fmt.Errorf("统计合同到期提醒: %w", err)
 	}

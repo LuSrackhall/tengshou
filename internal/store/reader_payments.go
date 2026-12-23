@@ -56,7 +56,7 @@ func (r *Reader) GetPayment(ctx context.Context, id string) (model.PaymentView, 
 }
 
 // ListPayments returns the collection list, newest receipt first.
-func (r *Reader) ListPayments(ctx context.Context, f model.PaymentFilter) (model.List[model.PaymentView], error) {
+func (r *Reader) ListPayments(ctx context.Context, f model.PaymentFilter) (model.PaymentList, error) {
 	f.Normalize()
 	where := []string{"1=1"}
 	args := []any{}
@@ -92,28 +92,34 @@ func (r *Reader) ListPayments(ctx context.Context, f model.PaymentFilter) (model
 	var total int
 	if err := r.db.QueryRowContext(ctx,
 		`SELECT COUNT(*) `+paymentViewFrom+` WHERE `+clause, args...).Scan(&total); err != nil {
-		return model.List[model.PaymentView]{}, err
+		return model.PaymentList{}, err
+	}
+	var amountCents int64
+	if err := r.db.QueryRowContext(ctx,
+		`SELECT COALESCE(SUM(CASE WHEN p.direction = 'in' THEN CAST(ROUND(p.amount * 100) AS INTEGER) WHEN p.direction = 'out' THEN -CAST(ROUND(p.amount * 100) AS INTEGER) ELSE 0 END), 0) `+
+			paymentViewFrom+` WHERE `+clause, args...).Scan(&amountCents); err != nil {
+		return model.PaymentList{}, err
 	}
 	rows, err := r.db.QueryContext(ctx,
 		`SELECT `+paymentViewColumns+` `+paymentViewFrom+` WHERE `+clause+
 			` ORDER BY p.paid_on DESC, p.created_at DESC, p.id DESC LIMIT ? OFFSET ?`,
 		append(args, f.Limit, f.Offset)...)
 	if err != nil {
-		return model.List[model.PaymentView]{}, err
+		return model.PaymentList{}, err
 	}
 	defer rows.Close()
 	items := []model.PaymentView{}
 	for rows.Next() {
 		view, err := scanPaymentView(rows)
 		if err != nil {
-			return model.List[model.PaymentView]{}, err
+			return model.PaymentList{}, err
 		}
 		items = append(items, view)
 	}
 	if err := rows.Err(); err != nil {
-		return model.List[model.PaymentView]{}, err
+		return model.PaymentList{}, err
 	}
-	return model.List[model.PaymentView]{Items: items, Total: total, Limit: f.Limit, Offset: f.Offset}, nil
+	return model.PaymentList{Items: items, Total: total, Limit: f.Limit, Offset: f.Offset, AmountTotal: float64(amountCents) / 100}, nil
 }
 
 // ListPaymentsByContract returns every receipt of one contract (voided rows

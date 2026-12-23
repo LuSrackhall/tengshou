@@ -17,6 +17,15 @@ function utcDay(offset: number): string {
   return date.toISOString().slice(0, 10);
 }
 
+/** 本地日期 +offset 天；页面 todayISO 的收款日期默认值用本地时区。 */
+function localDay(offset: number): string {
+  const date = new Date();
+  date.setDate(date.getDate() + offset);
+  const month = String(date.getMonth() + 1).padStart(2, "0");
+  const day = String(date.getDate()).padStart(2, "0");
+  return `${date.getFullYear()}-${month}-${day}`;
+}
+
 async function seedTenant(
   page: Page,
   app: { baseURL: string },
@@ -67,6 +76,7 @@ test.describe("收款与收据", { tag: "@smoke" }, () => {
     await page.goto(`${app.baseURL}/app/`, { waitUntil: "domcontentloaded" });
     await page.locator('#tabs button[data-tab="payments"]').click();
     await expect(page.locator("#view-payments")).toHaveClass(/active/);
+    await expect(page.locator("#paymentSummary")).toHaveText("共 0 张收据 · 金额合计 ¥0.00");
 
     const row = (receiptNo: string) =>
       page.locator(`#paymentTable tr[data-receipt-no="${receiptNo}"]`);
@@ -115,6 +125,7 @@ test.describe("收款与收据", { tag: "@smoke" }, () => {
       }
       await closeReceipt();
       await expect(row("SJ-01-000001")).toContainText("¥800.00");
+      await expect(page.locator("#paymentSummary")).toHaveText("共 1 张收据 · 金额合计 ¥800.00");
     });
 
     await test.step("再次记录不跳号：SJ-01-000002", async () => {
@@ -132,11 +143,15 @@ test.describe("收款与收据", { tag: "@smoke" }, () => {
       await expect(receiptDialog).toContainText("SJ-01-000002");
       await closeReceipt();
       await expect(row("SJ-01-000002")).toBeVisible();
+      await expect(page.locator("#paymentSummary")).toHaveText("共 2 张收据 · 金额合计 ¥1,100.00");
     });
 
     await test.step("作废收据：号码保留、不复用，三联标注作废", async () => {
       // 默认列表不含作废；先打开「含作废」，作废后仍能看到该行。
       await page.locator("#paymentIncludeVoided").check();
+      await expect(page.locator("#paymentSummary")).toHaveText(
+        "共 2 张收据 · 金额合计 ¥1,100.00 · 含作废",
+      );
       await expect(row("SJ-01-000001")).toBeVisible();
       page.once("dialog", (dialog) => void dialog.accept());
       await row("SJ-01-000001").getByRole("button", { name: "作废" }).click();
@@ -169,6 +184,9 @@ test.describe("收款与收据", { tag: "@smoke" }, () => {
       await expect(receiptDialog).toContainText("原收据号 SJ-01-000002");
       await closeReceipt();
       await expect(row("SJ-01-000003")).toContainText("退款");
+      await expect(page.locator("#paymentSummary")).toHaveText(
+        "共 3 张收据 · 金额合计 ¥1,000.00 · 含作废",
+      );
     });
 
     await test.step("合同收款区块联动：应收 / 已收 / 欠款与收据列表", async () => {
@@ -194,6 +212,81 @@ test.describe("收款与收据", { tag: "@smoke" }, () => {
       await expect(
         table.locator('tr[data-receipt-no="SJ-01-000001"] .badge.terminated'),
       ).toHaveText("作废");
+    });
+
+    await test.step("收款页筛选摘要：笔数与金额合计随筛选联动", async () => {
+      // 合同详情弹窗仍开着，先关闭再回收款页。
+      await page.getByRole("dialog").getByRole("button", { name: "关闭" }).click();
+      await expect(page.getByRole("dialog")).toBeHidden();
+      await page.locator('#tabs button[data-tab="payments"]').click();
+      await expect(page.locator("#view-payments")).toHaveClass(/active/);
+      await expect(page.locator("#paymentSummary")).toHaveText(
+        "共 3 张收据 · 金额合计 ¥1,000.00 · 含作废",
+      );
+
+      await page.locator("#paymentIncludeVoided").uncheck();
+      await expect(page.locator("#paymentSummary")).toHaveText(
+        "共 2 张收据 · 金额合计 ¥200.00",
+      );
+      await page.locator("#paymentIncludeVoided").check();
+      await expect(page.locator("#paymentSummary")).toHaveText(
+        "共 3 张收据 · 金额合计 ¥1,000.00 · 含作废",
+      );
+      await page.locator("#paymentIncludeVoided").uncheck();
+      await expect(page.locator("#paymentSummary")).toHaveText(
+        "共 2 张收据 · 金额合计 ¥200.00",
+      );
+
+      await page.locator("#paymentCategoryFilter").selectOption("rent");
+      await expect(page.locator("#paymentSummary")).toHaveText(
+        "共 2 张收据 · 金额合计 ¥200.00 · 科目：租金",
+      );
+      await page.locator("#paymentCategoryFilter").selectOption("deposit");
+      await expect(page.locator("#paymentSummary")).toHaveText(
+        "共 0 张收据 · 金额合计 ¥0.00 · 科目：押金",
+      );
+      await page.locator("#paymentCategoryFilter").selectOption("other");
+      await expect(page.locator("#paymentSummary")).toHaveText(
+        "共 0 张收据 · 金额合计 ¥0.00 · 科目：其他",
+      );
+      await page.locator("#paymentCategoryFilter").selectOption("");
+      await expect(page.locator("#paymentSummary")).toHaveText(
+        "共 2 张收据 · 金额合计 ¥200.00",
+      );
+
+      await page.locator("#paymentDirectionFilter").selectOption("in");
+      await expect(page.locator("#paymentSummary")).toHaveText(
+        "共 1 张收据 · 金额合计 ¥300.00 · 仅收款",
+      );
+      await page.locator("#paymentDirectionFilter").selectOption("out");
+      await expect(page.locator("#paymentSummary")).toHaveText(
+        "共 1 张收据 · 金额合计 ¥-100.00 · 仅退款",
+      );
+      await page.locator("#paymentDirectionFilter").selectOption("");
+      await expect(page.locator("#paymentSummary")).toHaveText(
+        "共 2 张收据 · 金额合计 ¥200.00",
+      );
+
+      const today = localDay(0);
+      await page.locator("#paymentDateFrom").fill(today);
+      await page.locator("#paymentDateTo").fill(today);
+      await expect(page.locator("#paymentSummary")).toHaveText(
+        "共 2 张收据 · 金额合计 ¥200.00",
+      );
+      await page.locator("#paymentDateTo").fill(localDay(-1));
+      await expect(page.locator("#paymentSummary")).toHaveText(
+        "共 0 张收据 · 金额合计 ¥0.00",
+      );
+      await page.locator("#paymentDateTo").fill(today);
+      await page.locator("#paymentDateFrom").fill(localDay(1));
+      await expect(page.locator("#paymentSummary")).toHaveText(
+        "共 0 张收据 · 金额合计 ¥0.00",
+      );
+      await page.locator("#paymentDateFrom").fill("");
+      await page.locator("#paymentDateTo").fill("");
+      await expect(page.locator("#paymentSummary")).toHaveText(
+        "共 2 张收据 · 金额合计 ¥200.00",
+      );
     });
 
     expect(consoleErrors, "页面不应有控制台错误").toEqual([]);

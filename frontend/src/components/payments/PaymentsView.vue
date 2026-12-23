@@ -25,6 +25,7 @@ import { useReceiptActions } from "./useReceiptActions";
 
 const payments = ref<PaymentView[]>([]);
 const total = ref(0);
+const amountTotal = ref(0);
 const loaded = ref(false);
 const dateFrom = ref("");
 const dateTo = ref("");
@@ -39,7 +40,7 @@ let reloadTimer: ReturnType<typeof setTimeout> | undefined;
 let unsubOpenNewPayment: (() => void) | null = null;
 
 const summary = computed(() => {
-  const parts = [`共 ${total.value} 张收据`];
+  const parts = [`共 ${total.value} 张收据 · 金额合计 ¥${amountText(amountTotal.value)}`];
   if (activeQuery.value) {
     parts.push(`搜索「${activeQuery.value}」`);
   }
@@ -105,6 +106,7 @@ async function fetchData(): Promise<void> {
     }
     payments.value = data.items ?? [];
     total.value = data.total ?? payments.value.length;
+    amountTotal.value = data.amount_total ?? 0;
     loaded.value = true;
   } catch (error) {
     if (seq !== loadSeq) {

@@ -37,6 +37,21 @@ func TestAppPaymentsFlow(t *testing.T) {
 	f := newFixture(t)
 	contractID := createPaymentContract(t, f, "收款接口合同", 1200)
 
+	// 空列表：amount_total 字段仍出现且为 0（不是 omitempty）。
+	emptyResp, emptyBody := f.get(t, "/app/api/v1/payments?contract_id="+contractID, false)
+	if emptyResp.StatusCode != http.StatusOK {
+		t.Fatalf("empty payments list: %d %s", emptyResp.StatusCode, emptyBody)
+	}
+	var emptyList struct {
+		Items       []map[string]any `json:"items"`
+		Total       int              `json:"total"`
+		AmountTotal *float64         `json:"amount_total"`
+	}
+	if err := json.Unmarshal(emptyBody, &emptyList); err != nil || emptyList.Total != 0 ||
+		len(emptyList.Items) != 0 || emptyList.AmountTotal == nil || *emptyList.AmountTotal != 0 {
+		t.Fatalf("empty payments list = %s err=%v", emptyBody, err)
+	}
+
 	// 记录两笔租金收款：收据号连续。
 	status, first := recordPayment(t, f, map[string]any{
 		"contract_id": contractID, "direction": "in", "category": "rent",
@@ -78,10 +93,12 @@ func TestAppPaymentsFlow(t *testing.T) {
 		t.Fatalf("list payments: %d %s", resp.StatusCode, body)
 	}
 	var list struct {
-		Items []map[string]any `json:"items"`
-		Total int              `json:"total"`
+		Items       []map[string]any `json:"items"`
+		Total       int              `json:"total"`
+		AmountTotal *float64         `json:"amount_total"`
 	}
-	if err := json.Unmarshal(body, &list); err != nil || list.Total != 2 || len(list.Items) != 2 {
+	if err := json.Unmarshal(body, &list); err != nil || list.Total != 2 || len(list.Items) != 2 ||
+		list.AmountTotal == nil || *list.AmountTotal != 800 {
 		t.Fatalf("list payments = %s err=%v", body, err)
 	}
 	// 关键词查询：收据号命中一笔。

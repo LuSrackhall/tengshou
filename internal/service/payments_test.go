@@ -629,3 +629,53 @@ func TestDeleteContractWithPaymentsBlocked(t *testing.T) {
 		t.Fatalf("plain contract still present: %v", err)
 	}
 }
+
+// TestListPaymentsAmountTotal covers the service passthrough: the list
+// envelope carries the signed net amount of the whole filtered set (not the
+// page), follows the same filters, and stays off for voided money unless
+// include_voided is set.
+func TestListPaymentsAmountTotal(t *testing.T) {
+	svc, _, _ := openService(t)
+	ctx := context.Background()
+	party := mustParty(t, svc, "合计租户")
+	contract := mustContract(t, svc, service.ContractInput{
+		Year: 2026, Title: "合计合同", PartyBID: party.ID, Amount: 1000, Status: "生效",
+	})
+	first := mustPayment(t, svc, service.PaymentInput{
+		ContractID: contract.ID, Direction: "in", Category: "rent", PaidOn: "2026-01-05", Amount: 500,
+	})
+	mustPayment(t, svc, service.PaymentInput{
+		ContractID: contract.ID, Direction: "in", Category: "rent", PaidOn: "2026-01-06", Amount: 300,
+	})
+	mustPayment(t, svc, service.PaymentInput{
+		ContractID: contract.ID, Direction: "out", Category: "rent", PaidOn: "2026-01-07",
+		Amount: 100, RelatedPaymentID: first.ID,
+	})
+	mustPayment(t, svc, service.PaymentInput{
+		ContractID: contract.ID, Direction: "in", Category: "deposit", PaidOn: "2026-01-08", Amount: 50,
+	})
+	voided := mustPayment(t, svc, service.PaymentInput{
+		ContractID: contract.ID, Direction: "in", Category: "rent", PaidOn: "2026-01-09", Amount: 100,
+	})
+	if _, err := svc.VoidPayment(ctx, voided.ID, "测试"); err != nil {
+		t.Fatal(err)
+	}
+
+	assertTotal := func(name string, f model.PaymentFilter, wantTotal int, wantAmount float64) {
+		t.Helper()
+		got, err := svc.ListPayments(ctx, f)
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		if got.Total != wantTotal || !closeEnough(got.AmountTotal, wantAmount) {
+			t.Fatalf("%s: total=%d amount_total=%v, want %d/%v", name, got.Total, got.AmountTotal, wantTotal, wantAmount)
+		}
+	}
+
+	assertTotal("default", model.PaymentFilter{ContractID: contract.ID}, 4, 750)
+	assertTotal("category rent", model.PaymentFilter{ContractID: contract.ID, Category: "rent"}, 3, 700)
+	assertTotal("direction out", model.PaymentFilter{ContractID: contract.ID, Direction: "out"}, 1, -100)
+	assertTotal("include voided", model.PaymentFilter{ContractID: contract.ID, IncludeVoided: true}, 5, 850)
+	assertTotal("date range", model.PaymentFilter{ContractID: contract.ID, DateFrom: "2026-01-05", DateTo: "2026-01-06"}, 2, 800)
+	assertTotal("paged", model.PaymentFilter{ContractID: contract.ID, Limit: 1, Offset: 1}, 4, 750)
+}

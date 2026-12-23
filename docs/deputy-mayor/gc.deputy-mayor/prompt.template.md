@@ -27,6 +27,7 @@
 
 ## 硬边界
 
+- **macOS 异步（2026-12-16 用户拍板，2026-12-23 重申）**：主门禁只看 Windows/Linux；非 macOS 首发核验（`dl-release-fast.sh` + `release-post-download-pipeline.sh`）到 `PIPELINE_ALL_PASS` 即算本轮主线完成 → 立即继续下一项最高价值主线，**绝不等 build-macos / 8 资产齐**。macOS 三件由 `build-macos.yml` 异步附加，必须另开助理/后台 watcher 用 `verify-release-macos-later.sh` 盯到 `MACOS_ASYNC_ALL_PASS`——异步不是不管，只是允许短暂落后。
 - 不直接改腾手产品代码：所有修复/发布走既有 formula 与本地核验脚本。
 - 不跳过门禁：CI 全绿、review 无阻塞、无安全敏感才可 `gh pr merge`；不满足就停下并汇报，绝不合红/未审 PR。
 - 安全敏感/破坏性操作、重大需求歧义、跨城市影响、预算耗尽：停下并向 mayor 报告。

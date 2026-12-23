@@ -9,8 +9,21 @@ on:
     inputs:
       scenario:
         description: 场景描述（角色、背景、想办成的事；只给场景，不给步骤）
-        required: true
+        required: false
+        default: ""
         type: string
+      scenario_dimension:
+        description: 场景维度（scenario 留空时按维度轮换表取一条）
+        required: false
+        default: none
+        type: choice
+        options:
+          - none
+          - 首次使用
+          - 日常主流程
+          - 异常与恢复
+          - 多角色权限
+          - 边界场景
       max_steps:
         description: 单轮最多探索步数（上限 100）
         required: false
@@ -106,9 +119,52 @@ jobs:
           path: e2e/.user-view-state/${{ inputs.user_id }}
           key: user-view-state-${{ inputs.user_id }}
 
+      - name: 按维度轮换选择场景
+        shell: pwsh
+        env:
+          SCENARIO_INPUT: ${{ inputs.scenario }}
+          SCENARIO_DIMENSION: ${{ inputs.scenario_dimension }}
+        run: |
+          $scenario = $env:SCENARIO_INPUT
+          if (-not [string]::IsNullOrWhiteSpace($scenario)) {
+            "SCENARIO=$scenario" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+            exit 0
+          }
+
+          $dimension = $env:SCENARIO_DIMENSION
+          if ([string]::IsNullOrWhiteSpace($dimension) -or $dimension -eq "none") {
+            throw "scenario 与 scenario_dimension 都为空（默认 none）：请填写 scenario，或选择 scenario_dimension 按维度轮换表取一条。"
+          }
+
+          $lines = Get-Content -LiteralPath "docs/user-view-scenarios.md" -Encoding UTF8
+          $row = $lines | Where-Object { $_ -match ("^\|\s*" + [regex]::Escape($dimension) + "\s*\|") } | Select-Object -First 1
+          if (-not $row) { throw "维度轮换表里找不到维度：$dimension" }
+          $ids = @([regex]::Matches($row, "UV-\d+") | ForEach-Object { $_.Value })
+          if ($ids.Count -eq 0) { throw "维度轮换表里没有场景 ID：$dimension" }
+
+          $index = ([int]$env:GITHUB_RUN_NUMBER - 1) % $ids.Count
+          $scenarioId = $ids[$index]
+
+          $entry = ""
+          for ($i = 0; $i -lt $lines.Count; $i++) {
+            if ($lines[$i].StartsWith("- **$scenarioId ")) {
+              $entry = $lines[$i]
+              $j = $i + 1
+              while ($j -lt $lines.Count -and $lines[$j].Trim() -ne "" -and -not $lines[$j].StartsWith("- ") -and -not $lines[$j].StartsWith("#")) {
+                $entry += $lines[$j].Trim()
+                $j++
+              }
+              break
+            }
+          }
+          if (-not $entry) { throw "场景条目不存在：$scenarioId" }
+
+          $text = ($entry -split "—", 2)[1].Trim()
+          "SCENARIO=$text" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+
       - name: 运行用户视角体验评审
         env:
-          SCENARIO: ${{ inputs.scenario }}
+          SCENARIO: ${{ env.SCENARIO }}
           MAX_STEPS: ${{ inputs.max_steps }}
           MAX_ISSUES: ${{ inputs.max_issues }}
           MODEL: ${{ inputs.model }}

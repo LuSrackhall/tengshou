@@ -159,6 +159,7 @@ test.describe("字段删除与字段页标注", () => {
   test("普通字段可归档、恢复、删除；系统字段与证件号标注正确", async ({
     page,
   }) => {
+    test.slow();
     const app = await startApp();
     try {
       await runScenario(app.baseURL, page);

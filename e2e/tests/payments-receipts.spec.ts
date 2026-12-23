@@ -56,7 +56,7 @@ async function seedContract(
   return payload.item;
 }
 
-test.describe("收款与收据", () => {
+test.describe("收款与收据", { tag: "@smoke" }, () => {
   test("连续收据号、三联打印、作废与退款、合同状态联动", async ({ app, page }) => {
     const consoleErrors = trackConsoleErrors(page);
     const stamp = Date.now().toString(36);

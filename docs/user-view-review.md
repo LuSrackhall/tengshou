@@ -26,7 +26,8 @@ gh workflow run user-view-review.yml --repo LuSrackhall/tengshou -f scenario='�
 
 | 输入 | 默认 | 说明 |
 | --- | --- | --- |
-| `scenario` | 必填 | 场景自由文本：角色、背景、想办成的事。**只给场景，不给步骤、选择器、预期答案** |
+| `scenario` | 空 | 场景自由文本：角色、背景、想办成的事。**只给场景，不给步骤、选择器、预期答案**；留空时按 `scenario_dimension` 从维度轮换表取一条 |
+| `scenario_dimension` | `none` | 场景维度：`none` / 首次使用 / 日常主流程 / 异常与恢复 / 多角色权限 / 边界场景；`scenario` 非空时原样优先；`scenario` 与 `scenario_dimension` 都为空（默认 `none`）时报错 |
 | `max_steps` | `60` | 单轮最多探索步数，上限 100（超过直接报错） |
 | `max_issues` | `5` | 每轮最多提交的 Issue 数 |
 | `model` | 空 | 模型名，留空用仓库变量 `MAGPIE_MODEL` |
@@ -50,17 +51,41 @@ runs-on `windows-latest`，`timeout-minutes: 30`。
    每步记 `trace.jsonl`；`finish` 产 `report.json` / `report.md` + `screens/`。
    每次网关请求只带当前步截图（历史步只留文本摘要，不带旧 image_url）；
    网关 5xx / 网络错误最多 3 次尝试（指数退避），耗尽后跳过该步继续。
-   系统提示只有「第一次用的普通用户 + 场景原文 + 可做动作」——没有步骤列表、
-   选择器、预期答案或源代码。
-3. `node e2e/tools/user-view-issue-reporter.mjs`：读 `report.json`，按 findings
-   （≤ `max_issues`）逐条开 GitHub Issue：标题 `[用户视角] <title>`、label
+   系统提示采用「长期使用的用户 + 设计/体验评审者」双重身份，并附 2-4 条评价
+   要求（设计是否合理、是否复杂：是否绕路、步骤数是否相称、术语是否易懂、是否有
+   冗余确认）——没有步骤列表、选择器、预期答案或源代码。
+3. `node e2e/tools/user-view-issue-reporter.mjs`：读 `report.json`，按 findings 与
+   `design_questions`（同一 `max_issues` 预算，findings 在前、design_questions
+   在后）逐条开 GitHub Issue：标题 `[用户视角] <title>`、label
    `user-view-review`（不存在自动建）、统一模板（场景 / 我做了什么 / 我看到 /
    我以为 / 证据 / 严重度 / run 链接）+ 隐藏指纹
    `<!-- user-view-review:<sha256> -->`（GitHub search 去重），写 `issues.json`。
+   `design_questions` 的 Issue 正文带 `- 发现类型：设计/体验质疑` 与独立隐藏指纹
+   `<!-- user-view-review-design-question:<sha256> -->`（独立前缀，不与 findings 混用）。
    只建 Issue，不改代码、不建珠。
 4. `actions/upload-artifact@v4`（`if: always()`）上传 `e2e/user-view-review-out/`：
    `report.md`、`report.json`、`screens/*.png`、`trace.jsonl`、`issues.json`；
    step summary 写 finding 数。
+
+## 设计/体验质疑
+
+「设计/体验质疑」是 user-view-review 的固定发现维度：走完场景后，除 findings
+之外还要评价这条流程的设计是否合理、是否复杂。
+
+- `report.json`：顶层 `design_questions: [{title, why, steps, repro}]`（每项四个
+  字符串，无发现为 `[]`）与 `design_conclusion: {verdict, complexity, reason}`
+  （verdict：reasonable|questionable|unreasonable|not_evaluated；complexity：
+  simple|acceptable|complex|not_evaluated）。
+- `report.md`：固定小节 `## 设计/体验质疑`（在 `## 发现` 之后、`## 证据截图`
+  之前；空时占位「（本次走查未提出）」），逐条列出 title/why/steps/repro，并
+  输出「设计结论：<verdict>（复杂度：<complexity>） — <reason>」。
+- issue reporter：为每条 `design_questions` 生成 `[用户视角] <title>` 的 Issue
+  草稿，正文 `- 发现类型：设计/体验质疑`，独立隐藏指纹
+  `<!-- user-view-review-design-question:<sha256> -->` 去重（不与 findings 混用）。
+  `issues.json` 的 `total`/`created`/`duplicates`/`skipped` 计入 findings +
+  design_questions 全部候选（同一 `max_issues` 预算，`items[].index` 为合并候选的
+  0 起序号；`kind: "design_question"` 标识 design question 条目）。
+- 下游进入既有 github-issue-triage → github-issue-fix 流程，不新增 role。
 
 ## 跨轮目录与 journal 记忆
 
@@ -81,6 +106,12 @@ runs-on `windows-latest`，`timeout-minutes: 30`。
 工作台、合同台账与新建合同、模板、字段、公章、相对方、资产档案、履约看板、
 收款与收据、变更记录、数据安全、设置、新手引导等全部功能域；没有任何
 step-by-step 脚本。**规则：新增功能必须同 PR 加 1-2 个场景。**
+
+场景池按五个维度轮换：首次使用 / 日常主流程 / 异常与恢复 / 多角色权限 / 边界场景。
+每个维度的场景 ID 轮换顺序见 `docs/user-view-scenarios.md` 的「维度轮换表」
+（循环取用）；`user-view-review.yml` 的 `scenario_dimension` 输入选择维度，
+`scenario` 留空时按 `github.run_number` 轮换取一条（`scenario` 非空时原样优先）；
+`scenario` 与 `scenario_dimension` 都为空（默认 `none`）时 workflow 报错提示。
 
 ## 本地验证
 

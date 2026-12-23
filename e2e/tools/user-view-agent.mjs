@@ -29,9 +29,7 @@ export function parseBoundedInt(raw, name, fallback, max) {
 export function buildSystemPrompt({ scenario, visitCount = 0, journal = "" } = {}) {
   const text = String(scenario ?? "").trim();
   if (!text) throw new Error("buildSystemPrompt 需要 scenario");
-  const identity = visitCount > 0
-    ? "你是一个「腾手」的普通用户。"
-    : "你是一个第一次使用「腾手」的普通用户。";
+  const identity = "你是一位长期使用的用户，长期使用「腾手」，同时也是一位设计/体验评审者。";
   const memory = visitCount > 0
     ? `你之前来过 ${visitCount} 次。以下是你之前的使用记忆：\n${String(journal ?? "").trim()}`
     : "";
@@ -42,14 +40,20 @@ export function buildSystemPrompt({ scenario, visitCount = 0, journal = "" } = {
     "本次场景：",
     text,
     "",
+    "评价要求（3 条）：",
+    "- 评价这条流程的设计是否合理、是否复杂：是否绕路、步骤数是否相称、术语是否易懂、是否有冗余确认。",
+    "- 把设计/体验质疑写入 design_questions。",
+    "- 在 design_conclusion 给出结论。",
+    "",
     "你可以做的动作（每次只返回一个 JSON 对象，不要输出其它文字）：",
     '{"action":"click","x":<数字>,"y":<数字>} 点击屏幕坐标',
     '{"action":"type","text":"<文字>"} 向当前焦点输入文字',
     '{"action":"key","key":"<按键>"} 按一个键，如 Enter、Tab、Escape',
     '{"action":"scroll","dy":<数字>} 滚动页面，正数向下',
-    '{"action":"finish","summary":"<一句话总结>","findings":[{"title":"<标题>","severity":"high|medium|low","area":"<区域>","description":"<你做了什么>","expected":"<你本以为会怎样>","actual":"<你实际看到什么>","evidence":"<证据截图>"}]} 结束探索并汇报发现（没有发现就给空数组）',
+    '{"action":"finish","summary":"<一句话总结>","findings":[{"title":"<标题>","severity":"high|medium|low","area":"<区域>","description":"<你做了什么>","expected":"<你本以为会怎样>","actual":"<你实际看到什么>","evidence":"<证据截图>"}],"design_questions":[{"title":"<设计/体验质疑标题>","why":"<为什么>","steps":"<步骤>","repro":"<复现>"}],"design_conclusion":{"verdict":"reasonable|questionable|unreasonable|not_evaluated","complexity":"simple|acceptable|complex|not_evaluated","reason":"<原因>"}} 结束探索并汇报发现（没有发现就给空数组）',
     "",
     "description 写你做了什么；expected 写你本以为会发生什么；actual 写你实际看到什么；evidence 写证据（截图文件名）。",
+    "design_questions 写你在流程中发现的设计/体验质疑（没有就给空数组）；design_conclusion 的 verdict 取 reasonable|questionable|unreasonable|not_evaluated，complexity 取 simple|acceptable|complex|not_evaluated，reason 写原因。",
   ].join("\n");
 }
 
@@ -111,6 +115,31 @@ export function normalizeFinding(raw, index = 0) {
   };
 }
 
+export function normalizeDesignQuestion(raw, index = 0) {
+  const obj = raw && typeof raw === "object" ? raw : {};
+  const str = (value) =>
+    typeof value === "string" ? value.trim() : value == null ? "" : String(value).trim();
+  return {
+    title: str(obj.title) || `设计/体验质疑 ${index + 1}`,
+    why: str(obj.why),
+    steps: str(obj.steps),
+    repro: str(obj.repro),
+  };
+}
+
+export function normalizeDesignConclusion(raw) {
+  const obj = raw && typeof raw === "object" ? raw : {};
+  const str = (value) =>
+    typeof value === "string" ? value.trim() : value == null ? "" : String(value).trim();
+  const verdict = str(obj.verdict).toLowerCase();
+  const complexity = str(obj.complexity).toLowerCase();
+  return {
+    verdict: ["reasonable", "questionable", "unreasonable", "not_evaluated"].includes(verdict) ? verdict : "not_evaluated",
+    complexity: ["simple", "acceptable", "complex", "not_evaluated"].includes(complexity) ? complexity : "not_evaluated",
+    reason: str(obj.reason),
+  };
+}
+
 export function parseActionResponse(text) {
   const obj = extractJsonObject(text);
   if (!obj || typeof obj !== "object" || Array.isArray(obj)) throw new Error("动作必须是一个 JSON 对象");
@@ -134,7 +163,16 @@ export function parseActionResponse(text) {
     }
     case "finish": {
       const findings = Array.isArray(obj.findings) ? obj.findings.map((f, i) => normalizeFinding(f, i)) : [];
-      return { action: "finish", summary: typeof obj.summary === "string" ? obj.summary : "", findings };
+      const designQuestions = Array.isArray(obj.design_questions)
+        ? obj.design_questions.map((q, i) => normalizeDesignQuestion(q, i))
+        : [];
+      return {
+        action: "finish",
+        summary: typeof obj.summary === "string" ? obj.summary : "",
+        findings,
+        design_questions: designQuestions,
+        design_conclusion: normalizeDesignConclusion(obj.design_conclusion),
+      };
     }
     default:
       throw new Error(`未知动作：${JSON.stringify(obj.action)}`);
@@ -232,6 +270,22 @@ export function buildReportMarkdown(report, traceRows = []) {
       "",
     );
   });
+  const designQuestions = Array.isArray(report.design_questions) ? report.design_questions : [];
+  lines.push("## 设计/体验质疑", "");
+  if (!designQuestions.length) lines.push("（本次走查未提出）", "");
+  designQuestions.forEach((q, i) => {
+    const question = normalizeDesignQuestion(q, i);
+    lines.push(
+      `### ${i + 1}. ${question.title}`,
+      "",
+      `- 为什么：${question.why}`,
+      `- 步骤：${question.steps}`,
+      `- 复现：${question.repro}`,
+      "",
+    );
+  });
+  const designConclusion = normalizeDesignConclusion(report.design_conclusion);
+  lines.push(`设计结论：${designConclusion.verdict}（复杂度：${designConclusion.complexity}） — ${designConclusion.reason}`, "");
   lines.push("## 证据截图", "", ...(traceRows.length ? traceRows.map((r) => `- ${r.screenshot || ""}`) : ["（无）"]), "");
   return lines.join("\n");
 }
@@ -444,6 +498,8 @@ export async function runAgent(env = process.env) {
     const history = [];
     let summary = "";
     let findings = [];
+    let designQuestions = [];
+    let designConclusion = { verdict: "not_evaluated", complexity: "not_evaluated", reason: "" };
     let finished = false;
     let steps = 0;
 
@@ -487,6 +543,8 @@ export async function runAgent(env = process.env) {
       if (action.action === "finish") {
         summary = action.summary;
         findings = action.findings;
+        designQuestions = action.design_questions;
+        designConclusion = action.design_conclusion;
         finished = true;
         break;
       }
@@ -512,6 +570,8 @@ export async function runAgent(env = process.env) {
       max_issues: maxIssues,
       summary: summary || (finished ? "（模型未给出总结）" : "达到最大步数上限，未收到 finish。"),
       findings,
+      design_questions: designQuestions,
+      design_conclusion: designConclusion,
     };
     await writeFile(path.join(outDir, "report.json"), `${JSON.stringify(report, null, 2)}\n`, "utf8");
     await writeFile(path.join(outDir, "report.md"), buildReportMarkdown(report, traceRows), "utf8");

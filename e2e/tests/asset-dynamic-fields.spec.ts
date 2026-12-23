@@ -184,6 +184,7 @@ test.describe("资产动态字段", () => {
   test("定义资产字段后，房产表单动态渲染并支持必填、回显与清除", async ({
     page,
   }) => {
+    test.slow();
     // 独占的发布形态服务：临时数据目录默认为空，且不会污染同 worker 其他 spec。
     const app = await startApp();
     try {

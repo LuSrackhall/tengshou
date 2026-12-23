@@ -110,7 +110,7 @@ async function chooseAsset(dialog: Locator, name: string): Promise<void> {
   await expect(field.locator(".picker-selected")).toContainText(name);
 }
 
-test.describe("场景 G：终止 → 重新出租 → 续签", () => {
+test.describe("场景 G：终止 → 重新出租 → 续签", { tag: "@smoke" }, () => {
   test("行内终止释放房产，重新出租后按新起租日前一天联动终止", async ({
     app,
     page,

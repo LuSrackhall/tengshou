@@ -6,6 +6,7 @@
 // build（Node，无系统 pdftotext 依赖）。Chromium 生成的 PDF 文本层会把部分
 // 汉字映射为康熙部首兼容字（如 ⽅/⾦），比较前统一做 NFKC 规范化。
 import { expect, test } from "./support/app-fixture";
+import { startApp } from "./support/app";
 import type { Page, TestInfo } from "@playwright/test";
 import { trackConsoleErrors } from "./support/ui";
 
@@ -180,10 +181,14 @@ test.describe("收据三联 PDF 文件层断言", () => {
   );
 
   test("真实生成 PDF 并校验正常 / 作废 / 退款收据三联内容", async ({
-    app,
     page,
   }, testInfo) => {
     const consoleErrors = trackConsoleErrors(page);
+    // 独占数据目录：收据号从 SJ-01-000001 起。worker 级 app 夹具的数据目录
+    // 会被同 worker 的前序 spec 复用，编号若被消耗，硬编码的收据号断言
+    // 就会超时（2026-12-20 Windows flake 的根因）。
+    const app = await startApp();
+    try {
     await page.addInitScript(() => {
       const state = { printed: false, printingClass: false };
       (
@@ -322,5 +327,8 @@ test.describe("收据三联 PDF 文件层断言", () => {
     });
 
     expect(consoleErrors, "页面不应有控制台错误").toEqual([]);
+    } finally {
+      await app.stop();
+    }
   });
 });

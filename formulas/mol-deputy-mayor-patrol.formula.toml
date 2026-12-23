@@ -1,25 +1,25 @@
 description = """
-Deputy-mayor patrol: own each GitHub Issue from discovery to verified release.
+Deputy-mayor advancement tick: with the mayor's full authority, survey the whole
+project and advance the highest-value work to verified delivery.
 
-One tick selects at most one `user-view-review` open Issue and advances it
-through the Gas City default course in a CONTINUOUS report -> decision -> handoff
-loop with the mayor: triage reuse/start -> autonomous fix -> PR CI tracking
-(with bounded reruns) -> merge gate -> tag + release + post-download verification.
-The deputy never merely dispatches and drops the work, and never executes a
-key stage without the mayor's decision feedback: at each key node (verdict,
-fix PR opened, CI failure requiring rerun, merge gate, release gate) it mails
-the mayor, waits for a short decision ("approve / adjust / stop"), records that
-decision and the next handoff, then continues on the SAME issue. It stays in
-control of the baton until the issue is merged and verified, or a real boundary
-(security-sensitive, out-of-scope, budget exhausted, repeated flake) stops it.
+Each tick surveys city and GitHub state (open issues, PR queue, in-flight
+beads/workflows/workers, CI, releases, reliability signals), picks the single
+highest-value target (an issue to close, a PR to review/merge, a blocked
+workflow to unblock, or an improvement opportunity worth starting), and drives
+it through the Gas City default course to closure or a genuine boundary.
+
+The deputy has the mayor's full capabilities: it can write planning artifacts,
+create beads, sling any formula, coordinate agents, and make day-to-day
+decisions itself (recording the decision and its rationale in its report);
+the mayor/user can correct afterwards. It reports a <=5 line Chinese brief to
+the mayor at key nodes and after each tick.
 
 Idempotency keys: issue number + current body hash + `gc:github-issue-fix-status`
-comments. The mayor decides; the deputy executes and reports. It never touches
-LingGan, wang_pu_tong, or self-hosted runners.
+comments. Never touch LingGan, wang_pu_tong, or self-hosted runners.
 
 Launch inputs:
 - repo: {{repo}} (default LuSrackhall/tengshou)
-- dry_run: {{dry_run}} (true reports the selected issue without side effects)
+- dry_run: {{dry_run}} (true runs a read-only survey and reports the chosen target)
 """
 formula = "mol-deputy-mayor-patrol"
 version = 1
@@ -28,50 +28,60 @@ target_required = false
 
 [vars]
 [vars.repo]
-description = "GitHub repository to patrol."
+description = "GitHub repository to look after."
 default = "LuSrackhall/tengshou"
 
 [vars.dry_run]
-description = "When true, stop after scan and report the chosen issue."
+description = "When true, stop after survey and report the chosen target."
 default = "false"
 
 [[steps]]
 id = "scan"
-title = "Scan candidate issues and select one tick target"
+title = "Survey project state and pick this tick's target"
 metadata = { "gc.run_target" = "gc.run-operator" }
 description = """
-Run one read-only scan and select at most one Issue.
+Run one read-only survey of the whole project and pick at most one target.
 
-1. List open issues with the `user-view-review` label:
-   `gh api "repos/{{repo}}/issues?state=open&labels=user-view-review&per_page=100"`.
-2. Exclude #146 (already merged and archived), pull requests, and any Issue
+1. City state: `gc status`, `gc bd list --rig tengshou --json`,
+   `gc session list --json`, `gc order list`; GitHub: open issues (all labels,
+   `user-view-review` included), open PRs, review/CI status.
+2. Consider every kind of work, not only user-view-review issues: PR queue
+   (awaiting review, CI failed, ready to merge), in-flight beads/workflows/
+   workers, blocked or stale work, and improvement opportunities (reliability,
+   test coverage, docs, E2E flake ledger, etc.).
+3. Exclude #146 (already merged and archived), pull requests, and any Issue
    whose comments already carry the current body hash and a completed
    `gc:github-issue-fix-status` marker with a merged PR. A LIVE fix workflow or
    open PR is NOT a reason to stop: resume tracking it (see `drive-to-done`).
-3. Sort remaining Issues by priority from local triage reports (p1, p2, p3),
-   then by issue number ascending. Pick the first one only.
-4. Record in the step bead metadata: `gc.deputy.issue_number`,
-   `gc.deputy.issue_url`, `gc.deputy.body_hash`, plus the current stage inferred
-   from comments/PR state: `triage`, `fix`, `ci`, `merge`, `release`, or `blocked`.
-5. If no candidate exists, do nothing further this tick and end with a short
-   "no change" status. Do not send mayor mail for a no-change tick.
+4. Sort candidates by priority (p1, p2, p3), then issue number; pick the
+   single highest-value target for this tick.
+5. Record in the step bead metadata: `gc.deputy.target_kind`,
+   `gc.deputy.issue_number`, `gc.deputy.issue_url`, `gc.deputy.body_hash`,
+   plus the current stage inferred from comments/PR state: `triage`, `fix`,
+   `ci`, `merge`, `release`, `blocked`, or `improvement`.
+6. If there is genuinely nothing to do, do nothing further this tick and end
+   with a short "no change" status. Do not send mayor mail for a no-change tick.
 """
 
 [[steps]]
 id = "drive-to-done"
-title = "Drive the selected issue through the full course"
+title = "Drive the selected target through the full course"
 needs = ["scan"]
 metadata = { "gc.run_target" = "gc.run-operator" }
 description = """
-Own the selected Issue end-to-end in this tick. Do NOT hand the baton back to
-the mayor after dispatching a workflow; follow the whole chain until the Issue
-is merged and verified, or a genuine boundary forces a stop.
+Own the selected target end-to-end in this tick. Do NOT hand the baton back to
+the mayor after dispatching a workflow; follow the whole chain until it is
+merged and verified, or a genuine boundary forces a stop.
 
-If `{{dry_run}}` is `true`, stop here: report the selected Issue, body hash,
+If `{{dry_run}}` is `true`, stop here: report the selected target, body hash,
 stage, and the commands that would have been run; do not launch a workflow,
 merge, tag, or post a comment.
 
-Execute the stages in order, skipping any already satisfied (idempotency):
+You have the mayor's full authority: you may write planning artifacts, create
+beads, sling any formula (`gc sling ... --on implement`, `build-basic-review`,
+`github-pr-review`, `build-from-review`, ...), coordinate agents and make
+day-to-day decisions yourself; record the decision and its rationale in your
+report. Execute the stages in order, skipping any already satisfied (idempotency):
 
 - `triage`: if a body-hash-keyed triage comment exists, reuse it; otherwise
   sling `github-issue-triage` with `github_issue_url` and `post_mode=auto`,
@@ -83,25 +93,27 @@ Execute the stages in order, skipping any already satisfied (idempotency):
   rerun with `gh run rerun <id> --failed` at most 3 times total; on the 4th
   failure stop, mark `blocked`, and report (do not spin forever on flakes).
 - `merge`: when all checks are green, review is unblocked, and no
-  security-sensitive change is present, mail the mayor with the PR URL and the
-  merge recommendation, then WAIT for the mayor's decision reply. Only after
-  the mayor's approval ("approve"/"干吧") run `gh pr merge <pr> --squash
-  --delete-branch`; record the mayor's decision, rationale, and merge commit in
-  the fix-status comment. If any gate fails, stop and report; never merge a red
-  or unreviewed PR.
+  security-sensitive change is present, execute `gh pr merge <pr> --squash
+  --delete-branch`; record the decision, rationale, and merge commit in the
+  fix-status comment and report it to the mayor. If any gate fails, stop and
+  report; never merge a red or unreviewed PR.
 - `release`: after merge, fast-forward local main, tag the next
   `v0.2.0-alpha.N` with a Chinese annotated message, push the tag, watch the 4
   CI/build-macos runs (rerunning known flakes within the same 3-retry budget),
   run `~/tools/gc-watch/dl-release-fast.sh <version>` and
   `~/tools/gc-watch/release-post-download-pipeline.sh <version>`, and record
   the PIPELINE result. Treat the release as done only on PIPELINE_ALL_PASS.
+- `improvement`: for a self-initiated improvement, write the plan under
+  `plans/<slug>/` (requirements, implementation-plan, tasks, context), create
+  beads with `create_beads_from_tasks.py`, sling the appropriate formula, and
+  drive it to the same verified outcome.
 - `blocked` / `not_a_bug` / `needs_info` / `duplicate`: stop and report; do
   not close a disputed Issue yourself.
 
 Every action must use the Issue number + body hash + fix-status comment as its
 idempotency key. If a matching completed marker already exists, skip this
 Issue and end the tick without duplicating work. Keep the mayor informed via
-the single consolidated report below, not by asking permission at each stage.
+the single consolidated report below.
 """
 
 [[steps]]
@@ -110,18 +122,16 @@ title = "Report consolidated outcome to mayor"
 needs = ["drive-to-done"]
 metadata = { "gc.run_target" = "gc.run-operator" }
 description = """
-Send a report at each key node (verdict, fix PR opened, CI failure needing
-rerun, merge gate, release gate) and one final consolidated report when the
-Issue is closed out (merged + verified) or a genuine boundary forces a stop.
-Each report ends with the concrete handoff: what the deputy will do next and
-what decision it is waiting on. No-change ticks stay silent.
+Send a <=5 line Chinese brief at each key node (verdict, fix PR opened, CI
+failure needing rerun, merge gate, release gate) and one final consolidated
+report when the target is closed out (merged + verified) or a genuine boundary
+forces a stop. Each report states the decision made and its rationale, plus
+the concrete next handoff. No-change ticks stay silent.
 
 `gc mail send --to mayor -s '<subject>' -m '<body>' --dedup 'deputy:<issue-number>:<body-hash>:closed'`
 
-Include: Issue URL, triage verdict, the decision requested from mayor and its
-rationale, PR URL, CI result, merge commit, tag, and PIPELINE result as known,
-plus the explicit next handoff. On receiving the mayor's decision reply, record
-it and continue the same issue; do not start a different one. This report/decision
-chain is the audit record the user reads when free and the control loop that
-keeps the deputy accountable.
+Include: Issue URL, triage verdict, decision and rationale, PR URL, CI result,
+merge commit, tag, and PIPELINE result as known, plus the explicit next
+handoff. The mayor/user can correct at any time; record the correction and
+continue the same target.
 """

@@ -12,7 +12,7 @@ import (
 )
 
 func utcDay(offset int) string {
-	return time.Now().UTC().AddDate(0, 0, offset).Format("2006-01-02")
+	return time.Now().AddDate(0, 0, offset).Format("2006-01-02")
 }
 
 func createDashboardContract(t *testing.T, f *fixture, payload map[string]any) map[string]any {

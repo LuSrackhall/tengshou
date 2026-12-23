@@ -132,7 +132,7 @@ func TestAppRenewalEarlyStartConfirmation(t *testing.T) {
 func TestAppBootstrapExpiryCounters(t *testing.T) {
 	f := newFixture(t)
 	day := func(offset int) string {
-		return time.Now().UTC().AddDate(0, 0, offset).Format("2006-01-02")
+		return time.Now().AddDate(0, 0, offset).Format("2006-01-02")
 	}
 	create := func(title, start, end string) map[string]any {
 		t.Helper()

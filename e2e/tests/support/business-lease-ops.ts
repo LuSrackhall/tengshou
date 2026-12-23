@@ -4,7 +4,7 @@
 // 报告/教程分镜；唯一的接口调用是仪表盘步骤前预置一份「已到期仍欠款」
 // 的演示合同（李秀兰），让快捷预设与三维徽标有可对比的第二条数据。
 //
-// 日期口径与后端派生一致：剩余天数 = 到期日 − 今天（UTC 日期差）。
+// 日期口径与后端派生一致：剩余天数 = 到期日 − 今天（本地日历日差）。
 import { expect, type Locator, type Page } from "@playwright/test";
 import { appUrl } from "./business-api";
 import type { FrameRecorder } from "./business-frames";
@@ -18,11 +18,13 @@ import {
 
 const API_HEADERS = { "X-Tengshou-App": "1" };
 
-/** UTC 日期 +offset 天：与后端倒计时/在租派生的「今天」口径一致。 */
+/** 本地日期 +offset 天：与后端倒计时/在租派生的「今天」口径一致。 */
 function utcDay(offset: number): string {
   const date = new Date();
-  date.setUTCDate(date.getUTCDate() + offset);
-  return date.toISOString().slice(0, 10);
+  date.setDate(date.getDate() + offset);
+  const month = String(date.getMonth() + 1).padStart(2, "0");
+  const day = String(date.getDate()).padStart(2, "0");
+  return `${date.getFullYear()}-${month}-${day}`;
 }
 
 function moneyText(value: number): string {
@@ -58,7 +60,7 @@ function dueReceivableForNaturalMonth(
   return Math.min(total, months * monthly);
 }
 
-/** 到期日距「今天」的 UTC 天数（与后端派生口径一致）。 */
+/** 到期日距「今天」的日历天数（与后端派生口径一致）。 */
 function daysUntil(dateISO: string): number {
   const today = Date.parse(`${utcDay(0)}T00:00:00Z`);
   const target = Date.parse(`${dateISO}T00:00:00Z`);

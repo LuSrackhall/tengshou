@@ -1,6 +1,11 @@
 package store
 
-import "testing"
+import (
+	"testing"
+	"time"
+
+	"github.com/LuSrackhall/tengshou/internal/model"
+)
 
 // 从 e2e/tests/contract-countdown.spec.ts 的「剩余天数 = 到期日 − 今天（到期当天
 // 为 0，已过期为负数；草稿/无到期日显示 —）」纯数据断言下沉（downshift-to-go）：
@@ -36,5 +41,40 @@ func TestLeaseDaysRemainingBoundary(t *testing.T) {
 		} else if derived := deriveDaysRemaining(tc.status, tc.lease, today); derived != nil {
 			t.Fatalf("%s: deriveDaysRemaining = %v, want nil", tc.name, *derived)
 		}
+	}
+}
+
+// TestLeaseDaysRemainingShanghaiEarlyMorning pins AC-001: at 00:30 in
+// Asia/Shanghai the local calendar day is 2026-12-12 (UTC is still 12-11).
+func TestLeaseDaysRemainingShanghaiEarlyMorning(t *testing.T) {
+	orig := time.Local
+	time.Local = time.FixedZone("Asia/Shanghai", 8*3600)
+	defer func() { time.Local = orig }()
+
+	today := model.BusinessDate(time.Date(2026, 12, 12, 0, 30, 0, 0, time.Local))
+	if today != "2026-12-12" {
+		t.Fatalf("today = %q, want 2026-12-12", today)
+	}
+	if got, ok := leaseDaysRemaining("active", "2026-12-12", today); !ok || got != 0 {
+		t.Fatalf("leaseDaysRemaining(2026-12-12) = (%d,%v), want (0,true)", got, ok)
+	}
+	if got, ok := leaseDaysRemaining("active", "2026-12-11", today); !ok || got != -1 {
+		t.Fatalf("leaseDaysRemaining(2026-12-11) = (%d,%v), want (-1,true)", got, ok)
+	}
+}
+
+// TestDaysSinceShanghaiEarlyMorning covers the local-calendar day boundary for
+// the asset vacancy derivation.
+func TestDaysSinceShanghaiEarlyMorning(t *testing.T) {
+	orig := time.Local
+	time.Local = time.FixedZone("Asia/Shanghai", 8*3600)
+	defer func() { time.Local = orig }()
+
+	today := model.BusinessDate(time.Date(2026, 12, 12, 0, 30, 0, 0, time.Local))
+	if got, ok := daysSince("2026-12-10", today); !ok || got != 2 {
+		t.Fatalf("daysSince(2026-12-10) = (%d,%v), want (2,true)", got, ok)
+	}
+	if got, ok := daysSince("2026-12-13", today); !ok || got != 0 {
+		t.Fatalf("daysSince(future) = (%d,%v), want (0,true)", got, ok)
 	}
 }

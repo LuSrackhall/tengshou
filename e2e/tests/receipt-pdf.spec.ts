@@ -12,11 +12,13 @@ import { trackConsoleErrors } from "./support/ui";
 
 const API_HEADERS = { "X-Tengshou-App": "1" };
 
-/** UTC 日期 +offset 天；与后端日期口径一致。 */
+/** 本地日期 +offset 天；与后端日期口径一致。 */
 function utcDay(offset: number): string {
   const date = new Date();
-  date.setUTCDate(date.getUTCDate() + offset);
-  return date.toISOString().slice(0, 10);
+  date.setDate(date.getDate() + offset);
+  const month = String(date.getMonth() + 1).padStart(2, "0");
+  const day = String(date.getDate()).padStart(2, "0");
+  return `${date.getFullYear()}-${month}-${day}`;
 }
 
 async function seedTenant(

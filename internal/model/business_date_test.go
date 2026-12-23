@@ -15,6 +15,9 @@ func TestBusinessDateShanghaiEarlyMorning(t *testing.T) {
 	if got := BusinessDate(now); got != "2026-12-12" {
 		t.Fatalf("BusinessDate(%v) = %q, want 2026-12-12 (not 2026-12-11)", now, got)
 	}
+	if utc := now.UTC().Format("2006-01-02"); utc != "2026-12-11" {
+		t.Fatalf("UTC date = %q, want 2026-12-11 (00:30 Shanghai is still the previous UTC day)", utc)
+	}
 }
 
 func TestBusinessDateIgnoresInputLocation(t *testing.T) {

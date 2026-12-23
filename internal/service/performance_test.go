@@ -14,9 +14,9 @@ import (
 	"github.com/LuSrackhall/tengshou/internal/service"
 )
 
-// utcDay 返回 UTC 今天 +offset 天的 YYYY-MM-DD，与后端日期口径一致。
+// utcDay 返回本地今天 +offset 天的 YYYY-MM-DD，与后端日期口径一致。
 func utcDay(offset int) string {
-	return time.Now().UTC().AddDate(0, 0, offset).Format("2006-01-02")
+	return time.Now().AddDate(0, 0, offset).Format("2006-01-02")
 }
 
 func mkPerfContract(t *testing.T, svc *service.Service, partyID, title, status, leaseEnd string, amount float64) model.Contract {

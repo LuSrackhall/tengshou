@@ -12,6 +12,15 @@ import { shot, trackConsoleErrors } from "./support/ui";
 const API_HEADERS = { "X-Tengshou-App": "1" };
 const STORAGE_KEY = "tengshou.contractLedgerColumns";
 
+/** 本地日期 +offset 天；与后端日期口径一致。 */
+function localDay(offset: number): string {
+  const date = new Date();
+  date.setDate(date.getDate() + offset);
+  const month = String(date.getMonth() + 1).padStart(2, "0");
+  const day = String(date.getDate()).padStart(2, "0");
+  return `${date.getFullYear()}-${month}-${day}`;
+}
+
 // 与合同表单分组用例一致的 12 个租赁业务字段：默认都不进台账列。
 const RENTAL_FIELDS: Array<{ key: string; label: string }> = [
   { key: "rent_free_days", label: "免租期（天）" },
@@ -156,8 +165,6 @@ test.describe("合同台账列设置", () => {
       });
       createdContracts.push(contract.id);
       // 30 天内到期的合同：状态列带「即将到期」徽标，默认布局仍不能横向溢出。
-      const soon = new Date();
-      soon.setDate(soon.getDate() + 10);
       const expiring = await seedContract(page, app, {
         party_b_id: tenant.id,
         year,
@@ -165,7 +172,7 @@ test.describe("合同台账列设置", () => {
         status: "active",
         signed_on: `${year}-01-05`,
         lease_start: `${year}-02-01`,
-        lease_end: soon.toISOString().slice(0, 10),
+        lease_end: localDay(10),
         amount: 2800,
         data: { type: "租赁", monthly_rent: "2800" },
       });

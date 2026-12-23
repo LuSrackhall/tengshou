@@ -192,7 +192,7 @@ onBeforeUnmount(() => {
       <div class="home-hero-actions">
         <button id="homeNewContractBtn" type="button" class="home-main-btn" aria-label="新建合同" @click="newContract">
           <span class="home-main-btn-title">新建合同</span>
-          <span class="home-main-btn-sub" aria-hidden="true">从模板开始签一份新合同</span>
+          <span class="home-main-btn-sub" aria-hidden="true">录入一份新合同</span>
         </button>
         <button id="homeNewPaymentBtn" type="button" class="home-main-btn" aria-label="记一笔收款" @click="newPayment">
           <span class="home-main-btn-title">记一笔收款</span>

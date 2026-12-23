@@ -167,6 +167,8 @@ test.describe("工作台首页", { tag: "@smoke" }, () => {
       await test.step("两个主按钮打开既有表单", async () => {
         await expect(page.locator("#homeNewContractBtn")).toBeVisible();
         await expect(page.locator("#homeNewPaymentBtn")).toBeVisible();
+        await expect(page.locator("#homeNewContractBtn .home-main-btn-sub")).toHaveText("录入一份新合同");
+        await expect(page.locator("#homeNewContractBtn")).not.toContainText("从模板");
 
         await page.locator("#homeNewContractBtn").click();
         const contractDialog = page

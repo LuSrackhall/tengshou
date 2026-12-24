@@ -101,7 +101,7 @@ test.describe("合同倒计时", () => {
     });
 
     await test.step("列设置默认勾选，可自行隐藏再恢复", async () => {
-      await page.locator("#ledgerColumnsBtn").click();
+      await page.locator("#contractTable thead #ledgerColumnsBtn").click();
       const dialog = page
         .getByRole("dialog")
         .filter({ has: page.getByRole("heading", { name: "台账列设置" }) });
@@ -113,7 +113,7 @@ test.describe("合同倒计时", () => {
       await expect(dialog).toBeHidden();
       await expect(header(page, "剩余天数")).toHaveCount(0);
       // 恢复默认后派生列回到默认勾选。
-      await page.locator("#ledgerColumnsBtn").click();
+      await page.locator("#contractTable thead #ledgerColumnsBtn").click();
       await dialog.locator("#restoreLedgerColumnsBtn").click();
       await expect(checkbox).toBeChecked();
       await dialog.getByRole("button", { name: "完成" }).click();

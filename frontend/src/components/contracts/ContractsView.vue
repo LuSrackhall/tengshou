@@ -526,7 +526,6 @@ onBeforeUnmount(() => {
   </div>
   <div class="ledger-meta">
     <div id="contractSummary" class="summary">{{ loaded ? summary : "" }}</div>
-    <button type="button" id="ledgerColumnsBtn" @click="openLedgerColumns">列设置</button>
   </div>
   <ContractLedgerTable
     :contracts="contracts"
@@ -541,6 +540,7 @@ onBeforeUnmount(() => {
     @sign="openSignature"
     @generate="openEdit($event, true)"
     @terminate="openTerminate"
+    @column-settings="openLedgerColumns"
   />
   <ContractFormModal
     v-if="formRequest"

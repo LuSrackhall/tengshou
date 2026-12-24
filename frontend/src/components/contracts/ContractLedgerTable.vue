@@ -23,6 +23,7 @@ const emit = defineEmits<{
   sign: [contract: Contract];
   generate: [contract: Contract];
   terminate: [contract: Contract];
+  "column-settings": [];
 }>();
 
 const visibleIds = computed(() => props.contracts.map((contract) => contract.id));
@@ -101,6 +102,21 @@ function onToggleSelect(id: string): void {
               </th>
               <th v-for="field in fields" :key="field.key">{{ field.label }}</th>
               <th>操作</th>
+              <th class="ledger-columns-th">
+                <button
+                  type="button"
+                  id="ledgerColumnsBtn"
+                  class="ledger-columns-btn"
+                  aria-label="列设置"
+                  title="列设置"
+                  @click="emit('column-settings')"
+                >
+                  <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" focusable="false">
+                    <path d="M6.55 3.53 L6.78 1.11 L9.22 1.11 L9.45 3.53 L10.13 3.81 L12.02 2.27 L13.73 3.98 L12.19 5.87 L12.47 6.55 L14.89 6.78 L14.89 9.22 L12.47 9.45 L12.19 10.13 L13.73 12.02 L12.02 13.73 L10.13 12.19 L9.45 12.47 L9.22 14.89 L6.78 14.89 L6.55 12.47 L5.87 12.19 L3.98 13.73 L2.27 12.02 L3.81 10.13 L3.53 9.45 L1.11 9.22 L1.11 6.78 L3.53 6.55 L3.81 5.87 L2.27 3.98 L3.98 2.27 L5.87 3.81 Z" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round" />
+                    <circle cx="8" cy="8" r="2.2" fill="none" stroke="currentColor" stroke-width="1.2" />
+                  </svg>
+                </button>
+              </th>
             </tr>
           </thead>
           <tbody>
@@ -153,7 +169,7 @@ function onToggleSelect(id: string): void {
               </td>
             </tr>
             <tr v-if="!contracts.length">
-              <td class="empty" :colspan="fields.length + 2">还没有合同。可以新建，或下载 Excel 模板填写后导入。</td>
+              <td class="empty" :colspan="fields.length + 3">还没有合同。可以新建，或下载 Excel 模板填写后导入。</td>
             </tr>
           </tbody>
         </template>

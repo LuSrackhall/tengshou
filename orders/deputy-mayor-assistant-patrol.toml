@@ -1,0 +1,8 @@
+[order]
+description = "每 20 分钟向副市长助理会话投递非主线平台巡检班提示"
+scope = "city"
+trigger = "cron"
+schedule = "14,34,54 * * * *"
+exec = "$ORDER_DIR/deputy-mayor-assistant-patrol.sh"
+timeout = "60s"
+no_work_gate = true

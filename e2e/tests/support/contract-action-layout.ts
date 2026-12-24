@@ -162,6 +162,35 @@ export async function assertGearInsideThead(page: Page, label: string): Promise<
   expect(buttonBox!.y + buttonBox!.height, `${label} 列设置按钮越过表头下边界`).toBeLessThanOrEqual(
     theadBox!.y + theadBox!.height + TOLERANCE,
   );
+  const wrapBox = await page.locator(TABLE_WRAP).boundingBox();
+  expect(wrapBox, `${label} 表格容器不可见`).not.toBeNull();
+  expect(
+    buttonBox!.x,
+    `${label} 列设置按钮不在可见表格右半区`,
+  ).toBeGreaterThan(wrapBox!.x + wrapBox!.width / 2);
+  expect(
+    buttonBox!.x + buttonBox!.width,
+    `${label} 列设置按钮未贴靠可见表格右边缘`,
+  ).toBeGreaterThanOrEqual(wrapBox!.x + wrapBox!.width - 1 - TOLERANCE);
+}
+
+export async function assertLedgerColumnsEntry(page: Page, label: string): Promise<void> {
+  const settingsBtn = page.locator("#contractTable thead #ledgerColumnsBtn");
+  await expect(settingsBtn, `${label} 齿轮入口应唯一存在`).toHaveCount(1);
+  await expect(settingsBtn, `${label} 齿轮入口不可见`).toBeVisible();
+  await expect(settingsBtn.locator("svg"), `${label} 入口缺少齿轮 SVG`).toHaveCount(1);
+  await expect(settingsBtn, `${label} 入口缺少 aria-label`).toHaveAttribute("aria-label", "列设置");
+  await expect(settingsBtn, `${label} 入口缺少 title`).toHaveAttribute("title", "列设置");
+  await expect(page.locator(GEAR_BUTTON), `${label} 入口不在表头最后一列`).toHaveCount(1);
+  await expect(page.locator(".ledger-meta #ledgerColumnsBtn"), `${label} 摘要行仍有旧入口`).toHaveCount(0);
+  await assertGearInsideThead(page, label);
+  await settingsBtn.click();
+  const ledgerDialog = page
+    .getByRole("dialog")
+    .filter({ has: page.getByRole("heading", { name: "台账列设置" }) });
+  await expect(ledgerDialog, `${label} 点击齿轮未打开台账列设置弹窗`).toBeVisible();
+  await ledgerDialog.getByRole("button", { name: "完成" }).click();
+  await expect(ledgerDialog).toBeHidden();
 }
 
 async function assertAtCurrentScroll(

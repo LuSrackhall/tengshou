@@ -9,6 +9,7 @@ import { join } from "node:path";
 import { expect, test } from "./support/app-fixture";
 import { repoRoot, startApp } from "./support/app";
 import { shot, trackConsoleErrors } from "./support/ui";
+import { assertLedgerColumnsEntry } from "./support/contract-action-layout";
 
 test.describe("场景 A：合同主流程", { tag: "@smoke" }, () => {
   test("导入模板 → 新建字段 → 新建三方档案 → 三方选合同 → 预检 → 生成并下载 PDF", async ({
@@ -225,8 +226,7 @@ test.describe("场景 A：合同主流程", { tag: "@smoke" }, () => {
         `#contractTable tr[data-id]:has-text("${contractTitle}")`,
       );
       await expect(contractRow).toBeVisible();
-      await expect(page.locator("#contractTable thead #ledgerColumnsBtn")).toBeVisible();
-      await expect(page.locator("#contractTable thead #ledgerColumnsBtn svg")).toHaveCount(1);
+      await assertLedgerColumnsEntry(page, "smoke 列设置入口");
       contractId = (await contractRow.getAttribute("data-id")) ?? "";
       expect(contractId).not.toBe("");
       const detail = (await (

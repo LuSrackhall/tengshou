@@ -291,3 +291,72 @@ test.describe("场景 F：证件判重与租期重叠的界面提示", () => {
     ).toEqual([]);
   });
 });
+
+test.describe("场景 G：新建合同弹窗固定底栏与内部滚动回归（issue #160 test_hardening）", () => {
+  test("新建合同弹窗底栏固定与内部滚动回归（issue #160 test_hardening）", async ({
+    app,
+    page,
+  }) => {
+    const consoleErrors = trackConsoleErrors(page);
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto(`${app.baseURL}/app/`, { waitUntil: "domcontentloaded" });
+    await expect(page.locator("#meta")).toContainText("相对方", {
+      timeout: 15_000,
+    });
+    // TR-1：先点 contracts tab 并等 #contractSummary 字段落定，再打开新建弹窗
+    await page.locator('#tabs button[data-tab="contracts"]').click();
+    await expect(page.locator("#contractSummary")).toContainText(/共 \d+ 份/);
+    const dialog = await openNewContract(page);
+    const modalBody = dialog.locator(".modal-body");
+    const foot = dialog.locator(".modal-foot");
+    const saveBtn = foot.getByRole("button", { name: "保存", exact: true });
+    const cancelBtn = foot.getByRole("button", { name: "取消", exact: true });
+
+    await test.step("未滚动时「取消」「保存」无需滚动即 toBeInViewport", async () => {
+      await expect
+        .poll(() => modalBody.evaluate((el) => el.scrollHeight - el.clientHeight))
+        .toBeGreaterThan(0);
+      await expect(saveBtn).toBeInViewport();
+      await expect(cancelBtn).toBeInViewport();
+      expect(await page.evaluate(() => window.scrollY)).toBe(0);
+    });
+
+    await test.step("`.modal-body` 滚动 600px 后保存按钮位置不变、window.scrollY 为 0", async () => {
+      const beforeBox = await saveBtn.boundingBox();
+      expect(beforeBox).not.toBeNull();
+      const beforeScrollTop = await modalBody.evaluate((el) => el.scrollTop);
+      await modalBody.evaluate((el) => {
+        el.scrollTop += 600;
+      });
+      await expect
+        .poll(() => modalBody.evaluate((el) => el.scrollTop))
+        .toBeGreaterThan(beforeScrollTop);
+      const afterScrollTop = await modalBody.evaluate((el) => el.scrollTop);
+      expect(afterScrollTop).toBeGreaterThan(beforeScrollTop);
+      const afterBox = await saveBtn.boundingBox();
+      expect(afterBox).not.toBeNull();
+      expect(Math.abs(afterBox!.y - beforeBox!.y)).toBeLessThanOrEqual(1);
+      expect(Math.abs(afterBox!.x - beforeBox!.x)).toBeLessThanOrEqual(1);
+      expect(await page.evaluate(() => window.scrollY)).toBe(0);
+      await expect(saveBtn).toBeInViewport();
+      await expect(cancelBtn).toBeInViewport();
+    });
+
+    await test.step("折叠再展开非「基本信息」分组后「保存」「取消」仍 toBeInViewport", async () => {
+      const section = dialog.locator('details.form-section:not([data-group="基本信息"])').first();
+      await expect(section).toBeVisible();
+      await section.locator("summary").click();
+      await expect.poll(() => section.getAttribute("open")).toBeNull();
+      await expect(saveBtn).toBeInViewport();
+      await section.locator("summary").click();
+      await expect.poll(() => section.getAttribute("open")).not.toBeNull();
+      await expect(saveBtn).toBeInViewport();
+      await expect(cancelBtn).toBeInViewport();
+    });
+
+    expect(
+      consoleErrors,
+      `浏览器控制台出现错误：\n${consoleErrors.join("\n")}`,
+    ).toEqual([]);
+  });
+});

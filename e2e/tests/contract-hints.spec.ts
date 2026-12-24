@@ -347,4 +347,89 @@ test.describe("合同来源提示边界", () => {
       await app.stop();
     }
   });
+
+  test("issue #161 原始步骤：四类来源提示任一缺席即报警（test_hardening）", async ({ page }) => {
+    const consoleErrors = trackConsoleErrors(page);
+    const app = await startApp();
+    try {
+      const stamp = Date.now().toString(36);
+      const party = await seedParty(page, app.baseURL, `E2E 来源租户 ${stamp}`, `SH${stamp}`);
+      const asset = await seedAsset(page, app.baseURL, {
+        name: `E2E 来源房产 ${stamp}`,
+        rent_scheme: "natural_month",
+        monthly_rent: 1000,
+      });
+      const title = `E2E 来源合同 ${stamp}`;
+      const sourceText = `${asset.name} 月租 1,000.00 × 12 个月 = ¥12,000.00`;
+      const now = new Date();
+      const oneYearLater = new Date(now.getFullYear() + 1, now.getMonth(), now.getDate());
+      oneYearLater.setDate(oneYearLater.getDate() - 1);
+      const expectedLeaseEnd = localIso(oneYearLater);
+
+      await settleAndOpenContracts(page, app.baseURL);
+      const dialog = await openNewContract(page);
+
+      await test.step("填合同名称：默认租期、草稿完整度与非必填说明", async () => {
+        await dialog.locator("#f_contract_title").fill(title);
+        await expect(dialog.locator("#f_contract_lease_start")).toHaveValue(localIso(now));
+        await expect(dialog.locator("#f_contract_lease_end")).toHaveValue(expectedLeaseEnd);
+        await expect(
+          dialog.locator("#contractLeaseDefaultHint"),
+          "缺失「租期默认一年」提示",
+        ).toHaveText("租期默认一年：起租日默认今天，到期日默认一年后前一天（可改）");
+        await expect(
+          dialog.locator('[data-key="lease_start"] [data-source-kind="default"]'),
+          "缺失起租日「默认一年」徽标",
+        ).toHaveText("默认一年");
+        await expect(
+          dialog.locator('[data-key="lease_end"] [data-source-kind="default"]'),
+          "缺失到期日「默认一年」徽标",
+        ).toHaveText("默认一年");
+        await expect(
+          dialog.locator("#contractDraftCompleteness"),
+          "缺失草稿完整度说明",
+        ).toHaveText("草稿完整度：必填 2/3 已填 · 3 项选填可后补");
+        await expect(
+          dialog.locator('[data-key="type"] [data-source-kind="optional"]'),
+          "缺失合同类型「非必填 / 可后补」说明",
+        ).toHaveText("非必填 / 可后补");
+        await expect(
+          dialog.locator('[data-key="signed_on"] [data-source-kind="optional"]'),
+          "缺失签订日期「非必填 / 可后补」说明",
+        ).toHaveText("非必填 / 可后补");
+      });
+
+      await test.step("点选乙方与资产：自动金额来源可见", async () => {
+        await choosePartyB(dialog, party.name);
+        await expect(
+          dialog.locator("#contractDraftCompleteness"),
+          "缺失草稿完整度说明",
+        ).toHaveText("草稿完整度：必填 3/3 已填 · 3 项选填可后补");
+        await chooseAsset(dialog, asset);
+        await dialog.locator("#assetPickerDone").click();
+        await expect(
+          dialog.locator("#contractAmountSource"),
+          "缺失「自动来源：…」金额来源说明",
+        ).toHaveText(`自动来源：${sourceText}`);
+        await expect(dialog.locator("#f_contract_amount")).toHaveValue("12000");
+      });
+
+      await test.step("保存后台账「自动」角标给出同源明细", async () => {
+        await saveContract(dialog);
+        const row = page.locator(`#contractTable tr[data-id]:has-text("${title}")`);
+        await expect(row).toBeVisible();
+        await expect(row).toContainText("¥12,000.00");
+        const badge = row.locator(".badge.auto");
+        await expect(badge, "缺失台账金额「自动」角标").toHaveText("自动");
+        await expect(
+          badge,
+          "缺失台账「自动」角标来源明细",
+        ).toHaveAttribute("title", sourceText);
+      });
+
+      expect(consoleErrors, `浏览器控制台出现错误：\n${consoleErrors.join("\n")}`).toEqual([]);
+    } finally {
+      await app.stop();
+    }
+  });
 });

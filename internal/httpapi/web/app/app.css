@@ -133,9 +133,12 @@ button:disabled { opacity: .55; cursor: not-allowed; }
 #contractTable td.wrap { min-width: 120px; }
 #contractTable td.party-cell { white-space: normal; min-width: 96px; }
 #contractTable td.status-cell { white-space: normal; }
-#contractTable .actions { gap: 4px; }
+#contractTable td:has(> .actions) { width: 253px; min-width: 253px; max-width: 253px; }
+#contractTable thead th:last-child { min-width: 28px; position: sticky; right: 0; }
+#contractTable .actions { gap: 4px; flex-wrap: wrap; }
 #contractTable .actions button { min-height: 28px; padding: 3px 6px; font-size: 12.5px; }
 #contractTable thead th.ledger-columns-th { width: 1%; padding: 0 2px; text-align: right; }
+#contractTable tbody td:has(> .actions) { position: sticky; right: 0; background: var(--card); z-index: 1; }
 .ledger-columns-btn { position: absolute; top: 50%; right: 0; transform: translateY(-50%); min-height: 24px; padding: 2px 4px; border: 0; background: transparent; color: var(--muted); }
 .ledger-columns-btn:hover { color: var(--ink); }
 .ledger-columns-btn svg { display: block; width: 16px; height: 16px; }

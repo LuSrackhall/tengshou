@@ -8,6 +8,11 @@ import type { Locator, Page } from "@playwright/test";
 import { expect, test } from "./support/app-fixture";
 import type { AppHandle } from "./support/app";
 import { shot, trackConsoleErrors } from "./support/ui";
+import {
+  assertActionButtonsVisible,
+  cleanupSeededEntities,
+  resetViewportAndScroll,
+} from "./support/contract-action-layout";
 
 const API_HEADERS = { "X-Tengshou-App": "1" };
 const STORAGE_KEY = "tengshou.contractLedgerColumns";
@@ -86,10 +91,11 @@ async function seedParty(
   page: Page,
   app: AppHandle,
   name: string,
+  idNumber?: string,
 ): Promise<{ id: string; name: string }> {
   const response = await page.request.post(`${app.baseURL}/app/api/v1/parties`, {
     headers: API_HEADERS,
-    data: { kind: "person", name, id_number: `LC${name}` },
+    data: { kind: "person", name, id_number: idNumber ?? `LC${name}` },
   });
   expect(response.ok(), `新建相对方 ${name} 失败`).toBeTruthy();
   const payload = (await response.json()) as { item: { id: string; name: string } };
@@ -151,6 +157,8 @@ test.describe("合同台账列设置", () => {
     const tenant = await seedParty(page, app, tenantName);
     const year = new Date().getFullYear();
     const createdContracts: string[] = [];
+    const createdPartyIds: string[] = [];
+    const cleanupErrors: string[] = [];
     try {
       const contract = await seedContract(page, app, {
         party_b_id: tenant.id,
@@ -363,6 +371,98 @@ test.describe("合同台账列设置", () => {
         await expect(batchButton).toBeDisabled();
       });
 
+      await test.step("窄视口下操作列按钮不半裁切，滚动后删除可点击", async () => {
+        await page.locator("#contractSearch").fill(stamp);
+        await expect(page.locator("#contractSummary")).toContainText(`搜索「${stamp}」`);
+        const longParty = await seedParty(
+          page,
+          app,
+          `E2E 长名称租户 ${stamp} ${"长".repeat(60)}`,
+          `LC-LONG-${stamp}`,
+        );
+        createdPartyIds.push(longParty.id);
+        const tempDraft = await seedContract(page, app, {
+          party_b_id: tenant.id,
+          year,
+          title: `E2E 列设置临时草稿 ${stamp}`,
+          status: "draft",
+          signed_on: `${year}-01-05`,
+          amount: 1500,
+          data: { type: "租赁" },
+        });
+        createdContracts.push(tempDraft.id);
+        const stressDraft = await seedContract(page, app, {
+          party_b_id: longParty.id,
+          year,
+          title: `E2E 列设置压力合同 ${stamp} ${"长".repeat(80)}`,
+          status: "draft",
+          signed_on: `${year}-01-05`,
+          amount: 9900,
+          data: { type: "租赁" },
+        });
+        createdContracts.push(stressDraft.id);
+        for (const id of [tempDraft.id, stressDraft.id]) {
+          await expect(page.locator(`#contractTable tr[data-id="${id}"]`)).toBeVisible();
+        }
+        await expect(page.locator("#contractTable tr[data-id]")).toHaveCount(4);
+        await expect(page.locator("#contractSummary")).toContainText(`搜索「${stamp}」`);
+
+        const rowIds = [contract.id, expiring.id, tempDraft.id, stressDraft.id];
+        const wrap = page.locator("#view-contracts .table-wrap");
+        for (const width of [1440, 1280]) {
+          await page.setViewportSize({ width, height: 960 });
+          await assertActionButtonsVisible(page, rowIds, `default ${width}`, []);
+        }
+        for (const width of [1152, 1024, 900]) {
+          await page.setViewportSize({ width, height: 960 });
+          const overflow = await wrap.evaluate((element) => element.scrollWidth - element.clientWidth);
+          expect(overflow, `${width} 默认列缺少横向滚动余量`).toBeGreaterThan(0);
+          await assertActionButtonsVisible(page, rowIds, `default ${width}`, ["start", "end"]);
+        }
+
+        await page.setViewportSize({ width: 900, height: 960 });
+        await wrap.evaluate((element) => { element.scrollLeft = 0; });
+        const dialog = await openColumnSettings(page);
+        await dialog.locator('[data-column-key="monthly_rent"]').check();
+        await dialog.getByRole("button", { name: "完成" }).click();
+        await expect(dialog).toBeHidden();
+        await expect(header(page, "月租金（元）")).toBeVisible();
+        for (const width of [1440, 1280, 1152, 1024, 900]) {
+          await page.setViewportSize({ width, height: 960 });
+          await assertActionButtonsVisible(page, rowIds, `dynamic ${width}`, ["start", "end"]);
+        }
+
+        await page.setViewportSize({ width: 900, height: 960 });
+        await wrap.evaluate((element) => { element.scrollLeft = 0; });
+        const restoreDialog = await openColumnSettings(page);
+        await restoreDialog.locator("#restoreLedgerColumnsBtn").click();
+        await expect(header(page, "月租金（元）")).toHaveCount(0);
+        await restoreDialog.getByRole("button", { name: "完成" }).click();
+        await expect(restoreDialog).toBeHidden();
+
+        for (const id of [tempDraft.id, stressDraft.id]) {
+          const response = await page.request.delete(`${app.baseURL}/app/api/v1/contracts/${id}`, {
+            headers: API_HEADERS,
+          });
+          expect(response.ok(), `删除临时合同 ${id} 失败`).toBeTruthy();
+          const index = createdContracts.indexOf(id);
+          if (index >= 0) {
+            createdContracts.splice(index, 1);
+          }
+        }
+        for (const id of [tempDraft.id, stressDraft.id]) {
+          await expect(page.locator(`#contractTable tr[data-id="${id}"]`)).toHaveCount(0);
+        }
+        await expect(page.locator("#contractTable tr[data-id]")).toHaveCount(2);
+        await expect(page.locator("#contractSummary")).toContainText(`搜索「${stamp}」`);
+        await expect(page.locator(`#contractTable tr[data-id="${contract.id}"]`)).toBeVisible();
+        await expect(page.locator(`#contractTable tr[data-id="${expiring.id}"]`)).toBeVisible();
+
+        // 仅删本步骤新建的长名相对方；两份全程种子合同与既有 tenant 保持不动。
+        await cleanupSeededEntities(page, app, [], createdPartyIds);
+        await resetViewportAndScroll(page);
+      });
+
       await test.step("行删除仍可从台账完成", async () => {
         page.once("dialog", (dialog) => dialog.accept());
         const row = page.locator(`#contractTable tr[data-id="${expiring.id}"]`);
@@ -379,11 +479,95 @@ test.describe("合同台账列设置", () => {
     } finally {
       // 同一 worker 内的后续用例共享服务与数据：清掉本次新建的合同，避免
       // 影响合同生命周期场景的「共 N 份 / 即将到期 N 份」精确计数。
-      for (const id of createdContracts) {
-        await page.request.delete(`${app.baseURL}/app/api/v1/contracts/${id}`, {
-          headers: API_HEADERS,
-        });
-      }
+      // 固定先合同后相对方，404 容忍且不短路，防止二次错误掩盖原断言异常。
+      await cleanupSeededEntities(page, app, createdContracts, createdPartyIds, cleanupErrors);
     }
   });
+});
+
+test("窄视口下操作列按钮不半裁切且删除可点击 @smoke", async ({ app, page }) => {
+  const smokeStamp = `sm${Date.now().toString(36)}`;
+  const createdContracts: string[] = [];
+  const createdPartyIds: string[] = [];
+  const cleanupErrors: string[] = [];
+  try {
+    const existingFields = await existingFieldKeys(page, app);
+    for (const field of RENTAL_FIELDS) {
+      await seedField(page, app, field, existingFields);
+    }
+    const partiesResponse = await page.request.get(`${app.baseURL}/app/api/v1/parties`, {
+      headers: API_HEADERS,
+    });
+    expect(partiesResponse.ok(), "读取既有相对方失败").toBeTruthy();
+    const parties = (await partiesResponse.json()) as Array<{ id: string }> | null;
+    let partyBId = parties?.[0]?.id;
+    if (!partyBId) {
+      const party = await seedParty(page, app, `E2E 冒烟租户 ${smokeStamp}`, `LC-SMOKE-${smokeStamp}`);
+      partyBId = party.id;
+      createdPartyIds.push(party.id);
+    }
+    const year = new Date().getFullYear();
+    const active = await seedContract(page, app, {
+      party_b_id: partyBId,
+      year,
+      title: `E2E 冒烟生效合同 ${smokeStamp}`,
+      status: "active",
+      signed_on: `${year}-01-05`,
+      lease_start: `${year}-02-01`,
+      lease_end: `${year + 1}-01-31`,
+      amount: 4200,
+      data: { type: "租赁", monthly_rent: "3500" },
+    });
+    createdContracts.push(active.id);
+    const draft = await seedContract(page, app, {
+      party_b_id: partyBId,
+      year,
+      title: `E2E 冒烟草稿合同 ${smokeStamp}`,
+      status: "draft",
+      signed_on: `${year}-01-05`,
+      amount: 1500,
+      data: { type: "租赁" },
+    });
+    createdContracts.push(draft.id);
+
+    await openLedger(page, app);
+    await page.locator("#contractSearch").fill(smokeStamp);
+    await expect(page.locator("#contractSummary")).toContainText(`搜索「${smokeStamp}」`);
+    await expect(page.locator("#contractTable tr[data-id]")).toHaveCount(2);
+
+    const rowIds = [active.id, draft.id];
+    const wrap = page.locator("#view-contracts .table-wrap");
+    for (const width of [900, 1024]) {
+      await page.setViewportSize({ width, height: 960 });
+      await assertActionButtonsVisible(page, rowIds, `smoke default ${width}`, ["start", "end"]);
+    }
+
+    await page.setViewportSize({ width: 900, height: 960 });
+    await wrap.evaluate((element) => { element.scrollLeft = 0; });
+    const dialog = await openColumnSettings(page);
+    await dialog.locator('[data-column-key="monthly_rent"]').check();
+    await dialog.getByRole("button", { name: "完成" }).click();
+    await expect(dialog).toBeHidden();
+    await expect(header(page, "月租金（元）")).toBeVisible();
+    await assertActionButtonsVisible(page, rowIds, "smoke dynamic 900", ["start", "end"]);
+
+    const restoreDialog = await openColumnSettings(page);
+    await restoreDialog.locator("#restoreLedgerColumnsBtn").click();
+    await expect(header(page, "月租金（元）")).toHaveCount(0);
+    await restoreDialog.getByRole("button", { name: "完成" }).click();
+    await expect(restoreDialog).toBeHidden();
+  } finally {
+    try {
+      const dialog = await openColumnSettings(page);
+      await dialog.locator("#restoreLedgerColumnsBtn").click();
+      await expect(header(page, "月租金（元）")).toHaveCount(0);
+      await dialog.getByRole("button", { name: "完成" }).click();
+      await expect(dialog).toBeHidden();
+    } catch {
+      // 默认列已恢复或界面未进入台账时无需重复恢复。
+    }
+    await page.locator("#contractSearch").fill("");
+    await resetViewportAndScroll(page);
+    await cleanupSeededEntities(page, app, createdContracts, createdPartyIds, cleanupErrors);
+  }
 });

@@ -116,7 +116,7 @@ test("smokeSelectionConfig 的 grep 按文件限定并纳入条目 titleRegex", 
   );
   assert.ok(!config.grep.test(" webkit contract-flow.spec.ts 场景 A：合同主流程 没有标签"));
   assert.ok(!config.grep.test(" webkit not-listed.spec.ts 场景 A：合同主流程 @smoke 某标题"));
-  assert.equal(list.entries.some((entry) => entry.titleRegex !== undefined), false);
+  assert.equal(list.entries.some((entry) => entry.titleRegex !== undefined), true);
 
   const withTitle = smokeSelectionConfig({
     schemaVersion: 1,
@@ -161,5 +161,5 @@ test("Playwright 实际列出的核心冒烟用例数 ≤ MAX_SMOKE_TESTS", () =
   for (const suite of report.suites ?? []) walk(suite);
   assert.ok(count > 0, "Playwright 没有列出任何核心冒烟用例");
   assert.ok(count <= MAX_SMOKE_TESTS, `核心冒烟用例数 ${count} 超过预算 ${MAX_SMOKE_TESTS}`);
-  assert.equal(count, 8);
+  assert.equal(count, 9);
 });

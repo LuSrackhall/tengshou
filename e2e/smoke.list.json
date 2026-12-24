@@ -5,6 +5,7 @@
     { "file": "tests/contract-flow.spec.ts" },
     { "file": "tests/workbench-home.spec.ts" },
     { "file": "tests/payments-receipts.spec.ts" },
-    { "file": "tests/contract-lifecycle.spec.ts" }
+    { "file": "tests/contract-lifecycle.spec.ts" },
+    { "file": "tests/contract-ledger-columns.spec.ts", "titleRegex": "窄视口下操作列按钮不半裁切且删除可点击" }
   ]
 }

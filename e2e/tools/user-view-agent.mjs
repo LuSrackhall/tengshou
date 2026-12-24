@@ -11,6 +11,9 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
+import { collectPanelText, stepHistoryMessage } from "./user-view-panel-text.mjs";
+export { stepHistoryMessage };
+
 const TOOL_DIR = path.dirname(fileURLToPath(import.meta.url));
 export const REPO_ROOT = path.resolve(TOOL_DIR, "../..");
 export const MAX_STEPS_LIMIT = 100;
@@ -49,7 +52,8 @@ export function buildSystemPrompt({ scenario, visitCount = 0, journal = "" } = {
     '{"action":"click","x":<数字>,"y":<数字>} 点击屏幕坐标',
     '{"action":"type","text":"<文字>"} 向当前焦点输入文字',
     '{"action":"key","key":"<按键>"} 按一个键，如 Enter、Tab、Escape',
-    '{"action":"scroll","dy":<数字>} 滚动页面，正数向下',
+    '{"action":"scroll","dy":<数字>} 在当前鼠标位置滚动，正数向下（弹窗打开时滚的是弹窗内部区域，不是页面整体）',
+    '滚动提示：滚动发生在当前鼠标所在位置；弹窗打开时如需滚动表单，请先移动鼠标到弹窗中部，固定底栏按钮（如取消、保存）不随弹窗内容滚动。',
     '{"action":"finish","summary":"<一句话总结>","findings":[{"title":"<标题>","severity":"high|medium|low","area":"<区域>","description":"<你做了什么>","expected":"<你本以为会怎样>","actual":"<你实际看到什么>","evidence":"<证据截图>"}],"design_questions":[{"title":"<设计/体验质疑标题>","why":"<为什么>","steps":"<步骤>","repro":"<复现>"}],"design_conclusion":{"verdict":"reasonable|questionable|unreasonable|not_evaluated","complexity":"simple|acceptable|complex|not_evaluated","reason":"<原因>"}} 结束探索并汇报发现（没有发现就给空数组）',
     "",
     "description 写你做了什么；expected 写你本以为会发生什么；actual 写你实际看到什么；evidence 写证据（截图文件名）。",
@@ -304,10 +308,6 @@ export function buildRequestMessages({ systemPrompt, history = [], step, panelTe
   return [{ role: "system", content: systemPrompt }, ...history, buildStepUserMessage(step, panelText, screenshotDataUrl)];
 }
 
-export function stepHistoryMessage(step, panelText = "") {
-  return { role: "user", content: `第 ${step} 步的屏幕截图已省略（页面文字：${String(panelText).slice(0, 500)}）。请返回恰好一个 JSON 动作。` };
-}
-
 export function isRetryableGatewayError(error) {
   if (Number.isInteger(error?.status)) return error.status >= 500 || error.status === 429;
   return ["TimeoutError", "AbortError", "TypeError"].includes(error?.name);
@@ -509,9 +509,8 @@ export async function runAgent(env = process.env) {
       const shot = await page.screenshot({ type: "png" });
       await writeFile(path.join(outDir, screenshot), shot);
       let panelText = "";
-      try {
-        panelText = (await page.locator("body").innerText()).replace(/\s+/g, " ").slice(0, 2000);
-      } catch { /* 页面可能尚未渲染出文本 */ }
+      let hasDialog = false;
+      try { ({ text: panelText, hasDialog } = await collectPanelText(page)); } catch { /* 页面可能尚未渲染出文本 */ }
       const dataUrl = `data:image/png;base64,${shot.toString("base64")}`;
       const messages = buildRequestMessages({ systemPrompt, history, step, panelText, screenshotDataUrl: dataUrl });
       let raw;
@@ -524,7 +523,7 @@ export async function runAgent(env = process.env) {
         history.push({ role: "user", content: `第 ${step} 步的模型请求失败，已跳过该步：${error.message}` });
         continue;
       }
-      history.push(stepHistoryMessage(step, panelText));
+      history.push(stepHistoryMessage(step, panelText, { hasDialog }));
       history.push({ role: "assistant", content: raw });
 
       let action;

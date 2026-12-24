@@ -10,6 +10,7 @@ import type { AppHandle } from "./support/app";
 import { shot, trackConsoleErrors } from "./support/ui";
 import {
   assertActionButtonsVisible,
+  assertGearInsideThead,
   cleanupSeededEntities,
   resetViewportAndScroll,
 } from "./support/contract-action-layout";
@@ -199,19 +200,7 @@ test.describe("合同台账列设置", () => {
           page.locator("#contractTable thead th:last-child #ledgerColumnsBtn"),
         ).toHaveCount(1);
         await expect(page.locator(".ledger-meta #ledgerColumnsBtn")).toHaveCount(0);
-        const buttonBox = await settingsBtn.boundingBox();
-        const theadBox = await page.locator("#contractTable thead").boundingBox();
-        expect(buttonBox).not.toBeNull();
-        expect(theadBox).not.toBeNull();
-        expect(buttonBox!.y).toBeGreaterThanOrEqual(theadBox!.y);
-        expect(buttonBox!.y + buttonBox!.height).toBeLessThanOrEqual(
-          theadBox!.y + theadBox!.height,
-        );
-        expect(buttonBox!.x).toBeGreaterThanOrEqual(theadBox!.x);
-        expect(buttonBox!.x + buttonBox!.width).toBeLessThanOrEqual(
-          theadBox!.x + theadBox!.width,
-        );
-        expect(buttonBox!.x).toBeGreaterThan(theadBox!.x + theadBox!.width / 2);
+        await assertGearInsideThead(page, "列设置入口在表头最右侧可发现");
       });
 
       await test.step("12 个租赁字段下默认只显示关键列", async () => {

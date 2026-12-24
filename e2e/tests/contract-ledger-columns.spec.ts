@@ -122,7 +122,7 @@ async function openLedger(page: Page, app: AppHandle): Promise<void> {
 }
 
 async function openColumnSettings(page: Page): Promise<Locator> {
-  await page.locator("#ledgerColumnsBtn").click();
+  await page.locator("#contractTable thead #ledgerColumnsBtn").click();
   const dialog = page
     .getByRole("dialog")
     .filter({ has: page.getByRole("heading", { name: "台账列设置" }) });
@@ -179,6 +179,32 @@ test.describe("合同台账列设置", () => {
       createdContracts.push(expiring.id);
 
       await openLedger(page, app);
+
+      await test.step("列设置入口在表头最右侧可发现", async () => {
+        const settingsBtn = page.locator("#contractTable thead #ledgerColumnsBtn");
+        await expect(settingsBtn).toHaveCount(1);
+        await expect(settingsBtn).toBeVisible();
+        await expect(settingsBtn.locator("svg")).toHaveCount(1);
+        await expect(settingsBtn).toHaveAttribute("aria-label", "列设置");
+        await expect(settingsBtn).toHaveAttribute("title", "列设置");
+        await expect(
+          page.locator("#contractTable thead th:last-child #ledgerColumnsBtn"),
+        ).toHaveCount(1);
+        await expect(page.locator(".ledger-meta #ledgerColumnsBtn")).toHaveCount(0);
+        const buttonBox = await settingsBtn.boundingBox();
+        const theadBox = await page.locator("#contractTable thead").boundingBox();
+        expect(buttonBox).not.toBeNull();
+        expect(theadBox).not.toBeNull();
+        expect(buttonBox!.y).toBeGreaterThanOrEqual(theadBox!.y);
+        expect(buttonBox!.y + buttonBox!.height).toBeLessThanOrEqual(
+          theadBox!.y + theadBox!.height,
+        );
+        expect(buttonBox!.x).toBeGreaterThanOrEqual(theadBox!.x);
+        expect(buttonBox!.x + buttonBox!.width).toBeLessThanOrEqual(
+          theadBox!.x + theadBox!.width,
+        );
+        expect(buttonBox!.x).toBeGreaterThan(theadBox!.x + theadBox!.width / 2);
+      });
 
       await test.step("12 个租赁字段下默认只显示关键列", async () => {
         for (const column of KEY_COLUMNS) {

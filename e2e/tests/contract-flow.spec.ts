@@ -225,6 +225,8 @@ test.describe("场景 A：合同主流程", { tag: "@smoke" }, () => {
         `#contractTable tr[data-id]:has-text("${contractTitle}")`,
       );
       await expect(contractRow).toBeVisible();
+      await expect(page.locator("#contractTable thead #ledgerColumnsBtn")).toBeVisible();
+      await expect(page.locator("#contractTable thead #ledgerColumnsBtn svg")).toHaveCount(1);
       contractId = (await contractRow.getAttribute("data-id")) ?? "";
       expect(contractId).not.toBe("");
       const detail = (await (

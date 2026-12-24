@@ -120,10 +120,9 @@ button:disabled { opacity: .55; cursor: not-allowed; }
 .ledger-column-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 10px 16px; }
 .ledger-column-hint { margin: 10px 0 0; color: var(--warn); font-size: 13px; }
 
-/* 合同台账摘要行：左侧统计、右侧「列设置」，避免工具栏再挤出一行。 */
+/* 合同台账摘要行：只留统计。 */
 .ledger-meta { display: flex; align-items: center; gap: 12px; margin: 2px 0 12px; }
 .ledger-meta .summary { margin: 0; flex: 1; }
-.ledger-meta button { min-height: 32px; padding: 4px 12px; font-size: 13px; }
 
 /* 合同台账（te-iuns4）：默认 10 个关键列 + 行操作在 1440 宽屏内放下；动态列
    由列设置按需开启。表格略紧凑但保留全部关键信息，相对方名称允许换行，
@@ -136,6 +135,10 @@ button:disabled { opacity: .55; cursor: not-allowed; }
 #contractTable td.status-cell { white-space: normal; }
 #contractTable .actions { gap: 4px; }
 #contractTable .actions button { min-height: 28px; padding: 3px 6px; font-size: 12.5px; }
+#contractTable thead th.ledger-columns-th { width: 1%; padding: 0 2px; text-align: right; }
+.ledger-columns-btn { position: absolute; top: 50%; right: 0; transform: translateY(-50%); min-height: 24px; padding: 2px 4px; border: 0; background: transparent; color: var(--muted); }
+.ledger-columns-btn:hover { color: var(--ink); }
+.ledger-columns-btn svg { display: block; width: 16px; height: 16px; }
 .data-table { width: 100%; border-collapse: collapse; font-size: 14px; min-width: 760px; }
 .data-table th, .data-table td { padding: 10px 12px; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; white-space: nowrap; }
 .data-table thead th { position: sticky; top: 0; background: var(--card); color: var(--muted); font-size: 12.5px; letter-spacing: .04em; z-index: 1; }

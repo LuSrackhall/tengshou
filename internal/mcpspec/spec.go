@@ -12,9 +12,9 @@ package mcpspec
 const (
 	// ReadToolCount is the number of read-only tools (including generation
 	// preflight, generated-document queries, property archive reads, payment
-	// queries, the termination settlement preview, and the billing rule /
-	// contract billing / bill queries).
-	ReadToolCount = 21
+	// queries, the termination settlement preview, the billing rule /
+	// contract billing / bill queries, and the asset revenue query).
+	ReadToolCount = 22
 	// WriteToolCount is the number of write tools (create/delete a field,
 	// create party and contract draft, generate a contract PDF, import a
 	// template, terminate or renew a contract, update/delete party and asset

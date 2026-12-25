@@ -262,6 +262,7 @@ func (s *Server) routes() {
 	m.HandleFunc("PUT /app/api/v1/parties/{id}", s.handleAppSaveParty)
 	m.HandleFunc("DELETE /app/api/v1/parties/{id}", s.handleAppDeleteParty)
 	m.HandleFunc("GET /app/api/v1/assets", s.handleAppListAssets)
+	m.HandleFunc("GET /app/api/v1/asset-revenue", s.handleAppListAssetRevenue)
 	m.HandleFunc("POST /app/api/v1/assets", s.handleAppSaveAsset)
 	m.HandleFunc("GET /app/api/v1/assets/{id}", s.handleAppGetAsset)
 	m.HandleFunc("PUT /app/api/v1/assets/{id}", s.handleAppSaveAsset)

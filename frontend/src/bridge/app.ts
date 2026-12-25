@@ -63,6 +63,7 @@ export interface BatchGenerateOptions {
 /** app.js → Vue：台账岛注册的只读视图（模板页批量生成按钮使用）。 */
 export interface LedgerBridge {
   currentContracts(): Contract[];
+  fetchFilteredContracts?(): Promise<Contract[]>;
 }
 
 declare global {

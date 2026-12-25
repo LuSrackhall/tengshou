@@ -13,29 +13,22 @@
 // 合同表单内渲染。合同详情里的生成面板与批量生成对话框由本域 Vue 组件渲染
 // （模板页的「批量生成 / 整改重出」也经 tengshou:open-batch-generate 落到
 // 这里）；外部写入经 shell/realtime.ts 派发的 tengshou:data-changed 到达后重取。
-import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
+import { computed, onBeforeUnmount, onMounted, ref } from "vue";
 import {
   deleteContract as deleteContractRequest,
   downloadExcelLedger,
   downloadExcelTemplate,
-  getBootstrap,
   getContract,
   getRenewalDraft,
-  listAssets,
-  listContracts,
-  listFields,
-  listParties,
 } from "../../api/endpoints";
 import type {
   Asset,
   Bootstrap,
   Contract,
   ContractDetail,
-  ContractStatus,
   FieldDefinition,
   Party,
   RenewalDraft,
-  YearCount,
 } from "../../api/types";
 import {
   errorMessage,
@@ -51,6 +44,7 @@ import {
   type LedgerBridge,
   type PartyRef,
 } from "../../bridge/app";
+import ListPagination from "../common/ListPagination.vue";
 import SignatureDialog from "../signatures/SignatureDialog.vue";
 import { useSignatureDialog } from "../signatures/useSignatureDialog";
 import BatchGenerateDialog from "./BatchGenerateDialog.vue";
@@ -60,9 +54,8 @@ import LedgerColumnsDialog from "./LedgerColumnsDialog.vue";
 import TerminateContractDialog from "./TerminateContractDialog.vue";
 import { saveDownloadedFile } from "./download";
 import { statusLabel } from "./format";
+import { useContractListQuery } from "./useContractListQuery";
 import { useLedgerColumns } from "./useLedgerColumns";
-
-type StatusFilter = "" | ContractStatus;
 
 interface FormRequest {
   key: number;
@@ -90,15 +83,6 @@ const partyFields = ref<FieldDefinition[]>([]);
 const assetFields = ref<FieldDefinition[]>([]);
 const parties = ref<Party[]>([]);
 const assets = ref<Asset[]>([]);
-const contracts = ref<Contract[]>([]);
-const total = ref(0);
-const years = ref<YearCount[]>([]);
-const year = ref("");
-const statusFilter = ref<StatusFilter>("");
-const search = ref("");
-const activeQuery = ref("");
-const loaded = ref(false);
-const selectedIds = ref<string[]>([]);
 const formRequest = ref<FormRequest | null>(null);
 const batchRequest = ref<{ key: number; options: BatchGenerateOptions } | null>(null);
 const terminateRequest = ref<{ key: number; contract: Contract } | null>(null);
@@ -108,13 +92,9 @@ const {
   close: closeSignature,
 } = useSignatureDialog();
 
-let yearInitialized = false;
 let formSeq = 0;
 let batchSeq = 0;
 let terminateSeq = 0;
-let loadSeq = 0;
-let searchTimer: ReturnType<typeof setTimeout> | undefined;
-let reloadTimer: ReturnType<typeof setTimeout> | undefined;
 let unsubData: (() => void) | null = null;
 let unsubOpenForm: (() => void) | null = null;
 let unsubBatch: (() => void) | null = null;
@@ -129,6 +109,26 @@ const {
   updateSelected: updateLedgerColumns,
   restoreDefaults: restoreLedgerColumns,
 } = useLedgerColumns(fields);
+const {
+  contracts,
+  total,
+  year,
+  statusFilter,
+  search,
+  activeQuery,
+  loaded,
+  selectedIds,
+  yearOptions,
+  page,
+  totalPages,
+  reload,
+  scheduleReload,
+  refreshParties,
+  onPageChange,
+  onFilterChange,
+  fetchFilteredContracts,
+  dispose,
+} = useContractListQuery({ bootstrap, fields, partyFields, assetFields, parties, assets });
 
 const reminders = computed(() => {
   let soon = 0;
@@ -152,18 +152,6 @@ const summary = computed(
     (activeQuery.value ? ` · 搜索「${activeQuery.value}」` : ""),
 );
 
-const yearOptions = computed(() => {
-  const options = years.value.map((item) => ({
-    value: String(item.year),
-    label: `${item.year} 年（${item.count} 份）`,
-  }));
-  if (!options.length && bootstrap.value) {
-    const current = bootstrap.value.current_year;
-    options.push({ value: String(current), label: `${current} 年` });
-  }
-  return options;
-});
-
 const visibleIds = computed(() => contracts.value.map((contract) => contract.id));
 const batchLabel = computed(() =>
   selectedIds.value.length
@@ -177,111 +165,10 @@ const currentYear = computed(() =>
   bootstrap.value ? bootstrap.value.current_year : null,
 );
 
-const ledgerBridge: LedgerBridge = {
+const ledgerBridge: LedgerBridge & { fetchFilteredContracts?: () => Promise<Contract[]> } = {
   currentContracts: () => contracts.value.slice(),
+  fetchFilteredContracts,
 };
-
-function defaultYear(boot: Bootstrap): string {
-  const list = boot.years ?? [];
-  const hasCurrent = list.some((item) => item.year === boot.current_year);
-  if (hasCurrent) {
-    return String(boot.current_year);
-  }
-  return list.length ? String(list[0]?.year ?? "") : "";
-}
-
-function buildQuery(): Parameters<typeof listContracts>[0] {
-  const query: Parameters<typeof listContracts>[0] = { limit: 500 };
-  if (year.value) {
-    query.year = Number(year.value);
-  }
-  if (statusFilter.value) {
-    query.status = statusFilter.value;
-  }
-  if (activeQuery.value) {
-    query.q = activeQuery.value;
-  }
-  return query;
-}
-
-async function reload(includeMeta: boolean): Promise<void> {
-  const seq = ++loadSeq;
-  try {
-    if (includeMeta) {
-      const [boot, fieldData, partyData, assetData] = await Promise.all([
-        getBootstrap(),
-        listFields({ archived: "1" }),
-        listParties({ limit: 500 }),
-        listAssets({ limit: 500 }),
-      ]);
-      if (seq !== loadSeq) {
-        return;
-      }
-      bootstrap.value = boot;
-      fields.value = (fieldData.contract ?? []).filter((field) => !field.archived);
-      partyFields.value = (fieldData.party ?? []).filter((field) => !field.archived);
-      assetFields.value = (fieldData.asset ?? []).filter((field) => !field.archived);
-      parties.value = partyData.items ?? [];
-      assets.value = assetData.items ?? [];
-      years.value = boot.years ?? [];
-      if (!yearInitialized) {
-        year.value = defaultYear(boot);
-        yearInitialized = true;
-      } else if (
-        year.value &&
-        !years.value.some((item) => String(item.year) === year.value)
-      ) {
-        year.value = "";
-      }
-    }
-    const data = await listContracts(buildQuery());
-    if (seq !== loadSeq) {
-      return;
-    }
-    contracts.value = data.items ?? [];
-    total.value = data.total ?? 0;
-    const visible = new Set(contracts.value.map((contract) => contract.id));
-    selectedIds.value = selectedIds.value.filter((id) => visible.has(id));
-    loaded.value = true;
-  } catch (error) {
-    if (seq !== loadSeq) {
-      return;
-    }
-    loaded.value = true;
-    toast(errorMessage(error), true);
-  }
-}
-
-function scheduleReload(delay: number): void {
-  if (reloadTimer !== undefined) {
-    clearTimeout(reloadTimer);
-  }
-  reloadTimer = setTimeout(() => {
-    reloadTimer = undefined;
-    void reload(true);
-  }, delay);
-}
-
-/** 相对方增改只影响台账的名称列与新建表单的 datalist：单独重取即可。 */
-async function refreshParties(): Promise<void> {
-  try {
-    const data = await listParties({ limit: 500 });
-    parties.value = data.items ?? [];
-  } catch {
-    /* transient: keep the previous list */
-  }
-}
-
-watch(search, () => {
-  if (searchTimer !== undefined) {
-    clearTimeout(searchTimer);
-  }
-  searchTimer = setTimeout(() => {
-    searchTimer = undefined;
-    activeQuery.value = search.value.trim();
-    void reload(false);
-  }, 250);
-});
 
 function isSelected(id: string): boolean {
   return selectedIds.value.includes(id);
@@ -480,21 +367,14 @@ onBeforeUnmount(() => {
   unsubOpenForm = null;
   unsubBatch?.();
   unsubBatch = null;
-  if (searchTimer !== undefined) {
-    clearTimeout(searchTimer);
-    searchTimer = undefined;
-  }
-  if (reloadTimer !== undefined) {
-    clearTimeout(reloadTimer);
-    reloadTimer = undefined;
-  }
+  dispose();
 });
 </script>
 
 <template>
   <div class="toolbar">
     <label class="inline">年度
-      <select id="yearSelect" v-model="year" @change="reload(false)">
+      <select id="yearSelect" v-model="year" @change="onFilterChange">
         <option value="">全部年度（跨年查询）</option>
         <option v-for="option in yearOptions" :key="option.value" :value="option.value">
           {{ option.label }}
@@ -508,7 +388,7 @@ onBeforeUnmount(() => {
       placeholder="搜索编号 / 名称 / 相对方 / 资产"
       autocomplete="off"
     >
-    <select id="statusFilter" v-model="statusFilter" aria-label="合同状态" @change="reload(false)">
+    <select id="statusFilter" v-model="statusFilter" aria-label="合同状态" @change="onFilterChange">
       <option value="">全部状态</option>
       <option value="draft">草稿</option>
       <option value="active">生效</option>
@@ -542,6 +422,7 @@ onBeforeUnmount(() => {
     @terminate="openTerminate"
     @column-settings="openLedgerColumns"
   />
+  <ListPagination :page="page" :total-pages="totalPages" :total="total" @update:page="onPageChange" />
   <ContractFormModal
     v-if="formRequest"
     :key="formRequest.key"

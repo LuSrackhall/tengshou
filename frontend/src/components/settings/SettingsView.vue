@@ -32,6 +32,7 @@ import {
   setAgentActivityAnimationsEnabled,
 } from "../../shell/agent-activity";
 import { MCP_ACTOR, fmtDate } from "../../ui/format";
+import BillingRulesPanel from "./BillingRulesPanel.vue";
 import ConverterPanel from "./ConverterPanel.vue";
 import MCPAccessPanel from "./MCPAccessPanel.vue";
 
@@ -193,6 +194,7 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
+  <BillingRulesPanel />
   <div class="toolbar">
     <span id="mcpStatusSummary" class="summary-inline">
       <template v-if="status">

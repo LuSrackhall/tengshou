@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"database/sql"
 	"fmt"
 	"math"
 	"strings"
@@ -66,9 +67,6 @@ func (s *Service) TerminateContract(ctx context.Context, id string, in Terminati
 		return model.Contract{}, err
 	}
 	contract.TerminationReceivable = &receivable
-	if err := s.st.PutContract(ctx, &contract); err != nil {
-		return model.Contract{}, err
-	}
 	summary := fmt.Sprintf("终止合同 %s「%s」（%s：%s）", contract.ContractNo,
 		contract.Title, TerminationReasonLabel(reason), date)
 	if contract.TerminationNote != "" {
@@ -77,8 +75,32 @@ func (s *Service) TerminateContract(ctx context.Context, id string, in Terminati
 	if contract.PricingMode == model.PricingModeAssets {
 		summary += fmt.Sprintf("；结算应收 %s 元", formatMoneyValue(receivable))
 	}
-	s.logChange(ctx, model.ChangeEntityContract, contract.ID, model.ChangeActionUpdate,
-		summary, s.diffContract(ctx, &before, &contract))
+	diff := s.diffContract(ctx, &before, &contract)
+	// 合同终止落库、变更记录与退租末期账单在同一事务内提交：若已配置有效计费
+	// 规则（rate_cents > 0）且末期账单生成失败，终止整体回滚，不半成功提交。
+	// 未配置有效单价的历史合同保持原有终止流程不变（REQ-018 回归基线）。
+	_, err = s.txExec(ctx, func(conn *sql.Conn) (any, error) {
+		if err := updateContractRowTx(ctx, conn, &contract); err != nil {
+			return nil, err
+		}
+		if err := appendChangeLogTx(ctx, conn, s.newChangeLog(ctx,
+			model.ChangeEntityContract, contract.ID, model.ChangeActionUpdate,
+			summary, diff)); err != nil {
+			return nil, err
+		}
+		if _, err := s.generateTerminationBillTx(ctx, conn, contract); err != nil {
+			return nil, fmt.Errorf("生成退租末期账单失败: %w", err)
+		}
+		return nil, nil
+	})
+	if err != nil {
+		return model.Contract{}, err
+	}
+	contract.UpdatedAt = model.Now().UTC()
+	stored, err := s.rd.GetContract(ctx, contract.ID)
+	if err == nil {
+		return stored, nil
+	}
 	return contract, nil
 }
 

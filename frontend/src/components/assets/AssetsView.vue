@@ -29,6 +29,8 @@ import {
   toast,
 } from "../../bridge/app";
 import { daysUrgency } from "../../ui/format";
+import { useListPagination } from "../../composables/useListPagination";
+import ListPagination from "../common/ListPagination.vue";
 import AssetFormModal from "./AssetFormModal.vue";
 import { toggleAssetInput } from "./form";
 import {
@@ -56,6 +58,7 @@ const leaseStatus = ref<AssetLeaseStatusFilter | "">("");
 const loaded = ref(false);
 const formOpen = ref(false);
 const editingAsset = ref<Asset | null>(null);
+const { page, totalPages, windowQuery, resetPage, goToPage, normalizeAfterFetch } = useListPagination(total);
 
 let loadSeq = 0;
 let reloadTimer: ReturnType<typeof setTimeout> | undefined;
@@ -95,7 +98,7 @@ const emptyText = computed(() =>
 
 async function fetchData(): Promise<void> {
   const seq = ++loadSeq;
-  const query: AssetsQuery = { limit: 500 };
+  const query: AssetsQuery = { ...windowQuery.value };
   const keyword = search.value.trim();
   if (keyword) {
     query.q = keyword;
@@ -119,6 +122,10 @@ async function fetchData(): Promise<void> {
     fields.value = fieldData.items ?? [];
     activeQuery.value = keyword;
     loaded.value = true;
+    if (normalizeAfterFetch()) {
+      void fetchData();
+      return;
+    }
   } catch (error) {
     if (seq !== loadSeq) {
       return;
@@ -139,8 +146,14 @@ function scheduleFetch(delay: number): void {
 }
 
 watch([search, status, leaseStatus], () => {
+  if (page.value !== 1) resetPage();
   scheduleFetch(250);
 });
+
+function onPageChange(p: number): void {
+  goToPage(p);
+  scheduleFetch(0);
+}
 
 function openCreate(): void {
   editingAsset.value = null;
@@ -295,6 +308,7 @@ onBeforeUnmount(() => {
       </template>
     </table>
   </div>
+  <ListPagination :page="page" :total-pages="totalPages" :total="total" @update:page="onPageChange" />
   <AssetFormModal
     v-if="formOpen"
     :asset="editingAsset"

@@ -22,7 +22,7 @@ export function useListPagination(total: Ref<number>): {
   goToPage: (next: number) => void;
   prevPage: () => void;
   nextPage: () => void;
-  normalizeAfterFetch: () => boolean;
+  normalizeAfterFetch: (requestedLimit?: number) => boolean;
 } {
   const page: Ref<number> = ref(1);
   const totalPages = computed(() => computeTotalPages(total.value, LIST_PAGE_SIZE));
@@ -60,7 +60,7 @@ export function useListPagination(total: Ref<number>): {
     goToPage(page.value + 1);
   }
 
-  function normalizeAfterFetch(): boolean {
+  function normalizeAfterFetch(requestedLimit?: number): boolean {
     if (total.value > 0 && page.value > totalPages.value) {
       page.value = totalPages.value;
       return true;
@@ -68,6 +68,15 @@ export function useListPagination(total: Ref<number>): {
     if (total.value === 0 && page.value !== 1) {
       page.value = 1;
       return false;
+    }
+    // 筛选跨过 500 阈值时首次请求仍按旧 total 选 limit；total 更新后重取一次对齐窗口。
+    if (
+      requestedLimit !== undefined &&
+      page.value === 1 &&
+      ((total.value > LEGACY_UNPAGED_LIMIT && requestedLimit !== LIST_PAGE_SIZE) ||
+        (total.value <= LEGACY_UNPAGED_LIMIT && requestedLimit !== LEGACY_UNPAGED_LIMIT))
+    ) {
+      return true;
     }
     return false;
   }

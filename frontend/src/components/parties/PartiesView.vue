@@ -51,10 +51,11 @@ const summary = computed(
 async function fetchData(): Promise<void> {
   const seq = ++loadSeq;
   const query = search.value.trim();
+  const listQuery = { ...windowQuery.value, ...(query ? { q: query } : {}) };
   try {
     const [fieldData, partyData] = await Promise.all([
       listFields({ archived: "1" }),
-      listParties({ ...windowQuery.value, ...(query ? { q: query } : {}) }),
+      listParties(listQuery),
     ]);
     if (seq !== loadSeq) {
       return;
@@ -64,7 +65,7 @@ async function fetchData(): Promise<void> {
     total.value = partyData.total ?? 0;
     activeQuery.value = query;
     loaded.value = true;
-    if (normalizeAfterFetch()) {
+    if (normalizeAfterFetch(listQuery.limit)) {
       void fetchData();
       return;
     }

@@ -110,8 +110,9 @@ function buildQuery(): PaymentQuery {
 
 async function fetchData(): Promise<void> {
   const seq = ++loadSeq;
+  const query = buildQuery();
   try {
-    const data = await listPayments(buildQuery());
+    const data = await listPayments(query);
     if (seq !== loadSeq) {
       return;
     }
@@ -119,7 +120,7 @@ async function fetchData(): Promise<void> {
     total.value = data.total ?? payments.value.length;
     amountTotal.value = data.amount_total ?? 0;
     loaded.value = true;
-    if (normalizeAfterFetch()) {
+    if (normalizeAfterFetch(query.limit)) {
       void fetchData();
       return;
     }

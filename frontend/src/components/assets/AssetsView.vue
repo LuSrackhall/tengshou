@@ -122,7 +122,7 @@ async function fetchData(): Promise<void> {
     fields.value = fieldData.items ?? [];
     activeQuery.value = keyword;
     loaded.value = true;
-    if (normalizeAfterFetch()) {
+    if (normalizeAfterFetch(query.limit)) {
       void fetchData();
       return;
     }

@@ -76,8 +76,8 @@ export function useContractListQuery(options: ContractListQueryOptions) {
     return list;
   });
 
-  function buildQuery(): Parameters<typeof listContracts>[0] {
-    const query: Parameters<typeof listContracts>[0] = { ...windowQuery.value };
+  function buildQuery(): NonNullable<Parameters<typeof listContracts>[0]> {
+    const query: NonNullable<Parameters<typeof listContracts>[0]> = { ...windowQuery.value };
     if (year.value) {
       query.year = Number(year.value);
     }
@@ -123,7 +123,8 @@ export function useContractListQuery(options: ContractListQueryOptions) {
           }
         }
       }
-      const data = await listContracts(buildQuery());
+      const query = buildQuery();
+      const data = await listContracts(query);
       if (seq !== loadSeq) {
         return;
       }
@@ -132,7 +133,7 @@ export function useContractListQuery(options: ContractListQueryOptions) {
       const visible = new Set(contracts.value.map((contract) => contract.id));
       selectedIds.value = selectedIds.value.filter((id) => visible.has(id));
       loaded.value = true;
-      if (normalizeAfterFetch()) {
+      if (normalizeAfterFetch(query.limit)) {
         void reload(false);
         return;
       }

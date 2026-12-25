@@ -202,7 +202,9 @@ func toolDefinitions() []toolDefinition {
 	}
 	definitions = append(definitions, batch1ToolDefinitions()...)
 	definitions = append(definitions, paymentsToolDefinitions()...)
-	return append(definitions, billingToolDefinitions()...)
+	definitions = append(definitions, billingToolDefinitions()...)
+	definitions = append(definitions, assetRevenueToolDefinitions()...)
+	return definitions
 }
 
 func readTool(name, title, description string, schema map[string]any) toolDefinition {
@@ -394,6 +396,8 @@ func (s *Server) executeTool(ctx context.Context, name string, args json.RawMess
 		raw, err = s.toolGenerateBills(ctx, args)
 	case toolVoidBill:
 		raw, err = s.toolVoidBill(ctx, args)
+	case toolListAssetRevenue:
+		raw, err = s.toolListAssetRevenue(ctx, args)
 	default:
 		err = fmt.Errorf("未知工具 %q", name)
 	}

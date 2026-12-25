@@ -253,7 +253,7 @@ CI 的 tag 发布任务用同一工具打包，并在发布前断言 zip 内容�
 ## 工具清单
 
 工具 schema 由 MCP `tools/list` 直接提供（JSON Schema，`additionalProperties:
-false`）。共 38 个：21 个只读、17 个写；其中终止合同、删除字段、删除相对方、
+false`）。共 39 个：22 个只读、17 个写；其中终止合同、删除字段、删除相对方、
 删除房产、作废收据、作废账单 6 个破坏性写工具标注 `destructiveHint=true`，其余写工具标注
 `readOnlyHint=false, destructiveHint=false`。
 
@@ -275,6 +275,7 @@ false`）。共 38 个：21 个只读、17 个写；其中终止合同、删除�
 | `tengshou_preflight_generation` | `template_id`、`contract_id` | 生成前只读预检：`ready`、`issues`、`warnings`、`preview_sha256`、`signatures`、`previous_documents` |
 | `tengshou_list_assets` | `q`、`limit`、`offset` | 资产档案列表：名称 / 地址 / 房号搜索，含启用、租赁状态与字段值 `data`（地址、房号、面积、备注等普通字段都在 `data` 中） |
 | `tengshou_get_asset` | `id` | 单个资产档案（含 `data`） |
+| `tengshou_list_asset_revenue` | `q`、`asset_id`、`year`、`lease_start`、`lease_end`、`status`、`lease_status`、`limit`、`offset`、`ranking_limit` | 资产收益明细（合同口径）：按资产聚合 `contract_assets.amount` 签约应收快照的累计签约应收（整数分与元文本）、当前在租合同数、最近租期与来源合同号、无快照标记，支持筛选与排行 |
 | `tengshou_list_payments` | `contract_id`、`category`、`direction`、`date_from`、`date_to`、`q`、`include_voided`、`limit`、`offset` | 收款 / 退款收据列表（最新在前）：收据号、方向、科目、日期、金额、方式、作废标记与关联原收据；默认不含作废，`include_voided=true` 时一并返回 |
 | `tengshou_get_contract_settlement` | `contract_id`、`terminated_on` | 终止前结算预览：截至终止日应收、净收、应补缴 `outstanding`、应退 `refund_due`、押金已收与是否结清；与终止时留存的结算金额同一口径 |
 | `tengshou_get_billing_rules` | 无 | 全局默认计费规则（7 项可配置枚举 + 默认单价 `rate_cents` 整数分）与来源 `source`（global / builtin） |

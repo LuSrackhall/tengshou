@@ -22,6 +22,7 @@ import {
   switchTab,
   toast,
 } from "../../bridge/app";
+import TruncationNotice from "../common/TruncationNotice.vue";
 import DashboardSummary from "./DashboardSummary.vue";
 import DashboardTable from "./DashboardTable.vue";
 
@@ -238,6 +239,7 @@ onBeforeUnmount(() => {
     <span class="spacer"></span>
     <span id="dashboardTotal" class="muted">{{ loaded ? `共 ${total} 份合同` : "" }}</span>
   </div>
+  <TruncationNotice v-if="loaded" :total="total" :loaded="items.length" />
   <DashboardSummary
     v-if="summary"
     :summary="summary"

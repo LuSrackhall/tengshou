@@ -14,6 +14,8 @@ import type {
   PaymentView,
 } from "../../api/types";
 import { errorMessage, subscribeOpenNewPayment, toast } from "../../bridge/app";
+import { useListPagination } from "../../composables/useListPagination";
+import ListPagination from "../common/ListPagination.vue";
 import PaymentFormDialog from "./PaymentFormDialog.vue";
 import ReceiptPrintDialog from "./ReceiptPrintDialog.vue";
 import {
@@ -34,6 +36,15 @@ const direction = ref<PaymentDirection | "">("");
 const search = ref("");
 const includeVoided = ref(false);
 const activeQuery = ref("");
+
+const {
+  page,
+  totalPages,
+  windowQuery,
+  resetPage,
+  goToPage,
+  normalizeAfterFetch,
+} = useListPagination(total);
 
 let loadSeq = 0;
 let reloadTimer: ReturnType<typeof setTimeout> | undefined;
@@ -74,7 +85,7 @@ const {
 });
 
 function buildQuery(): PaymentQuery {
-  const query: PaymentQuery = { limit: 500 };
+  const query: PaymentQuery = { ...windowQuery.value };
   if (dateFrom.value) {
     query.date_from = dateFrom.value;
   }
@@ -99,8 +110,9 @@ function buildQuery(): PaymentQuery {
 
 async function fetchData(): Promise<void> {
   const seq = ++loadSeq;
+  const query = buildQuery();
   try {
-    const data = await listPayments(buildQuery());
+    const data = await listPayments(query);
     if (seq !== loadSeq) {
       return;
     }
@@ -108,6 +120,10 @@ async function fetchData(): Promise<void> {
     total.value = data.total ?? payments.value.length;
     amountTotal.value = data.amount_total ?? 0;
     loaded.value = true;
+    if (normalizeAfterFetch(query.limit)) {
+      void fetchData();
+      return;
+    }
   } catch (error) {
     if (seq !== loadSeq) {
       return;
@@ -128,6 +144,9 @@ function scheduleFetch(delay: number): void {
 }
 
 watch([dateFrom, dateTo, category, direction, includeVoided], () => {
+  if (page.value !== 1) {
+    resetPage();
+  }
   scheduleFetch(150);
 });
 
@@ -138,9 +157,17 @@ watch(search, () => {
   reloadTimer = setTimeout(() => {
     reloadTimer = undefined;
     activeQuery.value = search.value.trim();
+    if (page.value !== 1) {
+      resetPage();
+    }
     void fetchData();
   }, 250);
 });
+
+function onPageChange(p: number): void {
+  goToPage(p);
+  scheduleFetch(0);
+}
 
 onMounted(() => {
   void fetchData();
@@ -252,6 +279,12 @@ onBeforeUnmount(() => {
       </template>
     </table>
   </div>
+  <ListPagination
+    :page="page"
+    :total-pages="totalPages"
+    :total="total"
+    @update:page="onPageChange"
+  />
   <PaymentFormDialog
     v-if="formRequest"
     :key="formRequest.key"

@@ -16,6 +16,8 @@ import {
   subscribeDataChanged,
   toast,
 } from "../../bridge/app";
+import { useListPagination } from "../../composables/useListPagination";
+import ListPagination from "../common/ListPagination.vue";
 import PartyFormModal from "./PartyFormModal.vue";
 import EnrollSessionDialog from "./EnrollSessionDialog.vue";
 import EnrollPosterDialog from "./EnrollPosterDialog.vue";
@@ -31,8 +33,11 @@ const formOpen = ref(false);
 const editingParty = ref<Party | null>(null);
 const enrollOpen = ref(false);
 const posterOpen = ref(false);
+const formParties = ref<Party[]>([]);
+const { page, totalPages, windowQuery, resetPage, goToPage, normalizeAfterFetch } = useListPagination(total);
 
 let loadSeq = 0;
+let formPartiesSeq = 0;
 let reloadTimer: ReturnType<typeof setTimeout> | undefined;
 let unsubscribe: (() => void) | null = null;
 
@@ -46,10 +51,11 @@ const summary = computed(
 async function fetchData(): Promise<void> {
   const seq = ++loadSeq;
   const query = search.value.trim();
+  const listQuery = { ...windowQuery.value, ...(query ? { q: query } : {}) };
   try {
     const [fieldData, partyData] = await Promise.all([
       listFields({ archived: "1" }),
-      listParties(query ? { limit: 500, q: query } : { limit: 500 }),
+      listParties(listQuery),
     ]);
     if (seq !== loadSeq) {
       return;
@@ -59,6 +65,10 @@ async function fetchData(): Promise<void> {
     total.value = partyData.total ?? 0;
     activeQuery.value = query;
     loaded.value = true;
+    if (normalizeAfterFetch(listQuery.limit)) {
+      void fetchData();
+      return;
+    }
   } catch (error) {
     if (seq !== loadSeq) {
       return;
@@ -80,20 +90,39 @@ function scheduleFetch(delay: number): void {
 
 // 搜索输入与外部变更事件共用同一个防抖计时器：150ms 内相继触发时只取一次数。
 watch(search, () => {
+  if (page.value !== 1) resetPage();
   scheduleFetch(250);
 });
 
-function openCreate(): void {
-  editingParty.value = null;
+function onPageChange(p: number): void {
+  goToPage(p);
+  scheduleFetch(0);
+}
+
+async function openPartyForm(party: Party | null): Promise<void> {
+  const seq = ++formPartiesSeq;
+  editingParty.value = party;
   formOpen.value = true;
+  try {
+    const data = await listParties({ limit: 500 });
+    if (seq !== formPartiesSeq) return;
+    formParties.value = data.items ?? [];
+  } catch {
+    if (seq !== formPartiesSeq) return;
+    formParties.value = parties.value.slice();
+  }
+}
+
+function openCreate(): void {
+  void openPartyForm(null);
 }
 
 function openEdit(party: Party): void {
-  editingParty.value = party;
-  formOpen.value = true;
+  void openPartyForm(party);
 }
 
 function closeForm(): void {
+  formPartiesSeq += 1;
   formOpen.value = false;
 }
 
@@ -205,11 +234,12 @@ onBeforeUnmount(() => {
       </template>
     </table>
   </div>
+  <ListPagination :page="page" :total-pages="totalPages" :total="total" @update:page="onPageChange" />
   <PartyFormModal
     v-if="formOpen"
     :party="editingParty"
     :fields="fields"
-    :parties="parties"
+    :parties="formParties"
     @close="closeForm"
     @open-contract="onOpenContract"
   />

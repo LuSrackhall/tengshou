@@ -24,6 +24,7 @@ import {
   subscribeDataChanged,
   toast,
 } from "../../bridge/app";
+import TruncationNotice from "../common/TruncationNotice.vue";
 import SealAttachModal from "./SealAttachModal.vue";
 import SealImportModal from "./SealImportModal.vue";
 import SealPreviewModal from "./SealPreviewModal.vue";
@@ -265,6 +266,7 @@ onBeforeUnmount(() => {
   </div>
   <p class="hint">公章以图片文件保存：记录文件路径与 SHA-256 摘要，不塞进数据库单元格。可关联到单位与多份合同；模板中的盖章占位决定它在 PDF 中的位置与大小。</p>
   <div id="sealSummary" class="summary">{{ loaded ? summary : "" }}</div>
+  <TruncationNotice v-if="loaded" :total="total" :loaded="seals.length" />
   <div id="sealGrid" class="seal-grid">
     <div
       v-for="seal in seals"

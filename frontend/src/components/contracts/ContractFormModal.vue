@@ -31,6 +31,8 @@ import SignatureSummary from "../signatures/SignatureSummary.vue";
 import FormErrors from "../../ui/FormErrors.vue";
 import { useFieldErrors } from "../../ui/useFieldErrors";
 import ContractAssetSection from "./ContractAssetSection.vue";
+import ContractBillingBadge from "./ContractBillingBadge.vue";
+import ContractBillsSection from "./ContractBillsSection.vue";
 import ContractPricingSummary from "./ContractPricingSummary.vue";
 import { dedupeByID } from "./archiveOptions";
 import ContractArchiveReusePair from "./ContractArchiveReusePair.vue";
@@ -535,8 +537,16 @@ onBeforeUnmount(() => {
             :party-b="partyBArchive"
           />
 
+          <ContractBillingBadge :contract-id="contract?.id ?? ''" />
+
           <ContractPaymentsSection
             v-if="mode === 'edit' && contract && detail"
+            :detail="detail"
+          />
+
+          <ContractBillsSection
+            v-if="mode === 'edit' && contract && detail"
+            :contract="contract"
             :detail="detail"
           />
 

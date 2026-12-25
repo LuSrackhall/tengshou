@@ -17,6 +17,7 @@
 // 必须在调用点写明原因。
 
 export type * from "./types/assets";
+export type * from "./types/billing";
 export type * from "./types/bootstrap";
 export type * from "./types/common";
 export type * from "./types/dashboard";

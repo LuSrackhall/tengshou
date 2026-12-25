@@ -93,6 +93,7 @@ export const CHANGE_ENTITIES = [
   "import",
   "migration",
   "payment",
+  "bill",
 ] as const;
 
 export type ChangeEntity = (typeof CHANGE_ENTITIES)[number];

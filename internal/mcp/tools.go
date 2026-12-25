@@ -201,7 +201,8 @@ func toolDefinitions() []toolDefinition {
 			}, []string{"template_id", "contract_id"})),
 	}
 	definitions = append(definitions, batch1ToolDefinitions()...)
-	return append(definitions, paymentsToolDefinitions()...)
+	definitions = append(definitions, paymentsToolDefinitions()...)
+	return append(definitions, billingToolDefinitions()...)
 }
 
 func readTool(name, title, description string, schema map[string]any) toolDefinition {
@@ -308,7 +309,7 @@ func (s *Server) executeTool(ctx context.Context, name string, args json.RawMess
 	// Fail fast when the desktop app has closed the write switch. The HTTP
 	// guard also enforces this (and stays authoritative); checking here gives
 	// the agent a clear error before any network round-trip.
-	if isWriteTool(name) && s.writeEnabled != nil && !s.writeEnabled() {
+	if (isWriteTool(name) || name == toolGenerateBills) && s.writeEnabled != nil && !s.writeEnabled() {
 		return errorResult(fmt.Errorf(
 			"mcp_write_disabled：MCP 写工具已关闭（mcp.write_enabled=false）；可在腾手桌面应用「设置」页开启"))
 	}
@@ -377,6 +378,22 @@ func (s *Server) executeTool(ctx context.Context, name string, args json.RawMess
 		raw, err = s.toolVoidPayment(ctx, args)
 	case toolGetContractSettlement:
 		raw, err = s.toolGetContractSettlement(ctx, args)
+	case toolGetBillingRules:
+		raw, err = s.api.Get(ctx, "/app/api/v1/settings/billing-rules", nil)
+	case toolUpdateBillingRules:
+		raw, err = s.toolUpdateBillingRules(ctx, args)
+	case toolGetContractBilling:
+		raw, err = s.toolGetContractBilling(ctx, args)
+	case toolUpdateContractBilling:
+		raw, err = s.toolUpdateContractBilling(ctx, args)
+	case toolListBills:
+		raw, err = s.toolListBills(ctx, args)
+	case toolGetBill:
+		raw, err = s.toolGetBill(ctx, args)
+	case toolGenerateBills:
+		raw, err = s.toolGenerateBills(ctx, args)
+	case toolVoidBill:
+		raw, err = s.toolVoidBill(ctx, args)
 	default:
 		err = fmt.Errorf("未知工具 %q", name)
 	}

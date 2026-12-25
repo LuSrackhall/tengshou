@@ -69,11 +69,11 @@ function minimalModel(): TutorialModel {
 test("教程 HTML：三段式、目录、章节跳转、录像与示例 PDF 链接齐全", () => {
   const html = renderTutorialHtml(minimalModel());
 
-  // 三段式：每步都有「你要做什么 / 你会看到什么 / 注意什么」。
+  // 三段式：每步都有「你要做什么 / 你会看到什么 / 注意什么」（模型 2 步 + 计费与账单专题 = 3）。
   expect(html).toContain("你要做什么");
   expect(html).toContain("你会看到什么");
   expect(html).toContain("注意什么");
-  expect(html.match(/class="tri"/g)).toHaveLength(2);
+  expect(html.match(/class="tri"/g)).toHaveLength(3);
 
   // 目录锚点到每一步；编号步骤按 1. 展示，准备步骤显示「准备」。
   expect(html).toContain('class="panel tut-toc"');
@@ -81,6 +81,13 @@ test("教程 HTML：三段式、目录、章节跳转、录像与示例 PDF 链�
   expect(html).toContain('href="#s1"');
   expect(html).toContain("准备 开始前：确认 Word → PDF 转换器可用");
   expect(html).toContain("1. 导入 Word 合同模板");
+
+  // 「计费与账单」专题章节：目录有入口、正文有锚点与关键口径。
+  expect(html).toContain('id="billing-chapter"');
+  expect(html).toContain('href="#billing-chapter"');
+  expect(html).toContain("专题 计费与账单");
+  expect(html).toContain("7 项计费规则");
+  expect(html).toContain("末期尾差吸收");
 
   // 章节跳转按钮只在有录像时间点时渲染，秒数保留一位小数。
   expect(html.match(/class="video-seek"/g)).toHaveLength(1);

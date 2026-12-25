@@ -303,6 +303,16 @@ func (s *Server) routes() {
 	m.HandleFunc("POST /app/api/v1/payments", s.handleAppSavePayment)
 	m.HandleFunc("GET /app/api/v1/payments/{id}", s.handleAppGetPayment)
 	m.HandleFunc("POST /app/api/v1/payments/{id}/void", s.handleAppVoidPayment)
+	// Billing rules and bills (issue #105): rule snapshots are frozen at
+	// generation time; amounts are always engine-computed in cents.
+	m.HandleFunc("GET /app/api/v1/settings/billing-rules", s.handleAppGetBillingRules)
+	m.HandleFunc("PUT /app/api/v1/settings/billing-rules", s.handleAppUpdateBillingRules)
+	m.HandleFunc("GET /app/api/v1/contracts/{id}/billing", s.handleAppGetContractBilling)
+	m.HandleFunc("PUT /app/api/v1/contracts/{id}/billing", s.handleAppUpdateContractBilling)
+	m.HandleFunc("GET /app/api/v1/contracts/{id}/bills", s.handleAppListContractBills)
+	m.HandleFunc("POST /app/api/v1/contracts/{id}/bills", s.handleAppGenerateContractBills)
+	m.HandleFunc("GET /app/api/v1/bills/{id}", s.handleAppGetBill)
+	m.HandleFunc("POST /app/api/v1/bills/{id}/void", s.handleAppVoidBill)
 	// S5 performance dashboard: derived three-axis states over active and
 	// terminated (non-archived) contracts.
 	m.HandleFunc("GET /app/api/v1/dashboard/contracts", s.handleAppDashboardContracts)

@@ -975,6 +975,8 @@ func mergeBillingRulesMapStrict(base BillingRules, override map[string]any) (Bil
 			return base, business("invalid_billing_rules", "单价 rate_cents 必须为整数分")
 		}
 		merged.RateCents = n
+	} else {
+		merged.RateCents = base.RateCents
 	}
 	if merged.RateCents < 0 {
 		return base, business("invalid_billing_rules", "单价 rate_cents 不能为负数")

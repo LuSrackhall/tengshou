@@ -10,6 +10,7 @@ frontend/src/api/
     onboarding.ts      bootstrap / onboarding / events
     records.ts         fields / parties / contracts / changelog
     assets.ts          assets（资产档案）
+    billing.ts         settings/billing-rules / contracts/{id}/billing / bills
     seals.ts           seals
     imports.ts         excel 导入导出
     templates.ts       templates / generation / batch / documents / converters
@@ -19,6 +20,7 @@ frontend/src/api/
   types.ts             契约类型 barrel（统一从 `api/types` 引入）
   types/
     assets.ts          Asset / AssetType / LeaseStatus
+    billing.ts         BillingRules / BillDetailLine / Bill / BillingRulesView
     bootstrap.ts       Bootstrap
     common.ts          List / 错误信封 / Stats / ChangeLog / 查询基类
     documents.ts       Signature / OutputDocument / Preflight / Batch
@@ -107,6 +109,7 @@ async function load(): Promise<void> {
 | `types/onboarding.ts` | `internal/httpapi/onboarding.go`、`internal/service/onboarding.go` |
 | `types/dashboard.ts` | `internal/model/performance.go`（PerformanceFilter/ContractPerformance/PerformanceSummary/PerformanceAmounts/PerformanceList）、`internal/service/performance.go`（DashboardContracts） |
 | `types/payments.ts` | `internal/model/payments.go`（Payment/PaymentView/PaymentSummary/PaymentFilter）、`internal/service/payments.go`（PaymentInput/PaymentMethods）、`internal/service/contract_lifecycle.go`（TerminationSettlement） |
+| `types/billing.ts` | `internal/service/billing_rules.go`（BillingRules/DayToMonthRules/BillDetailLine/RuleSnapshot）、`internal/service/bills.go`（BillingRulesView/ContractBillingView/BillingRulesInput/GenerateBillsInput/BillView/BillList） |
 | `types/settings.ts` | `internal/httpapi/appapi.go`（MCP）、`internal/service/backup.go`、`internal/backup/backup.go`、`internal/httpapi/backupapi.go` |
 | `types/signing.ts` | `internal/sign/session.go`、`internal/httpapi/signapi.go` |
 | `types/templates.ts` | `internal/service/onboarding.go`（TemplateCheck）、`internal/service/templates.go`、`internal/doctopdf/convert.go`、`internal/httpapi/templateapi.go` |
@@ -128,6 +131,7 @@ async function load(): Promise<void> {
 | 房产 | `listAssets`、`getAsset`、`createAsset`、`updateAsset`、`deleteAsset` | GET/POST `/assets`；GET/PUT/DELETE `/assets/{id}` |
 | 合同 | `listContracts`、`getContract`、`createContract`、`updateContract`、`deleteContract`、`getContractYears`、`getRenewalDraft`、`previewContractPrice` | GET/POST `/contracts`；GET/PUT/DELETE `/contracts/{id}`；GET `/contracts/years`；GET `/contracts/{id}/renewal-draft`；POST `/contracts/price-preview` |
 | 收款 | `listPayments`、`createPayment`、`getPayment`、`voidPayment`、`getContractSettlement` | GET/POST `/payments`；GET `/payments/{id}`；POST `/payments/{id}/void`；GET `/contracts/{id}/settlement` |
+| 计费规则与账单 | `getBillingRules`、`updateBillingRules`、`getContractBilling`、`updateContractBilling`、`listContractBills`、`generateContractBills`、`getBill`、`voidBill` | GET/PUT `/settings/billing-rules`；GET/PUT `/contracts/{id}/billing`；GET/POST `/contracts/{id}/bills`；GET `/bills/{id}`；POST `/bills/{id}/void` |
 | 履约看板 | `getPerformanceDashboard` | GET `/dashboard/contracts` |
 | 变更记录 | `listChangelog` | GET `/changelog` |
 | 公章 | `listSeals`、`getSeal`、`importSeal`、`updateSeal`、`replaceSealImage`、`deleteSeal`、`getSealContracts`、`attachSeal`、`detachSeal`、`sealImageUrl` | GET/POST `/seals`；GET/PUT/DELETE `/seals/{id}`；GET `/seals/{id}/image`、`/contracts`；POST `/seals/{id}/replace`、`/attach`、`/detach` |

@@ -12,7 +12,7 @@
 //
 // 实时刷新：shell/realtime.ts 收到变更后派发 tengshou:data-changed，本组件
 // 据此重取资产与字段定义，外部（后续 MCP/agent）写入数秒内可见。
-import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { listAssets, listFieldsForEntity, updateAsset } from "../../api/endpoints";
 import type {
   Asset,
@@ -32,6 +32,7 @@ import { daysUrgency } from "../../ui/format";
 import { useListPagination } from "../../composables/useListPagination";
 import ListPagination from "../common/ListPagination.vue";
 import AssetFormModal from "./AssetFormModal.vue";
+import AssetRevenuePanel from "./AssetRevenuePanel.vue";
 import { toggleAssetInput } from "./form";
 import {
   assetFieldValue,
@@ -58,6 +59,7 @@ const leaseStatus = ref<AssetLeaseStatusFilter | "">("");
 const loaded = ref(false);
 const formOpen = ref(false);
 const editingAsset = ref<Asset | null>(null);
+const highlightedAssetId = ref<string | null>(null);
 const { page, totalPages, windowQuery, resetPage, goToPage, normalizeAfterFetch } = useListPagination(total);
 
 let loadSeq = 0;
@@ -153,6 +155,81 @@ watch([search, status, leaseStatus], () => {
 function onPageChange(p: number): void {
   goToPage(p);
   scheduleFetch(0);
+}
+
+function findAssetRow(assetId: string): HTMLElement | null {
+  const rows = document.querySelectorAll<HTMLElement>("#assetTable tr[data-id]");
+  for (const row of rows) {
+    if (row.dataset.id === assetId) {
+      return row;
+    }
+  }
+  return null;
+}
+
+async function highlightAssetRow(assetId: string): Promise<boolean> {
+  await nextTick();
+  const row = findAssetRow(assetId);
+  if (!row) {
+    return false;
+  }
+  highlightedAssetId.value = assetId;
+  row.scrollIntoView({ block: "center", behavior: "smooth" });
+  return true;
+}
+
+async function findAssetPosition(assetId: string): Promise<{ index: number; total: number } | null> {
+  const base: AssetsQuery = {};
+  const keyword = search.value.trim();
+  if (keyword) {
+    base.q = keyword;
+  }
+  if (status.value !== "") {
+    base.status = status.value;
+  }
+  if (leaseStatus.value !== "") {
+    base.lease_status = leaseStatus.value;
+  }
+  for (let offset = 0; ; offset += 200) {
+    const data = await listAssets({ ...base, limit: 200, offset });
+    const pageItems = data.items ?? [];
+    const index = pageItems.findIndex((asset) => asset.id === assetId);
+    if (index >= 0) {
+      return { index: offset + index, total: data.total ?? 0 };
+    }
+    if (pageItems.length === 0 || offset + pageItems.length >= (data.total ?? 0)) {
+      return null;
+    }
+  }
+}
+
+async function locateAsset(assetId: string): Promise<void> {
+  try {
+    if (await highlightAssetRow(assetId)) {
+      return;
+    }
+    let found = await findAssetPosition(assetId);
+    if (!found && (search.value.trim() !== "" || status.value !== "" || leaseStatus.value !== "")) {
+      search.value = "";
+      status.value = "";
+      leaseStatus.value = "";
+      toast("已重置资产筛选以定位目标房产");
+      found = await findAssetPosition(assetId);
+    }
+    if (!found) {
+      toast("未找到对应的资产档案", true);
+      return;
+    }
+    const targetPage = found.total > 500 && found.index >= 200 ? Math.floor(found.index / 200) + 1 : 1;
+    total.value = found.total;
+    goToPage(targetPage);
+    await fetchData();
+    if (!(await highlightAssetRow(assetId))) {
+      toast("未找到对应的资产档案", true);
+    }
+  } catch (error) {
+    toast(errorMessage(error), true);
+  }
 }
 
 function openCreate(): void {
@@ -258,7 +335,14 @@ onBeforeUnmount(() => {
             </tr>
           </thead>
           <tbody>
-            <tr v-for="asset in assets" :key="asset.id" :data-id="asset.id" @click="openEdit(asset)">
+            <tr
+              v-for="asset in assets"
+              :key="asset.id"
+              :data-id="asset.id"
+              :data-asset-id="asset.id"
+              :class="{ highlighted: highlightedAssetId === asset.id }"
+              @click="openEdit(asset)"
+            >
               <td
                 v-for="field in tableFields"
                 :key="field.key"
@@ -309,6 +393,12 @@ onBeforeUnmount(() => {
     </table>
   </div>
   <ListPagination :page="page" :total-pages="totalPages" :total="total" @update:page="onPageChange" />
+  <AssetRevenuePanel
+    :status="status"
+    :lease-status="leaseStatus"
+    :asset-search="activeQuery"
+    @locate-asset="locateAsset"
+  />
   <AssetFormModal
     v-if="formOpen"
     :asset="editingAsset"
@@ -316,3 +406,9 @@ onBeforeUnmount(() => {
     @close="closeForm"
   />
 </template>
+
+<style scoped>
+#assetTable tr.highlighted {
+  background: var(--warn-soft, #fff4d6);
+}
+</style>

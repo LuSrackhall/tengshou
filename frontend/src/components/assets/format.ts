@@ -4,7 +4,7 @@
 // v0.5 字段内核重划后只有名称是内核列，其余字段（含地址、房号、面积、
 // 备注）都按字段定义取值；租金方案与金额（S1）是内核列。
 
-import type { Asset, FieldDefinition, LeaseStatus, RentScheme } from "../../api/types";
+import type { Asset, AssetRevenueRow, FieldDefinition, LeaseStatus, RentScheme } from "../../api/types";
 import { daysRemainingText, formatDynamic } from "../../ui/format";
 
 export function leaseStatusLabel(status: LeaseStatus): string {
@@ -113,4 +113,33 @@ export function rentedMonthlyRentTotal(assets: Asset[], date: Date = new Date())
     .filter((asset) => asset.lease_status === "rented")
     .reduce((sum, asset) => sum + monthlyRentEquivalent(asset, date), 0);
   return amountText(Math.round(total * 100) / 100);
+}
+
+// ---------- 资产收益（合同口径）展示（WI-04）----------
+
+/** 最近租期与来源合同号：`YYYY-MM-DD ~ YYYY-MM-DD（合同编号）`，缺失显示占位符。 */
+export function assetRevenueLeaseRange(row: AssetRevenueRow): string {
+  const start = row.latest_lease_start ?? "";
+  const end = row.latest_lease_end ?? "";
+  if (start === "" && end === "") {
+    return "—";
+  }
+  const range = `${start || "—"} ~ ${end || "—"}`;
+  return row.latest_contract_no ? `${range}（${row.latest_contract_no}）` : range;
+}
+
+/** 快照状态文案：无快照是存量回退（amount=0 非真实收益），有快照含 0 元快照。 */
+export function assetRevenueSnapshotLabel(hasSnapshot: boolean): string {
+  return hasSnapshot ? "有快照" : "无快照";
+}
+
+/** 在租状态文案（与资产列表 leaseStatusLabel 同义，容忍缺失值）。 */
+export function assetRevenueLeaseStatusLabel(status: string | undefined): string {
+  if (status === "rented") {
+    return "在租";
+  }
+  if (status === "vacant") {
+    return "空置";
+  }
+  return "—";
 }

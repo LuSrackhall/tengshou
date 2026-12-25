@@ -10,7 +10,7 @@
 // API 状态卡也不进入教程。
 import type { ReportFrameView, ReportVideoView } from "./business-report-html";
 import { escapeHtml, formatClock } from "./business-report-html";
-import { BILLING_TUTORIAL_CHAPTER } from "./business-tutorial-copy";
+import { ASSET_REVENUE_TUTORIAL_CHAPTER, BILLING_TUTORIAL_CHAPTER, type TutorialCopy } from "./business-tutorial-copy";
 
 /** 与 report-video-reporter.ts 默认输出同名：同目录相对引用。 */
 export const TUTORIAL_VIDEO_NAME = "验收过程录像.webm";
@@ -142,8 +142,7 @@ function renderStep(step: TutorialStepView, index: number): string {
   );
 }
 
-function renderBillingChapter(): string {
-  const chapter = BILLING_TUTORIAL_CHAPTER;
+function renderSpecialChapter(chapter: TutorialCopy, anchor: string): string {
   const step: TutorialStepView = {
     seq: "专题",
     title: chapter.title,
@@ -155,7 +154,7 @@ function renderBillingChapter(): string {
     startedAtSeconds: 0,
   };
   return (
-    `<section class="tut-step tut-chapter" id="billing-chapter">` +
+    `<section class="tut-step tut-chapter" id="${anchor}">` +
     `<header><span class="seq">专题</span><h2>${escapeHtml(step.title)}</h2></header>` +
     renderTri(step) +
     `</section>`
@@ -265,7 +264,7 @@ export function renderTutorialHtml(model: TutorialModel): string {
   </section>
   <section class="panel tut-toc">
     <h2>目录</h2>
-    <ol>${toc}<li><a href="#billing-chapter">专题 计费与账单</a></li></ol>
+    <ol>${toc}<li><a href="#billing-chapter">专题 计费与账单</a></li><li><a href="#asset-revenue-chapter">专题 资产收益明细（合同口径）</a></li></ol>
   </section>
   <section class="panel video-panel">
     <h2>演示录像</h2>
@@ -280,7 +279,8 @@ export function renderTutorialHtml(model: TutorialModel): string {
     <p class="hint">${escapeHtml(records)}</p>
   </section>
   ${model.steps.map((step, index) => renderStep(step, index)).join("")}
-  ${renderBillingChapter()}
+  ${renderSpecialChapter(BILLING_TUTORIAL_CHAPTER, "billing-chapter")}
+  ${renderSpecialChapter(ASSET_REVENUE_TUTORIAL_CHAPTER, "asset-revenue-chapter")}
   <section class="tut-step tut-end">
     <h2>完成</h2>
     <p>走完这 ${numbered} 步，你就得到了一份签字、盖章齐全、可直接打印或发送的合同 PDF。下一份合同可以复用已建好的模板、字段和双方档案，只需要从「新建合同」开始。</p>

@@ -69,11 +69,11 @@ function minimalModel(): TutorialModel {
 test("教程 HTML：三段式、目录、章节跳转、录像与示例 PDF 链接齐全", () => {
   const html = renderTutorialHtml(minimalModel());
 
-  // 三段式：每步都有「你要做什么 / 你会看到什么 / 注意什么」（模型 2 步 + 计费与账单专题 = 3）。
+  // 三段式：每步都有「你要做什么 / 你会看到什么 / 注意什么」（模型 2 步 + 计费与账单专题 + 资产收益专题 = 4）。
   expect(html).toContain("你要做什么");
   expect(html).toContain("你会看到什么");
   expect(html).toContain("注意什么");
-  expect(html.match(/class="tri"/g)).toHaveLength(3);
+  expect(html.match(/class="tri"/g)).toHaveLength(4);
 
   // 目录锚点到每一步；编号步骤按 1. 展示，准备步骤显示「准备」。
   expect(html).toContain('class="panel tut-toc"');
@@ -88,6 +88,14 @@ test("教程 HTML：三段式、目录、章节跳转、录像与示例 PDF 链�
   expect(html).toContain("专题 计费与账单");
   expect(html).toContain("7 项计费规则");
   expect(html).toContain("末期尾差吸收");
+
+  // 「资产收益明细」专题章节：目录有入口、正文有锚点与关键口径。
+  expect(html).toContain('id="asset-revenue-chapter"');
+  expect(html).toContain('href="#asset-revenue-chapter"');
+  expect(html).toContain("专题 资产收益明细（合同口径）");
+  expect(html).toContain("合同口径·累计签约应收");
+  expect(html).toContain("无快照");
+  expect(html).toContain("合同到期不自动终止合同、不释放房产");
 
   // 章节跳转按钮只在有录像时间点时渲染，秒数保留一位小数。
   expect(html.match(/class="video-seek"/g)).toHaveLength(1);

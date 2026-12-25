@@ -260,6 +260,7 @@ func TestProtocolInitializeListAndPing(t *testing.T) {
 		toolListPayments, toolRecordPayment, toolVoidPayment, toolGetContractSettlement,
 		toolGetBillingRules, toolUpdateBillingRules, toolGetContractBilling, toolUpdateContractBilling,
 		toolListBills, toolGetBill, toolGenerateBills, toolVoidBill,
+		toolListAssetRevenue,
 	}
 	if len(tools) != len(expected) {
 		t.Fatalf("tools = %d, want %d", len(tools), len(expected))

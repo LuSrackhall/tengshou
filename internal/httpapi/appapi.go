@@ -41,6 +41,7 @@ func (s *Server) handleAppAPIRoot(w http.ResponseWriter, r *http.Request) {
 			"/app/api/v1/parties/{id}",
 			"/app/api/v1/assets",
 			"/app/api/v1/assets/{id}",
+			"/app/api/v1/asset-revenue",
 			"/app/api/v1/parties/{id}/id-photos/{side}",
 			"/app/api/v1/parties/{id}/signature",
 			"/app/api/v1/parties/{id}/signature-sessions",

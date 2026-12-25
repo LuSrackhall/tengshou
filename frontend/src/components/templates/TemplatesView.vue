@@ -39,6 +39,7 @@ import {
   type TemplateEditorAction,
 } from "../../bridge/app";
 import { isJobCancelled, useJob } from "../../composables/useJob";
+import TruncationNotice from "../common/TruncationNotice.vue";
 import TemplateEditor from "./TemplateEditor.vue";
 import TemplateImportModal from "./TemplateImportModal.vue";
 import {
@@ -360,11 +361,14 @@ async function downloadSource(template: Template): Promise<void> {
 
 async function ledgerContracts(): Promise<Contract[]> {
   const ledger = window.__tengshouContracts;
+  if (ledger?.fetchFilteredContracts) {
+    return ledger.fetchFilteredContracts();
+  }
   if (ledger) {
     return ledger.currentContracts();
   }
   const data = await listContracts({ limit: 500 });
-  return data.items ?? [];
+  return (data.items ?? []).slice(0, 200);
 }
 
 async function batchGenerate(): Promise<void> {
@@ -439,6 +443,7 @@ onBeforeUnmount(() => {
     每次保存都会生成新版本，旧合同仍按旧版本重出。
   </p>
   <div id="templateSummary" class="summary">{{ loaded ? summary : "" }}</div>
+  <TruncationNotice v-if="loaded" :total="total" :loaded="templates.length" />
   <div class="table-wrap">
     <table id="templateTable" class="data-table">
       <thead>

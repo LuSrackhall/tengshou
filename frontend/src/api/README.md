@@ -10,6 +10,7 @@ frontend/src/api/
     onboarding.ts      bootstrap / onboarding / events
     records.ts         fields / parties / contracts / changelog
     assets.ts          assets（资产档案）
+    assetRevenue.ts    资产收益（只读）
     billing.ts         settings/billing-rules / contracts/{id}/billing / bills
     seals.ts           seals
     imports.ts         excel 导入导出
@@ -20,6 +21,7 @@ frontend/src/api/
   types.ts             契约类型 barrel（统一从 `api/types` 引入）
   types/
     assets.ts          Asset / AssetType / LeaseStatus
+    assetRevenue.ts    AssetRevenueRow / AssetRevenueSummary / AssetRevenueQuery / AssetRevenueResponse
     billing.ts         BillingRules / BillDetailLine / Bill / BillingRulesView
     bootstrap.ts       Bootstrap
     common.ts          List / 错误信封 / Stats / ChangeLog / 查询基类
@@ -103,6 +105,7 @@ async function load(): Promise<void> {
 | `types/common.ts` | `internal/model/model.go`（List/Stats/YearCount/ChangeLog/FieldChange）、`internal/httpapi/handlers.go`（writeError/filter）、`internal/service/service.go`（FieldError/ValidationErrors） |
 | `types/records.ts` | `internal/model/model.go`（Party/Contract/ContractAsset/FieldDefinition/Seal/Placement/Template/TemplateUsage/ContractDetail） |
 | `types/assets.ts` | `internal/model/model.go`（Asset/AssetTypeHouse/LeaseStatus*、RentScheme） |
+| `types/assetRevenue.ts` | `internal/model/asset_revenue.go`（AssetRevenueRow）、`internal/service/asset_revenue.go`（AssetRevenueSummary/AssetRevenueResult/AssetRevenueFilterEcho） |
 | `types/documents.ts` | `internal/model/model.go`（Signature/OutputDocument/DocumentSignatureSnapshot）、`internal/overlay/overlay.go`（Warning）、`internal/service/documents.go`（Preflight/Batch） |
 | `types/imports.ts` | `internal/service/excel.go`、`internal/httpapi/appapi.go`（importRequest） |
 | `types/jobs.ts` | `internal/httpapi/jobs.go`（jobSnapshot）、`internal/service/progress.go`（Progress）、`internal/httpapi/jobapi.go`（启动请求体） |
@@ -129,6 +132,7 @@ async function load(): Promise<void> {
 | 字段 | `listFields`、`listFieldsForEntity`、`createField`、`updateField`、`archiveField` | GET/POST `/fields`；PUT `/fields/{id}`；POST `/fields/{id}/archive` |
 | 相对方 | `listParties`、`getParty`、`createParty`、`updateParty`、`deleteParty` | GET/POST `/parties`；GET/PUT/DELETE `/parties/{id}` |
 | 房产 | `listAssets`、`getAsset`、`createAsset`、`updateAsset`、`deleteAsset` | GET/POST `/assets`；GET/PUT/DELETE `/assets/{id}` |
+| 资产收益 | `listAssetRevenue` | GET `/asset-revenue` |
 | 合同 | `listContracts`、`getContract`、`createContract`、`updateContract`、`deleteContract`、`getContractYears`、`getRenewalDraft`、`previewContractPrice` | GET/POST `/contracts`；GET/PUT/DELETE `/contracts/{id}`；GET `/contracts/years`；GET `/contracts/{id}/renewal-draft`；POST `/contracts/price-preview` |
 | 收款 | `listPayments`、`createPayment`、`getPayment`、`voidPayment`、`getContractSettlement` | GET/POST `/payments`；GET `/payments/{id}`；POST `/payments/{id}/void`；GET `/contracts/{id}/settlement` |
 | 计费规则与账单 | `getBillingRules`、`updateBillingRules`、`getContractBilling`、`updateContractBilling`、`listContractBills`、`generateContractBills`、`getBill`、`voidBill` | GET/PUT `/settings/billing-rules`；GET/PUT `/contracts/{id}/billing`；GET/POST `/contracts/{id}/bills`；GET `/bills/{id}`；POST `/bills/{id}/void` |

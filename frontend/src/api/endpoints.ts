@@ -3,6 +3,7 @@
 // 按域拆到 ./endpoints/*.ts（单文件 ≤ 600 行）；调用方统一从
 // `api/endpoints` 引入。错误类型与底层 helper 见 ../client.ts。
 
+export * from "./endpoints/assetRevenue";
 export * from "./endpoints/assets";
 export * from "./endpoints/billing";
 export * from "./endpoints/dashboard";

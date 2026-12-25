@@ -258,6 +258,8 @@ func TestProtocolInitializeListAndPing(t *testing.T) {
 		toolListAssets, toolGetAsset, toolImportTemplate, toolTerminateContract,
 		toolRenewContract, toolUpdateParty, toolDeleteParty, toolUpdateAsset, toolDeleteAsset,
 		toolListPayments, toolRecordPayment, toolVoidPayment, toolGetContractSettlement,
+		toolGetBillingRules, toolUpdateBillingRules, toolGetContractBilling, toolUpdateContractBilling,
+		toolListBills, toolGetBill, toolGenerateBills, toolVoidBill,
 	}
 	if len(tools) != len(expected) {
 		t.Fatalf("tools = %d, want %d", len(tools), len(expected))
@@ -300,6 +302,7 @@ var destructiveTools = map[string]bool{
 	toolDeleteParty:       true,
 	toolDeleteAsset:       true,
 	toolVoidPayment:       true,
+	toolVoidBill:          true,
 }
 
 func TestToolCatalogAnnotations(t *testing.T) {

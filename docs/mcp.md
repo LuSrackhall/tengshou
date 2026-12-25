@@ -253,8 +253,8 @@ CI 的 tag 发布任务用同一工具打包，并在发布前断言 zip 内容�
 ## 工具清单
 
 工具 schema 由 MCP `tools/list` 直接提供（JSON Schema，`additionalProperties:
-false`）。共 30 个：16 个只读、14 个写；其中终止合同、删除字段、删除相对方、
-删除房产、作废收据 5 个破坏性写工具标注 `destructiveHint=true`，其余写工具标注
+false`）。共 38 个：21 个只读、17 个写；其中终止合同、删除字段、删除相对方、
+删除房产、作废收据、作废账单 6 个破坏性写工具标注 `destructiveHint=true`，其余写工具标注
 `readOnlyHint=false, destructiveHint=false`。
 
 ### 只读工具
@@ -277,6 +277,11 @@ false`）。共 30 个：16 个只读、14 个写；其中终止合同、删除�
 | `tengshou_get_asset` | `id` | 单个资产档案（含 `data`） |
 | `tengshou_list_payments` | `contract_id`、`category`、`direction`、`date_from`、`date_to`、`q`、`include_voided`、`limit`、`offset` | 收款 / 退款收据列表（最新在前）：收据号、方向、科目、日期、金额、方式、作废标记与关联原收据；默认不含作废，`include_voided=true` 时一并返回 |
 | `tengshou_get_contract_settlement` | `contract_id`、`terminated_on` | 终止前结算预览：截至终止日应收、净收、应补缴 `outstanding`、应退 `refund_due`、押金已收与是否结清；与终止时留存的结算金额同一口径 |
+| `tengshou_get_billing_rules` | 无 | 全局默认计费规则（7 项可配置枚举 + 默认单价 `rate_cents` 整数分）与来源 `source`（global / builtin） |
+| `tengshou_get_contract_billing` | `contract_id` | 合同当前生效计费规则与来源（global / contract）、`prefill_cents` / `prefill_found` 单价预填建议 |
+| `tengshou_list_bills` | `contract_id`、`include_voided` | 合同账单列表（期次 / 账单号 / 周期 / 金额 / 状态 / 生成时间 / 明细 / 规则快照）；默认含已作废，`include_voided=false` 只返回未作废 |
+| `tengshou_get_bill` | `id` | 单张账单：逐行计算过程（规则行 / 整月部分 / 折算部分 / 尾差调整 / 合计）与冻结规则快照 |
+| `tengshou_generate_bills` | `contract_id`、`mode`、`start`、`end`、`rate_cents`、`rules` / `rule_overrides`、`persist_rules`、`note` | 按规则生成账单：`mode=whole`（默认整段一张）/ `monthly`（按月批量，末期吸收尾差）；金额由服务端计费引擎计算，不接受客户端指定金额 |
 
 ### 写工具
 
@@ -295,6 +300,9 @@ false`）。共 30 个：16 个只读、14 个写；其中终止合同、删除�
 | `tengshou_terminate_contract`（破坏性） | `contract_id`、`terminated_on`、`reason`、`note`、`confirm=true` | 终止生效中的合同（提前退租 / 作废 / 其他），保留台账并释放房产 |
 | `tengshou_record_payment` | `contract_id`、`paid_on`、`amount`、`direction`、`category`、`method`、`note`、`related_payment_id` | 记录收款或退款；收据号由服务端按本册连续编号（如 `SJ-01-000001`），不接受客户端指定。退款必须关联同一合同、同科目、未作废的原收据，且不得超过其尚未退完的余额；收款方式限 现金 / 微信 / 支付宝 / 银行转账 / 其他（可留空） |
 | `tengshou_void_payment`（破坏性） | `id`、`note`、`confirm=true` | 作废收据：号码保留、不删除、不复用，打印显示「作废」；原收据还有未作废退款时需先作废退款 |
+| `tengshou_update_billing_rules` | `unit`、`month_basis`、`prorate_denominator`、`boundary`、`day_to_month`、`termination_prorate`、`rate_cents` | 保存全局默认计费规则（部分字段合并，未传字段沿用当前值）：7 项可配置枚举与默认单价 `rate_cents`（整数分，必须 > 0） |
+| `tengshou_update_contract_billing` | `contract_id` + 同上计费规则字段 | 保存合同级计费规则覆盖（从全局默认继承、部分字段合并，来源变为「合同覆盖」） |
+| `tengshou_void_bill`（破坏性） | `id`、`note`、`confirm=true` | 作废一张生成的账单：状态 generated → voided，账单号 / 明细 / 规则快照保留，同周期可重新生成新账单；必须用户确认后 `confirm=true` 才可调用 |
 | `tengshou_generate_contract` | `template_id`、`contract_id`、`allow_stale_signature`、`kind` | 套用 PDF 模板生成合同文件；内部先预检，未通过不写记录、不产文件 |
 
 写工具的共同约束：
@@ -303,7 +311,7 @@ false`）。共 30 个：16 个只读、14 个写；其中终止合同、删除�
   绕过校验的裸 SQL。
 - 变更记录 actor 固定为 `tengshou-mcp`（`X-Tengshou-MCP` 标记），与桌面 UI
   操作者、`config.json` 的 `operator` 区分。
-- 终止合同与删除档案是破坏性操作，必须由用户确认后传 `confirm=true`；缺少或
+- 终止合同、删除字段、删除相对方、删除房产、作废收据、作废账单是破坏性操作，必须由用户确认后传 `confirm=true`；缺少或
   为 `false` 时工具直接返回 `isError`，不会发出写请求。
 - 被合同引用的相对方 / 房产不能删除，服务端返回 `in_use` 中文说明，应改用
   停用（房产）或改名标注（档案）。
@@ -312,6 +320,25 @@ false`）。共 30 个：16 个只读、14 个写；其中终止合同、删除�
 - 模板导入由 MCP 进程直接读取本机文件（不接收 base64），`file_path` 必须是
   绝对路径且为 `.docx` / `.pdf`；`.docx` 转换需要先在「设置 → 转换器」选择
   Word 转换器。
+
+### 计费规则与账单工具（REQ-016）
+
+- 计费规则共 7 项可配置字段：`unit`（month / day / night）、`month_basis`（calendar / contract）、
+  `prorate_denominator`（actual / 30）、`boundary`（head_only / head_tail）、
+  `day_to_month`（`enabled` + `month_days` 1～31）、`termination_prorate`、`rate_cents`（整数分）。
+  全局默认与合同级覆盖都用部分字段合并：未提供的字段沿用当前值；合同级覆盖按
+  「合同覆盖 → 全局默认 → 内置默认」的解析链生效，`tengshou_get_contract_billing`
+  的 `source` 标出全局默认或合同覆盖。
+- `tengshou_generate_bills` 的 `mode` 默认 `whole`（整段一张），`monthly` 按月批量
+  （末期吸收尾差，Σ 各期 == 全段一次性总额）；`start` / `end` 可限定期间。
+  账单金额由服务端计费引擎以整数分计算（`amount_cents`），不接受 `amount` /
+  `amount_cents` / `bill_no` 等客户端字段；同合同同周期已有 `generated` 账单会被拒。
+  生成时冻结 `rule_snapshot_json`，之后改规则不影响已生成账单。
+- 账单明细 `detail` 逐行展示：规则行（`rule`）、整月部分（`full_month`）、
+  折算部分（`prorated`）、按日累计（`daily`）、退租末期（`termination_full_month`）、
+  尾差调整（`tail_adjustment`）与合计（`total`）。
+- `tengshou_void_bill` 是破坏性写工具：状态 generated → voided，账单号、明细与规则
+  快照保留，同周期可重新生成新账单（新记录、新号码）。必须用户确认后传 `confirm=true`。
 
 ### 生成工具的共同约束
 

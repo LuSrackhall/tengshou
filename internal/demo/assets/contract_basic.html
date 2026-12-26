@@ -23,8 +23,8 @@
   <tr><td>房屋坐落</td><td>{{.Data.address}}</td></tr>
   <tr><td>建筑面积</td><td>{{.Data.area_sqm}} 平方米</td></tr>
   <tr><td>租赁用途</td><td>{{.Data.usage}}</td></tr>
-  <tr><td>月租金</td><td>{{money .Data.rent}} 元</td></tr>
-  <tr><td>押金</td><td>{{money .Data.deposit}} 元</td></tr>
+  <tr><td>月租金</td><td>{{money .Contract.Amount}} 元</td></tr>
+  <tr><td>押金</td><td>{{with .Contract.Deposit}}{{money .}} 元{{end}}</td></tr>
   <tr><td>支付方式</td><td>{{.Data.pay_method}}</td></tr>
 </table>
 

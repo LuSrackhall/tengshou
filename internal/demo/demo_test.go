@@ -2,17 +2,21 @@ package demo_test
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/LuSrackhall/tengshou/internal/app"
 	"github.com/LuSrackhall/tengshou/internal/demo"
 	"github.com/LuSrackhall/tengshou/internal/model"
+	"github.com/LuSrackhall/tengshou/internal/pdfdoc"
 	"github.com/LuSrackhall/tengshou/internal/service"
 	"github.com/LuSrackhall/tengshou/internal/store"
+	ledongthucpdf "github.com/ledongthuc/pdf"
 )
 
 func TestDemoEndToEnd(t *testing.T) {
@@ -33,6 +37,12 @@ func TestDemoEndToEnd(t *testing.T) {
 	}
 	if _, err := os.Stat(res.PDFPath); err != nil {
 		t.Fatalf("pdf missing: %v", err)
+	}
+	pdfText := demoPDFText(t, res.PDFPath)
+	for _, want := range []string{"月租金", "1,200.00", "押金", "2,400.00"} {
+		if !strings.Contains(pdfText, want) {
+			t.Fatalf("demo pdf text missing %q: %s", want, pdfText)
+		}
 	}
 	if res.Document.PageCount < 2 {
 		t.Fatalf("page count = %d", res.Document.PageCount)
@@ -114,6 +124,9 @@ func TestDemoLeaseFields(t *testing.T) {
 	ctx := context.Background()
 
 	for _, in := range demo.DemoFieldInputs() {
+		if in.Key == "rent" || in.Key == "deposit" {
+			t.Fatalf("demo seed must not create duplicate kernel field %q", in.Key)
+		}
 		if _, err := a.Service.CreateField(ctx, in); err != nil {
 			t.Fatalf("create demo field %s: %v", in.Key, err)
 		}
@@ -245,6 +258,10 @@ func TestDemoLeaseFields(t *testing.T) {
 		"DEMO-2026-001": assetRents[0],
 		"DEMO-2025-001": assetRents[1],
 	}
+	depositByNo := map[string]float64{
+		"DEMO-2026-001": 2400,
+		"DEMO-2025-001": 0,
+	}
 	for _, in := range []service.ContractInput{mainInput, historicalInput} {
 		want, ok := wants[in.ContractNo]
 		if !ok {
@@ -296,6 +313,14 @@ func TestDemoLeaseFields(t *testing.T) {
 		}
 		if saved.Assets[0].RentScheme != model.RentSchemeNaturalMonth || saved.Assets[0].MonthlyRent != assetRentByNo[in.ContractNo] {
 			t.Fatalf("saved %s asset snapshot rent = %+v", in.ContractNo, saved.Assets[0])
+		}
+		if saved.Deposit != depositByNo[in.ContractNo] {
+			t.Fatalf("saved %s deposit = %v, want %v", in.ContractNo, saved.Deposit, depositByNo[in.ContractNo])
+		}
+		for _, key := range []string{"rent", "deposit"} {
+			if _, ok := saved.Data[key]; ok {
+				t.Fatalf("saved %s data must not contain %q: %+v", in.ContractNo, key, saved.Data)
+			}
 		}
 
 		detail, err := a.Reader.GetContractDetail(ctx, saved.ID)
@@ -437,6 +462,272 @@ func TestDemoSeedIdempotent(t *testing.T) {
 		}
 		checkCounts(stage)
 	}
+}
+
+func TestDemoSeedDedupesKernelRentAndDeposit(t *testing.T) {
+	dir := t.TempDir()
+	a, err := app.Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer a.Close()
+	ctx := context.Background()
+	now := time.Date(2026, 11, 22, 10, 0, 0, 0, time.UTC)
+
+	res, err := demo.Seed(ctx, a, now)
+	if err != nil {
+		t.Fatalf("seed: %v", err)
+	}
+
+	fieldKeys := map[string]bool{}
+	for _, in := range demo.DemoFieldInputs() {
+		if in.Key == "rent" || in.Key == "deposit" {
+			t.Fatalf("DemoFieldInputs still contains %q", in.Key)
+		}
+		fieldKeys[in.Key] = true
+	}
+	for _, key := range []string{"address", "area_sqm", "usage", "pay_method", "clause_1", "clause_2", "clause_3", "clause_4", "signature"} {
+		if !fieldKeys[key] {
+			t.Fatalf("DemoFieldInputs missing %q", key)
+		}
+	}
+	for _, key := range []string{"rent", "deposit"} {
+		if _, err := a.Reader.GetFieldByKey(ctx, model.FieldEntityContract, key); !errors.Is(err, store.ErrNotFound) {
+			t.Fatalf("field %q err = %v, want store.ErrNotFound", key, err)
+		}
+	}
+
+	main := res.Contract
+	if main.Deposit != 2400 || main.Amount != 1200 || main.PricingMode != model.PricingModeManual {
+		t.Fatalf("main contract deposit=%v amount=%v pricing_mode=%q", main.Deposit, main.Amount, main.PricingMode)
+	}
+	for _, key := range []string{"rent", "deposit"} {
+		if _, ok := main.Data[key]; ok {
+			t.Fatalf("main contract data must not contain %q: %+v", key, main.Data)
+		}
+	}
+	if got, ok := main.Data["area_sqm"].(float64); !ok || got != 120 {
+		t.Fatalf("main contract area_sqm = %#v", main.Data["area_sqm"])
+	}
+	historical := res.HistoricalContract
+	if historical.Deposit != 0 || historical.Amount != 1000 {
+		t.Fatalf("historical contract deposit=%v amount=%v", historical.Deposit, historical.Amount)
+	}
+	if _, ok := historical.Data["rent"]; ok {
+		t.Fatalf("historical contract data must not contain rent: %+v", historical.Data)
+	}
+
+	if strings.Contains(res.Template.HTML, ".Data.rent") || strings.Contains(res.Template.HTML, ".Data.deposit") {
+		t.Fatalf("template still references legacy data keys: %s", res.Template.HTML)
+	}
+	vars := map[string]bool{}
+	for _, key := range res.Template.Variables {
+		vars[key] = true
+	}
+	if vars["rent"] || vars["deposit"] || !vars["address"] {
+		t.Fatalf("template variables = %v", res.Template.Variables)
+	}
+
+	render := func(contract model.Contract) string {
+		t.Helper()
+		out, err := pdfdoc.ExecuteTemplate(res.Template.HTML, pdfdoc.TemplateData{
+			Contract:   contract,
+			PartyA:     &res.PartyA,
+			PartyB:     &res.PartyB,
+			Signatures: []model.Signature{res.Signature},
+			Data:       res.Contract.Data,
+		})
+		if err != nil {
+			t.Fatalf("render template: %v", err)
+		}
+		return out
+	}
+	rendered := render(main)
+	for _, want := range []string{
+		"<tr><td>月租金</td><td>1,200.00 元</td></tr>",
+		"<tr><td>押金</td><td>2,400.00 元</td></tr>",
+	} {
+		if !strings.Contains(rendered, want) {
+			t.Fatalf("rendered template missing %q:\n%s", want, rendered)
+		}
+	}
+	zero := main
+	zero.Deposit = 0
+	zero.Amount = 1000
+	renderedZero := render(zero)
+	for _, want := range []string{
+		"<tr><td>月租金</td><td>1,000.00 元</td></tr>",
+		"<tr><td>押金</td><td></td></tr>",
+	} {
+		if !strings.Contains(renderedZero, want) {
+			t.Fatalf("zero-deposit template missing %q:\n%s", want, renderedZero)
+		}
+	}
+
+	for _, id := range []string{main.ID, historical.ID} {
+		cents, found, err := a.Service.PrefillContractRateCents(ctx, id)
+		if err != nil || cents != 0 || found {
+			t.Fatalf("prefill contract %s = (%d, %v, %v), want (0, false, nil)", id, cents, found, err)
+		}
+		view, err := a.Service.GetContractBilling(ctx, id)
+		if err != nil || view.PrefillFound || view.PrefillCents != 0 || view.PrefillState != "" {
+			t.Fatalf("billing view contract %s = %+v err=%v", id, view, err)
+		}
+		_, err = a.Service.GenerateBills(ctx, service.GenerateBillsInput{ContractID: id, Mode: "whole"})
+		if err == nil {
+			t.Fatalf("generate bills without rate for %s: expected error", id)
+		}
+		var be *service.Error
+		if !errors.As(err, &be) || be.Code != "invalid_billing_rules" || !strings.Contains(err.Error(), "未获取到有效单价") {
+			t.Fatalf("generate bills without rate for %s err = %v", id, err)
+		}
+	}
+	rate := int64(120000)
+	bills, err := a.Service.GenerateBills(ctx, service.GenerateBillsInput{ContractID: main.ID, Mode: "whole", RateCents: &rate})
+	if err != nil || len(bills) < 1 {
+		t.Fatalf("generate bills with manual rate: bills=%d err=%v", len(bills), err)
+	}
+}
+
+func TestDemoSeedRejectsLegacyDataDir(t *testing.T) {
+	dir := t.TempDir()
+	a, err := app.Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer a.Close()
+	ctx := context.Background()
+	now := time.Date(2026, 11, 22, 10, 0, 0, 0, time.UTC)
+
+	for _, in := range demo.DemoFieldInputs() {
+		if _, err := a.Service.CreateField(ctx, in); err != nil {
+			t.Fatalf("create demo field %s: %v", in.Key, err)
+		}
+	}
+	for _, in := range demo.DemoAssetFieldInputs() {
+		fields, err := a.Service.ListFields(ctx, in.Entity, true)
+		if err != nil {
+			t.Fatalf("list asset fields: %v", err)
+		}
+		exists := false
+		for _, field := range fields {
+			if field.Key == in.Key {
+				exists = true
+				break
+			}
+		}
+		if exists {
+			continue
+		}
+		if _, err := a.Service.CreateField(ctx, in); err != nil {
+			t.Fatalf("create demo asset field %s: %v", in.Key, err)
+		}
+	}
+	inLedger, inTemplate := true, true
+	for _, legacy := range []service.FieldInput{
+		{Entity: model.FieldEntityContract, Key: "rent", Label: "月租金", Type: model.FieldTypeMoney, InLedger: &inLedger, InTemplate: &inTemplate},
+		{Entity: model.FieldEntityContract, Key: "deposit", Label: "押金", Type: model.FieldTypeMoney, InLedger: &inLedger, InTemplate: &inTemplate},
+	} {
+		if _, err := a.Service.CreateField(ctx, legacy); err != nil {
+			t.Fatalf("create legacy field %s: %v", legacy.Key, err)
+		}
+	}
+
+	if err := a.Store.PutTemplate(ctx, &model.Template{
+		ID:   "demo-template-basic",
+		Name: "房屋租赁合同（示例）",
+		HTML: "<p>旧模板</p>",
+	}); err != nil {
+		t.Fatalf("put legacy template: %v", err)
+	}
+	partyA, _, err := a.Service.SaveParty(ctx, service.PartyInput{
+		Kind: model.PartyOrganization,
+		Name: "幸福村股份经济合作社",
+	})
+	if err != nil {
+		t.Fatalf("save party A: %v", err)
+	}
+	partyB, _, err := a.Service.SaveParty(ctx, service.PartyInput{
+		Kind:     model.PartyPerson,
+		Name:     "张三",
+		IDNumber: "11010119900101001X",
+	})
+	if err != nil {
+		t.Fatalf("save party B: %v", err)
+	}
+	assetIDs := [2]string{}
+	for i, in := range demo.DemoAssetInputs() {
+		asset, _, err := a.Service.SaveAsset(ctx, in)
+		if err != nil {
+			t.Fatalf("save demo asset %d: %v", i, err)
+		}
+		assetIDs[i] = asset.ID
+	}
+
+	mainInput, _ := demo.DemoContractInputs("demo-template-basic", partyA.ID, partyB.ID, "assets/signatures/demo-signature.png", assetIDs)
+	mainInput.Deposit = 0
+	mainInput.Data["rent"] = 1200
+	mainInput.Data["deposit"] = 2400
+	legacy, _, err := a.Service.SaveContract(ctx, mainInput)
+	if err != nil {
+		t.Fatalf("save legacy contract: %v", err)
+	}
+	if legacy.Deposit != 0 || legacy.Status != model.ContractActive {
+		t.Fatalf("legacy contract deposit=%v status=%q", legacy.Deposit, legacy.Status)
+	}
+
+	if _, err := demo.Seed(ctx, a, now); err == nil {
+		t.Fatal("reseed over legacy data dir succeeded, want immutable_content")
+	} else {
+		var be *service.Error
+		if !errors.As(err, &be) || be.Code != "immutable_content" || !strings.Contains(err.Error(), "合同已签订，内容不可修改") {
+			t.Fatalf("reseed err = %v", err)
+		}
+	}
+
+	detail, err := a.Reader.GetContractDetail(ctx, legacy.ID)
+	if err != nil {
+		t.Fatalf("get legacy contract detail: %v", err)
+	}
+	if detail.Contract.Deposit != 0 || detail.Contract.Amount != 1200 || detail.Contract.Status != model.ContractActive {
+		t.Fatalf("legacy contract after reseed = deposit %v amount %v status %q",
+			detail.Contract.Deposit, detail.Contract.Amount, detail.Contract.Status)
+	}
+	if got, ok := detail.Contract.Data["rent"].(float64); !ok || got != 1200 {
+		t.Fatalf("legacy contract data rent = %#v", detail.Contract.Data["rent"])
+	}
+	if got, ok := detail.Contract.Data["deposit"].(float64); !ok || got != 2400 {
+		t.Fatalf("legacy contract data deposit = %#v", detail.Contract.Data["deposit"])
+	}
+	contracts, err := a.Service.ListContracts(ctx, model.ListFilter{Limit: 50})
+	if err != nil {
+		t.Fatalf("list contracts: %v", err)
+	}
+	if contracts.Total != 1 || len(contracts.Items) != 1 {
+		t.Fatalf("contracts after reseed = %d/%d, want 1", contracts.Total, len(contracts.Items))
+	}
+}
+
+func demoPDFText(t *testing.T, path string) string {
+	t.Helper()
+	f, r, err := ledongthucpdf.Open(path)
+	if err != nil {
+		t.Fatalf("open demo pdf: %v", err)
+	}
+	defer f.Close()
+	var b strings.Builder
+	for i := 1; i <= r.NumPage(); i++ {
+		page := r.Page(i)
+		if page.V.IsNull() {
+			continue
+		}
+		text, err := page.GetPlainText(nil)
+		if err != nil {
+			t.Fatalf("extract demo pdf text page %d: %v", i, err)
+		}
+		b.WriteString(text)
+	}
+	return strings.Join(strings.Fields(b.String()), "")
 }
 
 func TestBackupFromApp(t *testing.T) {

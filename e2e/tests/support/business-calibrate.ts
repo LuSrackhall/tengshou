@@ -1,7 +1,14 @@
 // 标定助手：从产品转换后的模板 PDF 里按「字段名：＿＿＿＿」定位锚点，再通过
-// 界面新增标定框并拖动到锚点位置。坐标全部是 PDF 点、左上原点；编辑器缩放
-// 固定为 100%，因此 1px = 1pt，拖动距离可直接由锚点坐标换算。
-import { expect, type Page } from "@playwright/test";
+// 界面新增标定框并拖动到锚点位置。坐标全部是 PDF 点、左上原点；拖动时按
+// #tplZoom 的当前缩放显式换算 CSS 像素，不假设 1px = 1pt。
+import { expect, type Locator, type Page } from "@playwright/test";
+import {
+  dragEndX,
+  dragEndY,
+  dragStartX,
+  dragStartY,
+  withinDragTolerance,
+} from "./calibrate-drag-math";
 import {
   analyzePdf,
   lineEntryAt,
@@ -58,34 +65,47 @@ export async function addPlacement(
   return id;
 }
 
-/** 把标定框拖动到锚点：字段框覆盖填空位置，签名/公章框放在标签右侧留白处。
- *
- * 编辑器在新增/选中位置后会做平滑滚动；滚动未稳时测得的坐标可能瞬间过期，
- * 鼠标按下会落空（macOS 上表现为「框的 x 未到位」偶发）。因此每次拖动前
- * 等滚动稳定，并用 elementFromPoint 确认起点确实命中本框；未命中或拖动后
- * 坐标未到位时重新测量重试，最多 3 次。
- */
+/** 把标定框拖动到锚点：字段框覆盖填空位置，签名/公章框放在标签右侧留白处。 */
 export async function dragPlacementToAnchor(
   page: Page,
   placementId: string,
   spec: PlacementSpec,
 ): Promise<void> {
   const target = targetFor(spec);
+  await dragBoxToPoint(page, placementId, spec.anchor.page, target.x, target.y);
+}
+
+/** 把标定框拖到页码内的固定 PDF 点（框左上角）。
+ *
+ * 编辑器在新增/选中位置后会做平滑滚动；滚动或布局未稳时测得的坐标可能瞬间
+ * 过期，鼠标按下会落空（表现为「框的 x 未到位」偶发）。因此每次尝试都先等
+ * 滚动稳定、标定框布局稳定，再按 #tplZoom 的缩放显式换算起终点，并用
+ * elementFromPoint 确认起点命中本框；未命中或拖动后坐标未到位时重新测量
+ * 重试，最多 3 次。
+ */
+export async function dragBoxToPoint(
+  page: Page,
+  placementId: string,
+  pageNumber: number,
+  xPt: number,
+  yPt: number,
+): Promise<void> {
   const box = page.locator(`.tpl-box[data-id="${placementId}"]`);
   let last = { left: Number.NaN, top: Number.NaN };
   for (let attempt = 0; attempt < 3; attempt += 1) {
-    await scrollTemplatePageToTop(page, spec.anchor.page);
-    await waitForScrollSettled(page);
+    await scrollPageToTop(page, pageNumber);
+    await waitForScrollSettled(page, box);
+    const scale = Number(await page.locator("#tplZoom").inputValue()) || 1;
     const pageBox = await page
-      .locator(`.tpl-page[data-page="${spec.anchor.page}"]`)
+      .locator(`.tpl-page[data-page="${pageNumber}"]`)
       .boundingBox();
     const boxBox = await box.boundingBox();
-    expect(pageBox, `第 ${spec.anchor.page} 页未渲染`).not.toBeNull();
+    expect(pageBox, `第 ${pageNumber} 页未渲染`).not.toBeNull();
     expect(boxBox, `标定框 ${placementId} 未渲染`).not.toBeNull();
-    const startX = boxBox!.x + boxBox!.width / 2;
-    const startY = boxBox!.y + boxBox!.height / 2;
-    const endX = pageBox!.x + target.x + boxBox!.width / 2;
-    const endY = pageBox!.y + target.y + boxBox!.height / 2;
+    const startX = dragStartX(boxBox!.x, boxBox!.width);
+    const startY = dragStartY(boxBox!.y, boxBox!.height);
+    const endX = dragEndX(pageBox!.x, xPt, scale, boxBox!.width);
+    const endY = dragEndY(pageBox!.y, yPt, scale, boxBox!.height);
     const hitId = await page.evaluate(
       ({ x, y }) =>
         (document.elementFromPoint(x, y)?.closest(".tpl-box") as HTMLElement | null)
@@ -113,20 +133,37 @@ export async function dragPlacementToAnchor(
       };
     });
     if (
-      Math.abs(last.left - target.x) <= 2 &&
-      Math.abs(last.top - target.y) <= 2
+      withinDragTolerance(last.left / scale, xPt) &&
+      withinDragTolerance(last.top / scale, yPt)
     ) {
       return;
     }
   }
   throw new Error(
-    `框 ${placementId} 拖动未到位：目标 (${target.x}, ${target.y})，` +
+    `框 ${placementId} 拖动未到位：目标 (${xPt}, ${yPt})，` +
       `实际 (${last.left}, ${last.top})`,
   );
 }
 
-/** 等编辑器滚动稳定（连续 3 帧 scrollTop 不变），避免测到动画中途的位置。 */
-async function waitForScrollSettled(page: Page): Promise<void> {
+interface BoxRect {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+function rectWithin(a: BoxRect, b: BoxRect, tolerance: number): boolean {
+  return (
+    Math.abs(a.x - b.x) <= tolerance &&
+    Math.abs(a.y - b.y) <= tolerance &&
+    Math.abs(a.width - b.width) <= tolerance &&
+    Math.abs(a.height - b.height) <= tolerance
+  );
+}
+
+/** 等编辑器滚动稳定（连续 3 帧 scrollTop 不变，最多 90 帧），再等标定框布局
+ * 稳定（boundingBox 连续两次采样 x/y/width/height 差均 ≤0.5，最多约 30 次）。 */
+async function waitForScrollSettled(page: Page, box: Locator): Promise<void> {
   await page.evaluate(async () => {
     const scroller = document.querySelector("#tplPages");
     if (!(scroller instanceof HTMLElement)) {
@@ -146,10 +183,24 @@ async function waitForScrollSettled(page: Page): Promise<void> {
       last = scroller.scrollTop;
     }
   });
+  let previous: BoxRect | null = null;
+  for (let sample = 0; sample < 30; sample += 1) {
+    const current = await box.boundingBox();
+    if (previous && current && rectWithin(previous, current, 0.5)) {
+      return;
+    }
+    previous = current;
+    await page.evaluate(
+      () =>
+        new Promise<void>((resolve) =>
+          requestAnimationFrame(() => resolve()),
+        ),
+    );
+  }
 }
 
-/** 编辑区滚动到指定页顶部，保证默认框与目标位置都在可视区内（100% 缩放）。 */
-async function scrollTemplatePageToTop(page: Page, pageNumber: number): Promise<void> {
+/** 编辑区滚动到指定页顶部，保证默认框与目标位置都在可视区内。 */
+async function scrollPageToTop(page: Page, pageNumber: number): Promise<void> {
   await page.evaluate((n) => {
     const pageEl = document.querySelector(`.tpl-page[data-page="${n}"]`);
     const scroller = document.querySelector("#tplPages");

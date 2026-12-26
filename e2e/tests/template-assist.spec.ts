@@ -16,6 +16,7 @@ import { repoRoot } from "./support/app";
 import { appUrl } from "./support/business-api";
 import {
   addPlacement,
+  dragBoxToPoint,
   dragPlacementToAnchor,
   locateAnchors,
   type PlacementSpec,
@@ -110,64 +111,6 @@ async function createPartyAndContract(
   const contractId = contract.item?.id ?? "";
   expect(contractId).not.toBe("");
   return contractId;
-}
-
-/** 编辑区滚动到指定页顶部，保证默认框与目标位置都在可视区内（100% 缩放）。 */
-async function scrollPageToTop(page: Page, pageNumber: number): Promise<void> {
-  await page.evaluate((n) => {
-    const pageEl = document.querySelector(`.tpl-page[data-page="${n}"]`);
-    const scroller = document.querySelector("#tplPages");
-    if (!(pageEl instanceof HTMLElement) || !(scroller instanceof HTMLElement)) {
-      return;
-    }
-    const top =
-      pageEl.getBoundingClientRect().top -
-      scroller.getBoundingClientRect().top +
-      scroller.scrollTop;
-    scroller.scrollTop = Math.max(0, top - 8);
-  }, pageNumber);
-  await page.waitForTimeout(150);
-}
-
-/** 把标定框拖到页码内的固定 PDF 点（左上角；缩放 100% 时 1px = 1pt）。 */
-async function dragBoxToPoint(
-  page: Page,
-  placementId: string,
-  pageNumber: number,
-  xPt: number,
-  yPt: number,
-): Promise<void> {
-  await scrollPageToTop(page, pageNumber);
-  const pageBox = await page
-    .locator(`.tpl-page[data-page="${pageNumber}"]`)
-    .boundingBox();
-  const box = page.locator(`.tpl-box[data-id="${placementId}"]`);
-  const boxBox = await box.boundingBox();
-  expect(pageBox, `第 ${pageNumber} 页未渲染`).not.toBeNull();
-  expect(boxBox, `标定框 ${placementId} 未渲染`).not.toBeNull();
-  const startX = boxBox!.x + boxBox!.width / 2;
-  const startY = boxBox!.y + boxBox!.height / 2;
-  const dx = pageBox!.x + xPt - boxBox!.x;
-  const dy = pageBox!.y + yPt - boxBox!.y;
-  await page.mouse.move(startX, startY);
-  await page.mouse.down();
-  await page.mouse.move(startX + dx, startY + dy, { steps: 12 });
-  await page.mouse.up();
-  const style = await box.evaluate((element) => {
-    const html = element as HTMLElement;
-    return {
-      left: Number.parseFloat(html.style.left),
-      top: Number.parseFloat(html.style.top),
-    };
-  });
-  expect(
-    Math.abs(style.left - xPt),
-    `框 ${placementId} 的 x 未到位`,
-  ).toBeLessThanOrEqual(2);
-  expect(
-    Math.abs(style.top - yPt),
-    `框 ${placementId} 的 y 未到位`,
-  ).toBeLessThanOrEqual(2);
 }
 
 test.describe("模板制作辅助：占位符提示 / 重叠提醒 / 白底遮盖", () => {

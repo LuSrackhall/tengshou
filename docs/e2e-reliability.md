@@ -208,3 +208,181 @@ tests/contract-quick-party-a.spec.ts --repeat-each=3` → 9 passed、3 skipped
 - 预期证据：run 成功/失败；`e2e/test-results/e2e-flake-report.json` 工件存在；job summary 出现 flake 表。
 - 静态校验（2026-12-21）：`python3 -c "import yaml; yaml.safe_load(open('.github/workflows/e2e-full.yml'))"` 通过；`on:` 同时含 `schedule`（`0 18 * * *`）与 `workflow_dispatch`、无 `pull_request` 触发；`npm run test:full` 在 `e2e/package.json` 存在；ledger 路径 `e2e/test-results/e2e-flake-report.json` 在 FIX-1 修复后成立。
 - 首次运行 run id/URL 与结果：待 publish/CI 阶段补录（当前 e2e-full 尚未首次远端运行）。
+
+## 2026-12-26 标定拖框 flake 根因记录
+
+数据来源：失败 run 的 attempt 1 日志、`e2e-report-linux-chromium` 工件内的
+`error-context.md` / `trace.zip`（`1-trace.trace`、`test.trace`、`screencast/`），
+以及本机 Docker Linux Chromium 探针。
+
+### 根因结论
+
+根因在 **E2E 标定拖拽 helper 的坐标量测时机**：新增位置后的平滑滚动未稳，
+固定等待后量到的 `boundingBox` 已在 `#tplPages` 可视区之外（被滚动容器裁掉），
+`mouse.down` 落在弹窗头部/工具栏而不是 `.tpl-box`，拖拽未生效，
+`style.left` 停在 `createPlacement` 默认值 `60`。
+
+1. `addPlacement` 内 `last.click()` 触发 `TemplateEditor.vue` 的
+   `@select="selectPlacement($event, true)"`，`usePlacementEditing.ts:47`
+   对新建框执行 `scrollIntoView({ block: "center", behavior: "smooth" })`；
+   `addPlacement` 返回前只等 `toBeVisible()`，不等滚动结束。
+2. 旧版 `dragPlacementToAnchor`（`213af1d` 的 `business-calibrate.ts:68-93`）与
+   `dragBoxToPoint`（`template-assist.spec.ts:133-171`）都在固定
+   `waitForTimeout(120/150)` 后量 `pageBox` / `boxBox`，没有等滚动稳定、没有
+   `elementFromPoint` 命中校验、没有重试。
+3. trace 快照显示 `scrollTemplatePageToTop` / `scrollPageToTop` 把
+   `#tplPages.scrollTop` 设为 874 后，平滑滚动在固定等待期间继续推进，量测时
+   已到最大值（49.3：1063；240：1000）。此时第 2 页新建框（默认 `x=60, y=100`）
+   的中心在 `#tplPages` 可视顶边（173.25px）之上：
+   - 49.3：框中心 `(397.34375, 103.125)`，`103.125 < 173.25`，框整体在滚动
+     容器可视区外；
+   - 240：框中心 `(397.359375, 166.125)`，`166.125 < 173.25`。
+4. Playwright `boundingBox()` 对被 `overflow: auto` 裁掉但几何仍存在的元素照样
+   返回视口坐标，`toBeVisible()` 也不要求元素在滚动容器可视区内；于是鼠标在
+   弹窗头部/工具栏坐标上 `mouse.down`，`pointerdown` 不落在 `.tpl-box` 上，
+   拖动完全没有发生，`style.left` 保持默认 `60`。
+5. 两条 helper 的断言都是 `Math.abs(style.left - target) <= 2`，失败值恒等于
+   `|60 − target.x|`，两次 attempt 数值完全相同，是确定性坐标条件而非随机时序。
+
+`8782024`（2026-11-27T18:56:45+08:00 / 10:56:45Z）已给
+`dragPlacementToAnchor` 补了 `waitForScrollSettled` + `elementFromPoint` 命中
+校验 + 3 次重试，但：① 5 个 49.3 run 的 head 全部早于 `8782024`，从未执行到
+该加固（`git merge-base --is-ancestor 8782024 <head>` 均为假）；② `8782024`
+没有改 `template-assist.spec.ts` 的 `dragBoxToPoint`，`8782024` 之后的 240
+失败全部落在该 helper。因此 OQ-4「已有重试仍复发」的前提不成立。
+
+### 失败时间线与 `8782024` 祖先关系
+
+| 日期（UTC） | Run | head | `is-ancestor 8782024` | 失败 job | 失败签名 |
+| --- | --- | --- | --- | --- | --- |
+| 2026-11-25T05:00Z | 45550535285 | 73231ec | 否 | 138990508334 | `p_mwvnqn0jsjrgt` / `p_mwvnrdk1bdqq9`：`Error: 框 … 的 x 未到位`、`Expected: <= 2`、`Received: 49.3`，`support/business-calibrate.ts:91`（`dragPlacementToAnchor`） |
+| 2026-11-25T09:31Z | 45586189258 | 213af1d | 否 | 139108436264 | `p_mwvxg6ne417rd` / `p_mwvxh1fparhi0`：`49.3`，`business-calibrate.ts:91` |
+| 2026-11-26T02:36Z | 45743603474 | 27cbd5b | 否 | 139654345285 | `p_mwwy3gsn8hr0i` / `p_mwwy4bx0h4tlp`：`49.3`，`business-calibrate.ts:91` |
+| 2026-11-26T02:37Z | 45743624433 | 27cbd5b | 否 | 139654418958 | `p_mwwy2ymz2cpvo` / `p_mwwy3rkjgw13g`：`49.3`，`business-calibrate.ts:91` |
+| 2026-11-26T17:09Z | 45865337687 | 7a2a96f | 否 | 140066799053 | `p_mwxta5s5yqcth` / `p_mwxtavm8a47e9`：`49.3`，`business-calibrate.ts:91` |
+| 2026-11-28T13:39Z | 46150672933 | 6b6f975 | 是 | 140996495588 | `p_mx0gmg2vhoo44` / `p_mx0gmkq8njiqa`：`240`，`template-assist.spec.ts:166`（`dragBoxToPoint`）← `template-assist.spec.ts:292` |
+| 2026-11-30T16:30Z | 46462753330 | b71dcea | 是 | 142003300418 | `p_mx3hngjbap8ur` / `p_mx3hnlu2dduqd`：`240`，`template-assist.spec.ts:166` ← `:292` |
+
+### 证据引用
+
+**49.3px（run 45586189258 / job 139108436264 / 工件 `e2e-report-linux-chromium`
+15009366075，v0.1.0-alpha.15）**
+
+- `gh run view 45586189258 --attempt 1 --log-failed`：`Error: 框 p_mwvxg6ne417rd
+  的 x 未到位`（第 22 行）、`Expected: <= 2`（26）、`Received: 49.3`（27）、
+  `at support/business-calibrate.ts:91`（29）、`at dragPlacementToAnchor
+  (.../business-calibrate.ts:91:71)`（38）。
+- `error-context.md`（`test-results/business-acceptance-场景-C…-chromium/`）：
+  第 15/19/20 行同签名；第 46 行版本 `v0.1.0-alpha.15 (213af1d)`；第 93 行
+  `v1 · 3 页 · 24 个位置`；第 136 行 `第 2 / 3 页`；第 176 行选中
+  `合同 · 争议解决`；第 292 行 `合同 · 争议解决 · 第 2 页 · 180×22 pt`；
+  第 418 行 `> 91 | expect(Math.abs(style.left - target.x), …)`。
+- `trace.zip` → `1-trace.trace`：
+  - 第 6581 行（`dvfd@1978 before`，37063.4ms）：`#tplPages` `scrollTop=152`，
+    框 `p_mwvxg6ne417rd` 样式 `left: 60px; top: 100px; width: 180px; height: 22px`。
+  - 第 6584 行（`dvfd@1978 after`，37075.5ms）：`scrollTop=874`
+    （`scrollTemplatePageToTop` 赋值后）。
+  - 第 6591 行（`dvfd@1980 after`，37204.6ms）：`scrollTop=1063`
+    （`waitForTimeout(120)` 结束、量测前的状态）。
+  - 第 6604/6609/6614/6619 行：`mouseMove (397.34375, 103.125)` →
+    `mouseDown` → `mouseMove (446.64375, 61.725, steps 12)` → `mouseUp`；
+    dx = 446.64375 − 397.34375 = 49.3，dy = 61.725 − 103.125 = −41.4。
+  - 第 6624 行：`Evaluate` 读回 `style.left/top`（仍为 60/100）后断言失败。
+- `trace.zip` → `test.trace` 第 1868 行：error 事件，堆栈
+  `business-calibrate.ts:91:71 dragPlacementToAnchor`。
+- `screencast/` 帧：页间空隙 y 从 885–902（37007.6ms）→ 696–713（37129.9ms）
+  → 834–851（37148.4ms 起稳定至 37584.7ms），即固定等待期间滚动位置仍在变化，
+  最终停在页 2/页 3 交界处（`scrollTop≈1063`）。
+
+**240px（run 46150672933 / job 140996495588 / 工件 `e2e-report-linux-chromium`
+15265881332）**
+
+- `gh run view 46150672933 --attempt 1 --log-failed`：`Error: 框 p_mx0gmg2vhoo44
+  的 x 未到位`（第 56 行）、`Expected: <= 2`（60）、`Received: 240`（61）、
+  `at dragBoxToPoint (.../template-assist.spec.ts:166:5)`（70）、
+  `at .../template-assist.spec.ts:292:5`（71）；重试同样失败（第 93–108 行
+  `p_mx0gmkq8njiqa` 240）。
+- `error-context.md`（`test-results/template-assist-模板制作辅助：占位符-…-chromium/`）：
+  第 15/19/20 行同签名；第 434–435 行 `> 166 | ).toBeLessThanOrEqual(2);`
+  与报错。
+- `trace.zip` → `1-trace.trace`：
+  - 第 650 行（`vueg@1858 after`，67895.0ms）：`scrollTop=43`，框
+    `p_mx0gmg2vhoo44` 样式 `left: 60px; top: 100px; width: 180px; height: 22px`。
+  - 第 654 行（`vueg@1860 after`，67906.0ms）：`scrollTop=874`
+    （`scrollPageToTop` 赋值后）。
+  - 第 661 行（`vueg@1862 after`，68068.3ms）：`scrollTop=1000`
+    （`waitForTimeout(150)` 结束、量测前的状态，滚动已到最大值）。
+  - 第 676/681/687/697 行：`mouseMove (397.359375, 166.125)` → `mouseDown` →
+    `mouseMove (637.359375, 716.125, steps 12)` → `mouseUp`；
+    dx = 637.359375 − 397.359375 = 240，dy = 550。
+  - 第 702 行：读回 `style.left/top`（仍为 60/100）后断言失败。
+- `trace.zip` → `test.trace` 第 202 行：error 事件，堆栈
+  `template-assist.spec.ts:166:5 dragBoxToPoint` ← `template-assist.spec.ts:292:5`
+  （调用点 `dragBoxToPoint(page, field2, 2, 300, 650)`）。
+
+### 数字对账
+
+- 49.3：`|60 − 109.3| = 49.3`。默认 `x=60` 来自
+  `frontend/src/components/templates/placements.ts:27`（旧版同值）；`target.x=109.3`
+  为第 2 页字段锚点「争议解决：」的 PDF 点 x；trace 鼠标 dx = 49.3 与
+  `pageBox.x + target.x − boxBox.x = target.x − 60` 一致。
+- 240：`|60 − 300| = 240`。`template-assist.spec.ts:292` 传 `xPt=300`；
+  trace 鼠标 dx = 240 与 `300 − 60` 一致。
+- 框中心 y 与滚动：`#tplPages` 顶边 173.25px；第 2 页新建框中心视口 y
+  约为 `1166.14 − scrollTop`（Linux Chromium 探针与 trace 一致）：
+  scrollTop=1063 → 103.14（trace 实测 103.125）；scrollTop=1000 → 166.14
+  （trace 实测 166.125）。两者均小于 173.25，起点在滚动容器可视区外。
+
+### 本地 Linux Chromium 复现（OQ-5）
+
+- 环境：macOS arm64 宿主 Docker 29.8.2，镜像
+  `mcr.microsoft.com/playwright:v1.65.1-noble`（linux/arm64，Playwright 1.65.1，
+  Chromium 1255）；被测二进制由主仓 `v0.2.0-alpha.58 (d7fecc1)` 以
+  `GOOS=linux GOARCH=arm64 CGO_ENABLED=0 go build ./cmd/tengshou-cli` 重建；
+  夹具 `e2e/fixtures/template-assist.pdf`，viewport 1440×960。
+- 探针按旧 helper 时序（新增位置 → 点列表项触发
+  `scrollIntoView({behavior:"smooth"})` → 逐 rAF 采 `#tplPages.scrollTop` 与
+  框 `getBoundingClientRect()` → 设 `scrollTop` 到第 2 页顶 − 8 → 固定
+  `waitForTimeout(150)` → 量 `boundingBox` → `elementFromPoint` 校验）：
+  - 固定等待后滚动仍在继续：rAF 采样 `scrollTop` 0 → 2 → 11 → 891/892
+    （42ms 内完成）；CI x86_64 慢机上同一时序推进到最大值（240：1000；
+    49.3：1063），见上 trace 快照。
+  - 按 CI trace 实测 `scrollTop` 复现命中：设 `scrollTop=1000`（240 实测值）时
+    框 rect y=155.13、中心 166.125 在容器顶边 173.25 之上，
+    `elementFromPoint(397.359375, 166.125)` 返回 `DIV.tpl-toolbar`，
+    `elementFromPoint(397.34375, 103.125)` 返回 `DIV.modal-head`，均不返回
+    `.tpl-box`；设 `scrollTop=1063`（49.3 实测值）时框 y=92.13–114.13，
+    整体位于容器顶边之上。
+  - 对照组：滚动稳定、框在可视区内时同一拖拽成功（`style.left=300,
+    top=650`，xDiff=0），说明产品拖拽逻辑本身正常，失效条件是起点不在滚动
+    容器可视区内。
+- 说明：本机 Docker 为 linux/arm64，CI 为 linux/x86_64；CI 慢机上滚动推进到
+  最大值由 trace 快照直接证明，本机探针补证「固定等待后滚动仍在动」与
+  「记录起点命中弹窗 chrome 而非框」两环。
+
+### 开放问题收口
+
+- **OQ-1 根因归属**：在 E2E 测试辅助的坐标量测与等待（固定等待短于平滑滚动
+  时长 + 无命中校验）；模板编辑器 `scrollIntoView({behavior:"smooth"})` 是
+  触发条件，产品拖拽逻辑本身正常，不改产品代码。
+- **OQ-2 多轮阈值**：按计划/评审取每端 ≥3 轮，由 WI-05 执行并记录。
+- **OQ-3 240px 同源**：已确认同源——同一失效形态（固定等待后滚动继续 → 起点
+  在 `#tplPages` 可视区外 → `mouse.down` 落空 → `style.left` 停在默认 60），
+  `240=|60−300|` 与 `49.3=|60−109.3|` 同一公式；一并由 WI-02 统一 helper 修复。
+- **OQ-4 现有重试为何无效**：前提有误——5 个 49.3 run 全部早于 `8782024`，
+  未执行其加固；`8782024` 未修改 `dragBoxToPoint`，之后 240 失败都发生在该
+  未加固 helper。
+- **OQ-5 Linux 复现**：已在本机 Docker Linux Chromium（linux/arm64）跑探针 +
+  CI trace（linux/x86_64）闭环；三端 ≥3 轮回归验证由 WI-05 执行。
+
+### 修复与再遇口径
+
+- WI-02 在 `e2e/tests/support/business-calibrate.ts` 收敛唯一共享
+  `dragBoxToPoint`：滚动稳定（连续帧 `scrollTop` 不变）+ `boundingBox` 连续
+  两次一致 + 按 `#tplZoom` 显式换算 + `elementFromPoint` 起点命中校验 +
+  ≥3 次重测重试，`dragPlacementToAnchor` 与 `template-assist.spec.ts` 同调该
+  helper。
+- 门禁不变：保持 `<= 2px`，不 skip/quarantine、不删断言、不改
+  `playwright.config.ts` 的 retries。
+- 修复合入前再遇同签名 flake：按既有口径 `gh run rerun --failed` 放行，并在
+  `docs/e2e-flake-ledger.md` 记录。

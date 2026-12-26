@@ -48,8 +48,27 @@ const prefillText = computed(() => {
   if (!current?.prefill_found || current.prefill_cents <= 0) {
     return "";
   }
-  return `已按合同租金字段预填单价 ¥${centsNumberText(current.prefill_cents)}（可修改，也可手填）。`;
+  const amount = `¥${centsNumberText(current.prefill_cents)}`;
+  if (current.prefill_state === "assets_monthly") {
+    return `已按资产签约月租合计预填单价 ${amount}（可修改，也可手填）。`;
+  }
+  if (current.prefill_state === "assets_estimated") {
+    return `已按资产签约租金合计预填单价 ${amount}（含年租平摊月均，估算/合计口径，可修改，也可手填）。`;
+  }
+  return `已按合同租金字段预填单价 ${amount}（可修改，也可手填）。`;
 });
+const unconvertibleText = computed(() => {
+  const current = view.value;
+  if (current?.prefill_found || current?.prefill_state !== "assets_unconvertible") {
+    return "";
+  }
+  return "合同按资产签约快照计价，但含按日租折月等无法折算为单一固定月租的资产（各月金额随当月天数变化，或签约快照租金不完整），无法自动预填单价；请在下方「默认单价（元）」手填计费单价。";
+});
+const previewRules = computed<BillingRules | null>(() =>
+  draft.value
+    ? { ...draft.value, rate_cents: yuanInputToCents(rateYuan.value) ?? 0 }
+    : null,
+);
 
 async function load(): Promise<void> {
   loading.value = true;
@@ -207,9 +226,10 @@ onMounted(() => {
 
         <section id="generateBillRulePreviewSection" class="generate-bill-rule-preview">
           <h3>规则预览</h3>
-          <p id="generateBillRulePreview">{{ billingRulesSummary(draft) }}</p>
+          <p id="generateBillRulePreview">{{ previewRules ? billingRulesSummary(previewRules) : "" }}</p>
           <p id="generateBillRuleSource">当前生效规则来源：{{ sourceText }}</p>
           <p v-if="prefillText" id="generateBillPrefillHint">{{ prefillText }}</p>
+          <p v-else-if="unconvertibleText" id="generateBillPrefillHint">{{ unconvertibleText }}</p>
           <p v-else class="hint">合同未识别到租金字段，请在下方「默认单价（元）」手填计费单价。</p>
         </section>
 

@@ -26,6 +26,17 @@ export type BillingBoundary = "head_only" | "head_tail";
 /** 规则来源：global=全局默认（或内置默认），contract=合同级覆盖，builtin=未保存全局默认。 */
 export type BillingRuleSource = "global" | "contract" | "builtin";
 
+/**
+ * rate_cents 预填来源：contract_field=合同级租金字段命中（精确）；
+ * assets_monthly=资产签约月租合计（精确）；assets_estimated=含年租平摊月均
+ * （估算/合计口径）；assets_unconvertible=有资产签约快照但无法折算为单一固定月租。
+ */
+export type BillingPrefillState =
+  | "contract_field"
+  | "assets_monthly"
+  | "assets_estimated"
+  | "assets_unconvertible";
+
 /** 账单状态：generated=已生成（有效），voided=已作废。 */
 export type BillStatus = "generated" | "voided";
 
@@ -77,6 +88,8 @@ export interface ContractBillingView {
   /** REQ-014 从合同字段识别出的建议单价（整数分）；未识别到为 0。 */
   prefill_cents: number;
   prefill_found: boolean;
+  /** 预填来源与口径（omitempty，无来源时省略；旧响应无此字段）。 */
+  prefill_state?: BillingPrefillState;
   updated_at?: string;
 }
 

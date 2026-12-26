@@ -279,7 +279,7 @@ false`）。共 39 个：22 个只读、17 个写；其中终止合同、删除�
 | `tengshou_list_payments` | `contract_id`、`category`、`direction`、`date_from`、`date_to`、`q`、`include_voided`、`limit`、`offset` | 收款 / 退款收据列表（最新在前）：收据号、方向、科目、日期、金额、方式、作废标记与关联原收据；默认不含作废，`include_voided=true` 时一并返回 |
 | `tengshou_get_contract_settlement` | `contract_id`、`terminated_on` | 终止前结算预览：截至终止日应收、净收、应补缴 `outstanding`、应退 `refund_due`、押金已收与是否结清；与终止时留存的结算金额同一口径 |
 | `tengshou_get_billing_rules` | 无 | 全局默认计费规则（7 项可配置枚举 + 默认单价 `rate_cents` 整数分）与来源 `source`（global / builtin） |
-| `tengshou_get_contract_billing` | `contract_id` | 合同当前生效计费规则与来源（global / contract）、`prefill_cents` / `prefill_found` 单价预填建议 |
+| `tengshou_get_contract_billing` | `contract_id` | 合同当前生效计费规则与来源（global / contract）、`prefill_cents` / `prefill_found` 单价预填建议与来源 `prefill_state`（contract_field / assets_monthly / assets_estimated / assets_unconvertible，空 = 无来源） |
 | `tengshou_list_bills` | `contract_id`、`include_voided` | 合同账单列表（期次 / 账单号 / 周期 / 金额 / 状态 / 生成时间 / 明细 / 规则快照）；默认含已作废，`include_voided=false` 只返回未作废 |
 | `tengshou_get_bill` | `id` | 单张账单：逐行计算过程（规则行 / 整月部分 / 折算部分 / 尾差调整 / 合计）与冻结规则快照 |
 | `tengshou_generate_bills` | `contract_id`、`mode`、`start`、`end`、`rate_cents`、`rules` / `rule_overrides`、`persist_rules`、`note` | 按规则生成账单：`mode=whole`（默认整段一张）/ `monthly`（按月批量，末期吸收尾差）；金额由服务端计费引擎计算，不接受客户端指定金额 |

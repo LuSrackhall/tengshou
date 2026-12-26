@@ -84,7 +84,7 @@ func billingToolDefinitions() []toolDefinition {
 			"读取全局默认计费规则：7 项可配置枚举与默认单价 rate_cents（整数分），以及来源 source（global=已保存的全局默认，builtin=未配置的内置默认）。",
 			objectSchema(map[string]any{}, nil)),
 		readTool(toolGetContractBilling, "读取合同生效计费规则",
-			"读取一份合同的当前有效计费规则（合同级覆盖优先，否则继承全局默认）与来源（global / contract），并返回按合同字段识别的 rate_cents 预填建议 prefill_cents / prefill_found。",
+			"读取一份合同的当前有效计费规则（合同级覆盖优先，否则继承全局默认）与来源（global / contract），并返回按合同字段识别的 rate_cents 预填建议 prefill_cents / prefill_found 与预填来源 prefill_state（contract_field / assets_monthly / assets_estimated / assets_unconvertible，空 = 无来源）。",
 			objectSchema(map[string]any{
 				"contract_id": stringProp("合同 id"),
 			}, []string{"contract_id"})),

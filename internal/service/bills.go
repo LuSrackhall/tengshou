@@ -67,7 +67,10 @@ type ContractBillingView struct {
 	Source       string       `json:"source"`
 	PrefillCents int64        `json:"prefill_cents,omitempty"`
 	PrefillFound bool         `json:"prefill_found"`
-	UpdatedAt    string       `json:"updated_at,omitempty"`
+	// PrefillState 预填来源：contract_field / assets_monthly / assets_estimated /
+	// assets_unconvertible（空 = 无来源，旧响应形态不变）。
+	PrefillState string `json:"prefill_state,omitempty"`
+	UpdatedAt    string `json:"updated_at,omitempty"`
 }
 
 // GenerateBillsInput is the payload for generating bills of one contract.
@@ -188,11 +191,11 @@ func (s *Service) contractBillingView(ctx context.Context, contract model.Contra
 		return ContractBillingView{}, err
 	}
 	view := ContractBillingView{ContractID: contract.ID, Rules: rules, Source: source}
-	prefill, found, err := s.contractRatePrefill(ctx, contract)
+	prefill, err := s.contractRatePrefill(ctx, contract)
 	if err != nil {
 		return ContractBillingView{}, err
 	}
-	view.PrefillCents, view.PrefillFound = prefill, found
+	view.PrefillCents, view.PrefillFound, view.PrefillState = prefill.Cents, prefill.Found, prefill.State
 	if cb, err := s.rd.GetContractBilling(ctx, contract.ID); err == nil {
 		view.UpdatedAt = cb.UpdatedAt.UTC().Format(time.RFC3339Nano)
 	} else if !errors.Is(err, store.ErrNotFound) {
@@ -225,12 +228,12 @@ func (s *Service) UpdateContractBilling(ctx context.Context, contractID string, 
 		return ContractBillingView{}, err
 	}
 	if merged.RateCents <= 0 {
-		prefill, found, err := s.contractRatePrefill(ctx, contract)
+		prefill, err := s.contractRatePrefill(ctx, contract)
 		if err != nil {
 			return ContractBillingView{}, err
 		}
-		if found {
-			merged.RateCents = prefill
+		if prefill.Found {
+			merged.RateCents = prefill.Cents
 		}
 	}
 	if err := merged.Validate(); err != nil {
@@ -252,7 +255,7 @@ func (s *Service) UpdateContractBilling(ctx context.Context, contractID string, 
 	return ContractBillingView{
 		ContractID: contract.ID, Rules: merged, Source: "contract",
 		PrefillCents: beforeView.PrefillCents, PrefillFound: beforeView.PrefillFound,
-		UpdatedAt: now,
+		PrefillState: beforeView.PrefillState, UpdatedAt: now,
 	}, nil
 }
 
@@ -328,12 +331,12 @@ func (s *Service) GenerateBills(ctx context.Context, in GenerateBillsInput) ([]B
 		}
 	}
 	if effective.RateCents <= 0 {
-		prefill, found, err := s.contractRatePrefill(ctx, contract)
+		prefill, err := s.contractRatePrefill(ctx, contract)
 		if err != nil {
 			return nil, err
 		}
-		if found {
-			effective.RateCents = prefill
+		if prefill.Found {
+			effective.RateCents = prefill.Cents
 		}
 	}
 	if err := effective.Validate(); err != nil {
@@ -552,26 +555,36 @@ func (s *Service) VoidBillWithConfirm(ctx context.Context, id string, confirm bo
 }
 
 // PrefillContractRateCents returns the suggested rate_cents scanned from the
-// contract's money fields (REQ-014), with ok=false when none is configured.
+// contract's money fields (REQ-014) or derived from the signed asset snapshots
+// for assets-priced contracts, with ok=false when no source is available.
 func (s *Service) PrefillContractRateCents(ctx context.Context, contractID string) (int64, bool, error) {
 	contract, err := s.getBillContract(ctx, contractID)
 	if err != nil {
 		return 0, false, err
 	}
-	return s.contractRatePrefill(ctx, contract)
+	result, err := s.contractRatePrefill(ctx, contract)
+	if err != nil {
+		return 0, false, err
+	}
+	return result.Cents, result.Found, nil
 }
 
-func (s *Service) contractRatePrefill(ctx context.Context, contract model.Contract) (int64, bool, error) {
+func (s *Service) contractRatePrefill(ctx context.Context, contract model.Contract) (contractRatePrefillResult, error) {
 	fields, err := s.rd.ListFieldDefinitions(ctx, model.FieldEntityContract, true)
 	if err != nil {
-		return 0, false, fmt.Errorf("读取合同字段定义: %w", err)
+		return contractRatePrefillResult{}, fmt.Errorf("读取合同字段定义: %w", err)
 	}
 	data := contract.Data
 	if data == nil {
 		data = map[string]any{}
 	}
-	cents, ok := DetectContractRateCents(data, fields)
-	return cents, ok, nil
+	if cents, ok := DetectContractRateCents(data, fields); ok {
+		return contractRatePrefillResult{Cents: cents, Found: true, State: PrefillStateContractField}, nil
+	}
+	if contract.PricingMode == model.PricingModeAssets {
+		return assetSnapshotRatePrefill(contract.Assets), nil
+	}
+	return contractRatePrefillResult{}, nil
 }
 
 func (s *Service) getBillContract(ctx context.Context, id string) (model.Contract, error) {

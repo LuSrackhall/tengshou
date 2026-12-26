@@ -412,7 +412,26 @@ tests/contract-quick-party-a.spec.ts --repeat-each=3` → 9 passed、3 skipped
 ### 三端验证结果
 
 三端多轮验证（Linux Chromium / Windows Chromium / macOS WebKit，每端 ≥3 轮）
-由汇聚工作项 WI-05 执行，最终命令、轮次与结果以 WI-05 的记录为准（记入本小节）。
+由汇聚工作项 WI-05 执行并记录。worktree `te-wxfs3` 先并入 WI-02 `31801e1`、
+WI-03 `1b3c90e`、WI-04 `78acbc8`（merge 提交 `60e198d`），被测 CLI 由该
+worktree 重建：`腾手 v0.2.0-alpha.58 (60e198d)`。
+
+统一命令（计划 Verification 3）：
+
+```bash
+cd e2e && E2E_BROWSER=<browser> npx playwright test tests/business-acceptance.spec.ts tests/template-assist.spec.ts --grep "场景 C|重叠提醒" --repeat-each=3
+```
+
+说明：`--grep "重叠提醒"` 同时匹配 `template-assist.spec.ts` 的 describe 标题
+「占位符提示 / 重叠提醒 / 白底遮盖」，因此每轮实际运行该 spec 全部 3 条 +
+场景 C 1 条；`--repeat-each=3` 每端共 12 条用例。
+
+| 端 | 环境与命令 | 轮次 | 结果 |
+| --- | --- | --- | --- |
+| Linux · Chromium | Docker 29.8.2（macOS arm64 宿主）镜像 `tengshou-e2e-linux:v1.65.1`（基于 `mcr.microsoft.com/playwright:v1.65.1-noble`，Ubuntu 24.04.5、Playwright 1.65.1、Chromium 1255、linux/arm64；加装 LibreOffice 24.2.7.2、fonts-arphic-uming、fonts-noto-cjk、ffmpeg 含 overlay 与 libvpx-vp9）；CLI `GOOS=linux GOARCH=arm64 CGO_ENABLED=0 go build ./cmd/tengshou-cli`；`E2E_BROWSER=chromium E2E_REQUIRE_DOCX=1 TENGHSHOU_FONT=/usr/share/fonts/truetype/arphic/uming.ttc` | 3（`--repeat-each=3`） | **12 passed (3.8m)**（场景 C 3/3：1.6m / 1.6m / 1.4m；template-assist 9/9） |
+| macOS · WebKit | 本机 Darwin 27.3.0 arm64，Playwright 1.65.1，WebKit 2388；`go run ./tools/tengshoubuild build cli` 产物；`E2E_BROWSER=webkit` | 3（`--repeat-each=3`） | **12 passed (4.5m)**（场景 C 3/3：2.3m / 2.2m / 1.7m；template-assist 9/9） |
+| Windows · Chromium | 本环境无 Windows runner，且本步 `push=false` 不触发远端 CI | — | **未执行**：待在 CI `windows-latest`（`ci.yml` / `e2e-full.yml`）用同一命令复跑确认 |
+
 修复后已完成的本地冒烟（WI-02，worktree `te-vn1u6` 提交 `31801e1`，被测二进制
 由该 worktree 重建）：
 
@@ -423,12 +442,13 @@ tests/contract-quick-party-a.spec.ts --repeat-each=3` → 9 passed、3 skipped
 | macOS · WebKit | `cd e2e && npx playwright test tests/business-acceptance.spec.ts --grep "场景 C"` | 1 passed (1.7m) |
 | 用例清单 | `cd e2e && npx playwright test --list` | 98 tests in 42 files（基线未丢） |
 
-待 WI-05 记录（计划 Verification 3，每端 `--repeat-each=3`）：
+补充说明：
 
-- Linux Chromium：`cd e2e && E2E_BROWSER=chromium npx playwright test tests/business-acceptance.spec.ts tests/template-assist.spec.ts --grep "场景 C|重叠提醒" --repeat-each=3`
-- Windows Chromium：同命令（Windows runner）
-- macOS WebKit：`cd e2e && E2E_BROWSER=webkit npx playwright test tests/business-acceptance.spec.ts tests/template-assist.spec.ts --grep "场景 C|重叠提醒" --repeat-each=3`
-- 结果：待 WI-05 记录（三端各 ≥3 轮全绿后在本小节补录命令、轮次与结果）。
+- Linux 侧为 linux/arm64 容器（CI 为 linux/x86_64）；原失败用例在
+  `--repeat-each=3` 下 3 轮全绿，未出现 49.3px / 240px 失败。
+- Windows 侧：本 worktree 无 Windows 执行环境且本步不 push 到远端
+  （`push=false`、`open_pr=false`），未实跑；记录为剩余风险，待 CI
+  windows-latest 复跑确认。
 
 ### 修复与再遇口径
 

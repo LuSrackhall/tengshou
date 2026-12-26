@@ -54,5 +54,21 @@ job 139116132069、46150672933 attempt 2 job 141000187609 均为 success）。
 `dragBoxToPoint`（`dragPlacementToAnchor` 与 `template-assist.spec.ts` 同调该
 helper），门禁不放松；修复详情与三端 ≥3 轮验证结果见
 [E2E 可靠性治理](e2e-reliability.md)「2026-12-26 标定拖框 flake 根因记录」的
-「修复（WI-02：共享确定性拖拽 helper）」与「三端验证结果」小节（最终结果由
-WI-05 记录）。
+「修复（WI-02：共享确定性拖拽 helper）」与「三端验证结果」小节。
+
+WI-05 三端多轮验证记录（2026-12-26，worktree `te-wxfs3` 并入 WI-02/WI-03/WI-04，
+CLI `腾手 v0.2.0-alpha.58 (60e198d)`；统一命令
+`cd e2e && E2E_BROWSER=<browser> npx playwright test tests/business-acceptance.spec.ts tests/template-assist.spec.ts --grep "场景 C|重叠提醒" --repeat-each=3`）：
+
+| 端 | 轮次 | 结果 |
+| --- | --- | --- |
+| Linux · Chromium（Docker `playwright:v1.65.1-noble` + LibreOffice 24.2.7.2，linux/arm64） | 3 | 12 passed (3.8m) |
+| macOS · WebKit（本机 Darwin 27.3.0 arm64，Playwright 1.65.1） | 3 | 12 passed (4.5m) |
+| Windows · Chromium | — | 未执行：本环境无 Windows runner 且本步不 push 触发 CI，待 CI `windows-latest` 复跑确认 |
+
+通用门禁（同 worktree）：`gofmt -l ./cmd ./internal ./tools` 空、`go vet ./...`
+无输出、`go test -count=1 ./...` 全绿、`cd frontend && npm run typecheck && npm run build`
+通过、`bash scripts/check-frontend-structure.sh` 通过、`cd e2e && npm run test:tools`
+79 pass、`cd e2e && npx playwright test --list` 101 tests in 43 files（基线
+98 tests in 42 files，只增不减）；`git diff -- e2e/playwright.config.ts` 为空、
+无新增 skip/fixme/quarantine、`<= 2px` 阈值原样保留。

@@ -6,6 +6,7 @@
 > 边界说明：本文针对 `bills` 账单的计费口径；既有合同资产租金计价
 > （`contracts.termination_receivable`、`TerminationSettlement`）仍遵循
 > [`docs/rental-billing.md`](rental-billing.md)，两者互不引用、互不影响。
+> `rate_cents` 预填只把 `contract_assets` 签约快照作为建议单价来源，不改变账单计费引擎口径。
 
 ## 1. 规则模型（7 项可配置字段）
 
@@ -115,4 +116,21 @@
 - `BillDetailLines(snap)` / `snap.DetailJSON()` / `snap.SnapshotJSON()` /
   `ParseBillDetailJSON` / `ParseRuleSnapshotJSON`
 - `DetectContractRateCents(data, fields)` → `(rateCents, ok)`（`rate_cents` 预填）
+
+### `rate_cents` 预填来源（`prefill_state`）
+
+`ContractBillingView.prefill_state`（`omitempty`）标明 `prefill_cents` 的来源与口径：
+
+| `prefill_state` | 来源与口径 |
+| --- | --- |
+| `contract_field` | 合同级动态字段命中（`DetectContractRateCents`，精确） |
+| `assets_monthly` | `pricing_mode=assets` 且合同级字段未命中：`contract_assets` 签约快照全部 `natural_month` 月租合计（精确） |
+| `assets_estimated` | 同上，含至少一件 `annual_average`：年租 ÷ 12 四舍五入到分（估算/合计口径） |
+| `assets_unconvertible` | 有资产签约快照但含 `daily_to_month`、未知方案或租金缺失/非法，无法折算为单一固定月租（`prefill_found=false`，无 `prefill_cents`） |
+| 空（省略） | 无任何来源：`manual` 合同无租金字段，或 `assets` 合同无资产快照 |
+
+- 合同级动态字段（`contract.Data` 的 `rent` / `monthly_rent` / `daily_rent` 或 label 含「月租金」/「日租金」的金额字段）始终优先。
+- 仅未命中且 `pricing_mode=assets` 时读 `contract.Assets` 签约快照（`GetContract` 已按 `position` 加载，不读资产档案现值，不按退租过滤；已终止合同仍按签约快照预填）。
+- `daily_to_month`（各月 = `daily_rent × 当月天数`）无固定月租，不编造预填值；混合方案中只要含 `daily_to_month` 即按 `assets_unconvertible` 处理。
+- `GetContractBilling`、`UpdateContractBilling`（未给 `rate_cents` 时回填）、`GenerateBills`（未传 `rate_cents` 时回填）与 `PrefillContractRateCents` 共用同一推导；预填只把 `contract_assets` 快照作为建议单价来源，不改变账单计费引擎口径。
 

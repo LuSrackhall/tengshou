@@ -136,7 +136,8 @@ func TestAppBillingRulesAndContractBillingEndpoints(t *testing.T) {
 	contractID := createBillingContract(t, f, "计费规则合同", "2026-01-15", "2026-12-31", map[string]any{"monthly_rent": 2500})
 	code, got = doBilling(t, f, http.MethodGet, "/app/api/v1/contracts/"+contractID+"/billing", nil)
 	if code != http.StatusOK || got["source"] != "global" ||
-		got["prefill_found"] != true || got["prefill_cents"] != float64(250000) {
+		got["prefill_found"] != true || got["prefill_cents"] != float64(250000) ||
+		got["prefill_state"] != "contract_field" {
 		t.Fatalf("contract billing inherited = %d %+v", code, got)
 	}
 	if got["rules"].(map[string]any)["rate_cents"] != float64(300000) {
@@ -439,6 +440,9 @@ func TestAppBillingPrefillByMoneyFieldLabel(t *testing.T) {
 	if code != http.StatusOK || view["prefill_found"] != false {
 		t.Fatalf("non-matching label should not prefill: %d %+v", code, view)
 	}
+	if _, ok := view["prefill_state"]; ok {
+		t.Fatalf("no-source response must omit prefill_state: %+v", view)
+	}
 
 	// 把标签改为含「月租金」后预填命中，生成时自动取预填单价。
 	fields, err := f.reader.ListFieldDefinitions(t.Context(), model.FieldEntityContract, true)
@@ -471,5 +475,119 @@ func TestAppBillingPrefillByMoneyFieldLabel(t *testing.T) {
 	})
 	if code != http.StatusOK || view["rules"].(map[string]any)["rate_cents"] != float64(150000) {
 		t.Fatalf("prefill fallback on contract update = %d %+v", code, view)
+	}
+}
+
+func createRentAssetWithAnnualAPI(t *testing.T, f *fixture, name string, rent map[string]any) string {
+	t.Helper()
+	payload := map[string]any{
+		"name": name, "data": map[string]any{"address": "幸福路 1 号", "room_no": "501"},
+	}
+	for key, value := range rent {
+		payload[key] = value
+	}
+	resp, body := f.appRequest(t, http.MethodPost, "/app/api/v1/assets", payload, nil)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("create asset %s: %d %s", name, resp.StatusCode, body)
+	}
+	var out struct {
+		Item model.Asset `json:"item"`
+	}
+	if err := json.Unmarshal(body, &out); err != nil {
+		t.Fatal(err)
+	}
+	return out.Item.ID
+}
+
+func createAssetsContractAPI(t *testing.T, f *fixture, title string, assetIDs []string) string {
+	t.Helper()
+	assets := make([]map[string]any, 0, len(assetIDs))
+	for _, id := range assetIDs {
+		assets = append(assets, map[string]any{"asset_id": id})
+	}
+	resp, body := f.appRequest(t, http.MethodPost, "/app/api/v1/contracts", map[string]any{
+		"year": 2026, "title": title, "party_b_id": f.partyBID,
+		"lease_start": "2026-01-01", "lease_end": "2026-12-31", "status": "draft",
+		"assets": assets,
+	}, nil)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("create assets contract %s: %d %s", title, resp.StatusCode, body)
+	}
+	id, _ := decodeAppItem(t, body)["id"].(string)
+	if id == "" {
+		t.Fatalf("create assets contract missing id: %s", body)
+	}
+	return id
+}
+
+func TestAppBillingPrefillFromAssetSnapshots(t *testing.T) {
+	f := newFixture(t)
+
+	// 多资产 natural_month 1000 + 1200 → assets_monthly，直接生成整段 1 张 ¥26,400.00。
+	a1 := createRentAssetWithAnnualAPI(t, f, "预填接口房产甲", map[string]any{
+		"rent_scheme": model.RentSchemeNaturalMonth, "monthly_rent": 1000,
+	})
+	a2 := createRentAssetWithAnnualAPI(t, f, "预填接口房产乙", map[string]any{
+		"rent_scheme": model.RentSchemeNaturalMonth, "monthly_rent": 1200,
+	})
+	multiID := createAssetsContractAPI(t, f, "接口多资产预填合同", []string{a1, a2})
+	code, view := doBilling(t, f, http.MethodGet, "/app/api/v1/contracts/"+multiID+"/billing", nil)
+	if code != http.StatusOK || view["prefill_found"] != true ||
+		view["prefill_cents"] != float64(220000) || view["prefill_state"] != "assets_monthly" {
+		t.Fatalf("multi-asset prefill view = %d %+v", code, view)
+	}
+	code, gen := generateBillsHTTP(t, f, multiID, map[string]any{"mode": "whole"})
+	if code != http.StatusOK || gen["total"] != float64(1) {
+		t.Fatalf("multi-asset whole generate = %d %+v", code, gen)
+	}
+	if got := gen["items"].([]any)[0].(map[string]any)["amount_cents"]; got != float64(2640000) {
+		t.Fatalf("multi-asset whole amount_cents = %v, want 2640000", got)
+	}
+	resp, detailBody := f.get(t, "/app/api/v1/contracts/"+multiID, false)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("contract detail: %d %s", resp.StatusCode, detailBody)
+	}
+	var detail struct {
+		Contract model.Contract `json:"contract"`
+	}
+	if err := json.Unmarshal(detailBody, &detail); err != nil {
+		t.Fatal(err)
+	}
+	if detail.Contract.Amount != 26400 {
+		t.Fatalf("contract amount after bills = %v, want 26400", detail.Contract.Amount)
+	}
+
+	// annual_average（annual_rent 36000、daily_rent 100）→ assets_estimated，不传 rate 生成 200。
+	annualAsset := createRentAssetWithAnnualAPI(t, f, "预填接口年租房产", map[string]any{
+		"rent_scheme": model.RentSchemeAnnualAverage, "annual_rent": 36000, "daily_rent": 100,
+	})
+	annualID := createAssetsContractAPI(t, f, "接口年租预填合同", []string{annualAsset})
+	code, view = doBilling(t, f, http.MethodGet, "/app/api/v1/contracts/"+annualID+"/billing", nil)
+	if code != http.StatusOK || view["prefill_found"] != true ||
+		view["prefill_cents"] != float64(300000) || view["prefill_state"] != "assets_estimated" {
+		t.Fatalf("annual_average prefill view = %d %+v", code, view)
+	}
+	if code, gen = generateBillsHTTP(t, f, annualID, map[string]any{"mode": "whole"}); code != http.StatusOK {
+		t.Fatalf("annual_average generate without rate = %d %+v", code, gen)
+	}
+
+	// daily_to_month（daily_rent 100）→ assets_unconvertible；不传 rate 生成 400。
+	dailyAsset := createRentAssetWithAnnualAPI(t, f, "预填接口日租房产", map[string]any{
+		"rent_scheme": model.RentSchemeDailyToMonth, "daily_rent": 100,
+	})
+	dailyID := createAssetsContractAPI(t, f, "接口日租预填合同", []string{dailyAsset})
+	code, view = doBilling(t, f, http.MethodGet, "/app/api/v1/contracts/"+dailyID+"/billing", nil)
+	if code != http.StatusOK || view["prefill_found"] != false || view["prefill_state"] != "assets_unconvertible" {
+		t.Fatalf("daily_to_month prefill view = %d %+v", code, view)
+	}
+	if cents, ok := view["prefill_cents"]; ok && cents != float64(0) {
+		t.Fatalf("daily_to_month prefill_cents = %v, want absent or 0", cents)
+	}
+	code, body := generateBillsHTTP(t, f, dailyID, map[string]any{"mode": "whole"})
+	if code != http.StatusBadRequest || errCodeOf(t, body) != "invalid_billing_rules" {
+		t.Fatalf("daily_to_month generate = %d %+v", code, body)
+	}
+	if msg, _ := body["error"].(map[string]any)["message"].(string); !strings.Contains(msg, "未获取到有效单价") {
+		t.Fatalf("daily_to_month error message = %q", msg)
 	}
 }

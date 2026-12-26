@@ -34,12 +34,15 @@ const TINY_PNG = Buffer.from(
 
 function pager(page: Page, tab: string) {
   const root = page.locator(`#view-${tab}`);
+  const box = tab === "assets"
+    ? root.locator(":scope > .list-pagination")
+    : root.locator('[data-testid="list-pagination"]');
   return {
     root,
-    box: root.locator('[data-testid="list-pagination"]'),
-    label: root.locator('[data-testid="pagination-label"]'),
-    prev: root.locator('[data-testid="pagination-prev"]'),
-    next: root.locator('[data-testid="pagination-next"]'),
+    box,
+    label: box.locator('[data-testid="pagination-label"]'),
+    prev: box.locator('[data-testid="pagination-prev"]'),
+    next: box.locator('[data-testid="pagination-next"]'),
   };
 }
 

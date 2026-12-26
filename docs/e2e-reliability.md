@@ -375,14 +375,65 @@ tests/contract-quick-party-a.spec.ts --repeat-each=3` → 9 passed、3 skipped
 - **OQ-5 Linux 复现**：已在本机 Docker Linux Chromium（linux/arm64）跑探针 +
   CI trace（linux/x86_64）闭环；三端 ≥3 轮回归验证由 WI-05 执行。
 
+### 修复（WI-02：共享确定性拖拽 helper）
+
+- 在 `e2e/tests/support/business-calibrate.ts` 收敛唯一共享
+  `dragBoxToPoint(page, placementId, pageNumber, xPt, yPt)`（:79），每次
+  attempt 依次：
+  1. `scrollPageToTop(page, pageNumber)`（:196）：把 `#tplPages.scrollTop`
+     设为该页顶部 − 8，保留 120ms 缓冲。
+  2. `waitForScrollSettled(page, box)`（:159）：rAF 等滚动稳定（连续 3 帧
+     `scrollTop` 差 < 0.5，最多 90 帧），再等标定框布局稳定
+     （`box.boundingBox()` 连续两次采样 x/y/width/height 差均 ≤ 0.5，最多约
+     30 次采样，变化则重计）。
+  3. 稳定后重新量 `pageBox` / `boxBox`，按 `#tplZoom` 显式换算：
+     `endX = pageBox.x + xPt * scale + boxBox.width / 2`、
+     `endY = pageBox.y + yPt * scale + boxBox.height / 2`（不假设 1px = 1pt）。
+  4. `document.elementFromPoint(startX, startY)` 必须命中本框
+     （`closest(".tpl-box").dataset.id === placementId`）才 `mouse.down`，
+     否则本轮不按下、重新测量重试。
+  5. `mouse.move → down → move(steps:12) → up` 后等 2 个 rAF 读
+     `style.left/top`，按 `Math.abs(left / scale − xPt) <= 2 &&
+     Math.abs(top / scale − yPt) <= 2` 判定到位。
+- 最多 3 次 attempt（:88），耗尽抛
+  `框 <id> 拖动未到位：目标 (<xPt>, <yPt>)，实际 (<left>, <top>)`（:135-138）。
+- `dragPlacementToAnchor`（:62）只做 `targetFor(spec)` 后转调
+  `dragBoxToPoint`（:68），不再有自己的拖拽/重试实现；
+  `template-assist.spec.ts` 删除本地 `dragBoxToPoint` / `scrollPageToTop`
+  副本，改从 `./support/business-calibrate` import（:19-20），4 个调用点不变
+  （:225 / :227 / :235 / :237）。两处调用点零差异（REQ-002、REQ-003）。
+- 门禁不放松：阈值保持 `<= 2px`，不 skip/quarantine、不删断言、不改
+  `e2e/playwright.config.ts` 的 retries；未改产品业务代码、未引入新依赖
+  （REQ-005、REQ-006）。
+- 回归覆盖（WI-03）：`e2e/tests/template-calibrate-drag.spec.ts`（滚动未稳 /
+  布局未稳 / 起点未命中三种形态）与 `e2e/tools/calibrate-drag-math.test.mjs`
+  （0.75 / 1 / 1.25 / 1.5 / 2 缩放换算自检）由 WI-03 补齐，结果以 WI-03 记录为准。
+
+### 三端验证结果
+
+三端多轮验证（Linux Chromium / Windows Chromium / macOS WebKit，每端 ≥3 轮）
+由汇聚工作项 WI-05 执行，最终命令、轮次与结果以 WI-05 的记录为准（记入本小节）。
+修复后已完成的本地冒烟（WI-02，worktree `te-vn1u6` 提交 `31801e1`，被测二进制
+由该 worktree 重建）：
+
+| 端 | 命令 | 结果 |
+| --- | --- | --- |
+| macOS · WebKit | `cd e2e && npx playwright test tests/template-assist.spec.ts` | 3 passed (13.3s) |
+| macOS · Chromium | `cd e2e && E2E_BROWSER=chromium npx playwright test tests/template-assist.spec.ts` | 3 passed (9.2s) |
+| macOS · WebKit | `cd e2e && npx playwright test tests/business-acceptance.spec.ts --grep "场景 C"` | 1 passed (1.7m) |
+| 用例清单 | `cd e2e && npx playwright test --list` | 98 tests in 42 files（基线未丢） |
+
+待 WI-05 记录（计划 Verification 3，每端 `--repeat-each=3`）：
+
+- Linux Chromium：`cd e2e && E2E_BROWSER=chromium npx playwright test tests/business-acceptance.spec.ts tests/template-assist.spec.ts --grep "场景 C|重叠提醒" --repeat-each=3`
+- Windows Chromium：同命令（Windows runner）
+- macOS WebKit：`cd e2e && E2E_BROWSER=webkit npx playwright test tests/business-acceptance.spec.ts tests/template-assist.spec.ts --grep "场景 C|重叠提醒" --repeat-each=3`
+- 结果：待 WI-05 记录（三端各 ≥3 轮全绿后在本小节补录命令、轮次与结果）。
+
 ### 修复与再遇口径
 
-- WI-02 在 `e2e/tests/support/business-calibrate.ts` 收敛唯一共享
-  `dragBoxToPoint`：滚动稳定（连续帧 `scrollTop` 不变）+ `boundingBox` 连续
-  两次一致 + 按 `#tplZoom` 显式换算 + `elementFromPoint` 起点命中校验 +
-  ≥3 次重测重试，`dragPlacementToAnchor` 与 `template-assist.spec.ts` 同调该
-  helper。
-- 门禁不变：保持 `<= 2px`，不 skip/quarantine、不删断言、不改
-  `playwright.config.ts` 的 retries。
+- 修复详情见上「修复（WI-02：共享确定性拖拽 helper）」；门禁不变：保持
+  `<= 2px`，不 skip/quarantine、不删断言、不改 `playwright.config.ts` 的
+  retries。
 - 修复合入前再遇同签名 flake：按既有口径 `gh run rerun --failed` 放行，并在
   `docs/e2e-flake-ledger.md` 记录。

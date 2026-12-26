@@ -3,6 +3,13 @@
 // #tplZoom 的当前缩放显式换算 CSS 像素，不假设 1px = 1pt。
 import { expect, type Locator, type Page } from "@playwright/test";
 import {
+  dragEndX,
+  dragEndY,
+  dragStartX,
+  dragStartY,
+  withinDragTolerance,
+} from "./calibrate-drag-math";
+import {
   analyzePdf,
   lineEntryAt,
   lineXAt,
@@ -95,10 +102,10 @@ export async function dragBoxToPoint(
     const boxBox = await box.boundingBox();
     expect(pageBox, `第 ${pageNumber} 页未渲染`).not.toBeNull();
     expect(boxBox, `标定框 ${placementId} 未渲染`).not.toBeNull();
-    const startX = boxBox!.x + boxBox!.width / 2;
-    const startY = boxBox!.y + boxBox!.height / 2;
-    const endX = pageBox!.x + xPt * scale + boxBox!.width / 2;
-    const endY = pageBox!.y + yPt * scale + boxBox!.height / 2;
+    const startX = dragStartX(boxBox!.x, boxBox!.width);
+    const startY = dragStartY(boxBox!.y, boxBox!.height);
+    const endX = dragEndX(pageBox!.x, xPt, scale, boxBox!.width);
+    const endY = dragEndY(pageBox!.y, yPt, scale, boxBox!.height);
     const hitId = await page.evaluate(
       ({ x, y }) =>
         (document.elementFromPoint(x, y)?.closest(".tpl-box") as HTMLElement | null)
@@ -126,8 +133,8 @@ export async function dragBoxToPoint(
       };
     });
     if (
-      Math.abs(last.left / scale - xPt) <= 2 &&
-      Math.abs(last.top / scale - yPt) <= 2
+      withinDragTolerance(last.left / scale, xPt) &&
+      withinDragTolerance(last.top / scale, yPt)
     ) {
       return;
     }

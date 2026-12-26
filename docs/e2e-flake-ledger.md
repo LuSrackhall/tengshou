@@ -49,3 +49,10 @@ job 139116132069、46150672933 attempt 2 job 141000187609 均为 success）。
 | 2026-11-26 | 45865337687 | 同上（business-calibrate.ts:91） | 场景 C：真实业务场景验收（标定拖框 x 未到位 49.3） | failed（49.3） | 2（均 failed） | failed（job 140066799053） | rerun 放行并记录 |
 | 2026-11-28 | 46150672933 | template-assist.spec.ts:253（dragBoxToPoint :166 ← :292） | 重叠提醒：同页公章压字段框保存告警可定位，跨页同坐标不提示（x 未到位 240） | failed（240） | 2（均 failed） | failed（job 140996495588） | rerun 放行并记录（attempt 2 success） |
 | 2026-11-30 | 46462753330 | template-assist.spec.ts:253（dragBoxToPoint :166 ← :292） | 重叠提醒：同页公章压字段框保存告警可定位，跨页同坐标不提示（x 未到位 240） | failed（240） | 2（均 failed） | failed（job 142003300418） | rerun 放行并记录 |
+
+修复与验证：WI-02 在 `e2e/tests/support/business-calibrate.ts` 收敛唯一共享
+`dragBoxToPoint`（`dragPlacementToAnchor` 与 `template-assist.spec.ts` 同调该
+helper），门禁不放松；修复详情与三端 ≥3 轮验证结果见
+[E2E 可靠性治理](e2e-reliability.md)「2026-12-26 标定拖框 flake 根因记录」的
+「修复（WI-02：共享确定性拖拽 helper）」与「三端验证结果」小节（最终结果由
+WI-05 记录）。

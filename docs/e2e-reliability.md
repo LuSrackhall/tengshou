@@ -378,27 +378,29 @@ tests/contract-quick-party-a.spec.ts --repeat-each=3` → 9 passed、3 skipped
 ### 修复（WI-02：共享确定性拖拽 helper）
 
 - 在 `e2e/tests/support/business-calibrate.ts` 收敛唯一共享
-  `dragBoxToPoint(page, placementId, pageNumber, xPt, yPt)`（:79），每次
+  `dragBoxToPoint(page, placementId, pageNumber, xPt, yPt)`（:86），每次
   attempt 依次：
-  1. `scrollPageToTop(page, pageNumber)`（:196）：把 `#tplPages.scrollTop`
+  1. `scrollPageToTop(page, pageNumber)`（:203）：把 `#tplPages.scrollTop`
      设为该页顶部 − 8，保留 120ms 缓冲。
-  2. `waitForScrollSettled(page, box)`（:159）：rAF 等滚动稳定（连续 3 帧
+  2. `waitForScrollSettled(page, box)`（:166）：rAF 等滚动稳定（连续 3 帧
      `scrollTop` 差 < 0.5，最多 90 帧），再等标定框布局稳定
      （`box.boundingBox()` 连续两次采样 x/y/width/height 差均 ≤ 0.5，最多约
      30 次采样，变化则重计）。
-  3. 稳定后重新量 `pageBox` / `boxBox`，按 `#tplZoom` 显式换算：
+  3. 稳定后重新量 `pageBox` / `boxBox`，按 `#tplZoom` 显式换算；起终点换算
+     由 `e2e/tests/support/calibrate-drag-math.ts` 的 `dragStartX/Y`、
+     `dragEndX/Y` 提供（:105-108）：
      `endX = pageBox.x + xPt * scale + boxBox.width / 2`、
      `endY = pageBox.y + yPt * scale + boxBox.height / 2`（不假设 1px = 1pt）。
   4. `document.elementFromPoint(startX, startY)` 必须命中本框
      （`closest(".tpl-box").dataset.id === placementId`）才 `mouse.down`，
      否则本轮不按下、重新测量重试。
   5. `mouse.move → down → move(steps:12) → up` 后等 2 个 rAF 读
-     `style.left/top`，按 `Math.abs(left / scale − xPt) <= 2 &&
-     Math.abs(top / scale − yPt) <= 2` 判定到位。
-- 最多 3 次 attempt（:88），耗尽抛
-  `框 <id> 拖动未到位：目标 (<xPt>, <yPt>)，实际 (<left>, <top>)`（:135-138）。
-- `dragPlacementToAnchor`（:62）只做 `targetFor(spec)` 后转调
-  `dragBoxToPoint`（:68），不再有自己的拖拽/重试实现；
+     `style.left/top`，按 `withinDragTolerance(left / scale, xPt) &&
+     withinDragTolerance(top / scale, yPt)` 判定到位（`|实际 − 目标| <= 2`）。
+- 最多 3 次 attempt（:95），耗尽抛
+  `框 <id> 拖动未到位：目标 (<xPt>, <yPt>)，实际 (<left>, <top>)`（:142-145）。
+- `dragPlacementToAnchor`（:69）只做 `targetFor(spec)` 后转调
+  `dragBoxToPoint`（:75），不再有自己的拖拽/重试实现；
   `template-assist.spec.ts` 删除本地 `dragBoxToPoint` / `scrollPageToTop`
   副本，改从 `./support/business-calibrate` import（:19-20），4 个调用点不变
   （:225 / :227 / :235 / :237）。两处调用点零差异（REQ-002、REQ-003）。
@@ -408,6 +410,11 @@ tests/contract-quick-party-a.spec.ts --repeat-each=3` → 9 passed、3 skipped
 - 回归覆盖（WI-03）：`e2e/tests/template-calibrate-drag.spec.ts`（滚动未稳 /
   布局未稳 / 起点未命中三种形态）与 `e2e/tools/calibrate-drag-math.test.mjs`
   （0.75 / 1 / 1.25 / 1.5 / 2 缩放换算自检）由 WI-03 补齐，结果以 WI-03 记录为准。
+  评审修复 SR-01（2026-12-26，提交 `d5b1a44`）：数学自检改为直接 import 共享
+  helper 实际调用的 `e2e/tests/support/calibrate-drag-math.ts`（`dragStartX/Y`、
+  `dragEndX/Y`、`withinDragTolerance`），删除测试内公式副本与源码正则守卫；
+  `e2e/tools` 79 tests / 79 pass（反例：临时破坏 `dragEndX` 的 scale 换算后
+  3 条数字用例转红，还原后全绿）。
 
 ### 三端验证结果
 
@@ -430,7 +437,19 @@ cd e2e && E2E_BROWSER=<browser> npx playwright test tests/business-acceptance.sp
 | --- | --- | --- | --- |
 | Linux · Chromium | Docker 29.8.2（macOS arm64 宿主）镜像 `tengshou-e2e-linux:v1.65.1`（基于 `mcr.microsoft.com/playwright:v1.65.1-noble`，Ubuntu 24.04.5、Playwright 1.65.1、Chromium 1255、linux/arm64；加装 LibreOffice 24.2.7.2、fonts-arphic-uming、fonts-noto-cjk、ffmpeg 含 overlay 与 libvpx-vp9）；CLI `GOOS=linux GOARCH=arm64 CGO_ENABLED=0 go build ./cmd/tengshou-cli`；`E2E_BROWSER=chromium E2E_REQUIRE_DOCX=1 TENGHSHOU_FONT=/usr/share/fonts/truetype/arphic/uming.ttc` | 3（`--repeat-each=3`） | **12 passed (3.8m)**（场景 C 3/3：1.6m / 1.6m / 1.4m；template-assist 9/9） |
 | macOS · WebKit | 本机 Darwin 27.3.0 arm64，Playwright 1.65.1，WebKit 2388；`go run ./tools/tengshoubuild build cli` 产物；`E2E_BROWSER=webkit` | 3（`--repeat-each=3`） | **12 passed (4.5m)**（场景 C 3/3：2.3m / 2.2m / 1.7m；template-assist 9/9） |
-| Windows · Chromium | 本环境无 Windows runner，且本步 `push=false` 不触发远端 CI | — | **未执行**：待在 CI `windows-latest`（`ci.yml` / `e2e-full.yml`）用同一命令复跑确认 |
+| Windows · Chromium | 本环境无 Windows runner，且本步 `push=false` 不触发远端 CI | — | **未执行（accepted risk / F-TE-1 waiver）**：starter review synthesis 已按 accepted risk 处置；待在 CI `windows-latest`（`ci.yml` / `e2e-full.yml`）用同一命令复跑确认 |
+
+回归用例 `e2e/tests/template-calibrate-drag.spec.ts` 的 Linux Chromium 多轮记录
+（评审修复 SR-02，2026-12-26，worktree `te-wxfs3` @ `d5b1a44`；CLI 由该 worktree
+以 `GOOS=linux GOARCH=arm64 CGO_ENABLED=0 go build -o /tmp/ts-linux/tengshou-cli ./cmd/tengshou-cli`
+重建，镜像与环境同 Linux 行，另设 `TENGHSHOU_CLI=/usr/local/bin/tengshou-cli`）：
+
+| 端 | 命令 | 轮次 | 结果 |
+| --- | --- | --- | --- |
+| Linux · Chromium | `cd e2e && npx playwright test tests/template-calibrate-drag.spec.ts --repeat-each=3 --output=/tmp/pw-out` | 3（`--repeat-each=3`） | **9 passed (57.1s)**（3 条 × 3 轮全绿） |
+
+此前 WI-03 记录的同 spec macOS Chromium `9 passed (27.6s)` 与 macOS WebKit
+`9 passed (27.0s)` 仍然有效（SR-01 行为不变，仅自检改为复用真实换算函数）。
 
 修复后已完成的本地冒烟（WI-02，worktree `te-vn1u6` 提交 `31801e1`，被测二进制
 由该 worktree 重建）：
@@ -445,10 +464,12 @@ cd e2e && E2E_BROWSER=<browser> npx playwright test tests/business-acceptance.sp
 补充说明：
 
 - Linux 侧为 linux/arm64 容器（CI 为 linux/x86_64）；原失败用例在
-  `--repeat-each=3` 下 3 轮全绿，未出现 49.3px / 240px 失败。
+  `--repeat-each=3` 下 3 轮全绿，未出现 49.3px / 240px 失败；回归 spec
+  `template-calibrate-drag.spec.ts` 同端 `--repeat-each=3` 9 passed (57.1s)。
 - Windows 侧：本 worktree 无 Windows 执行环境且本步不 push 到远端
-  （`push=false`、`open_pr=false`），未实跑；记录为剩余风险，待 CI
-  windows-latest 复跑确认。
+  （`push=false`、`open_pr=false`），未实跑；starter review synthesis 已按
+  accepted risk 处置（F-TE-1 waiver），记录为剩余风险，待 CI windows-latest
+  用同一命令复跑确认。
 
 ### 修复与再遇口径
 

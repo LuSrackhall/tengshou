@@ -64,7 +64,7 @@ CLI `腾手 v0.2.0-alpha.58 (60e198d)`；统一命令
 | --- | --- | --- |
 | Linux · Chromium（Docker `playwright:v1.65.1-noble` + LibreOffice 24.2.7.2，linux/arm64） | 3 | 12 passed (3.8m) |
 | macOS · WebKit（本机 Darwin 27.3.0 arm64，Playwright 1.65.1） | 3 | 12 passed (4.5m) |
-| Windows · Chromium | — | 未执行：本环境无 Windows runner 且本步不 push 触发 CI，待 CI `windows-latest` 复跑确认 |
+| Windows · Chromium | — | 未执行（synthesis 已按 accepted risk 处置，F-TE-1 waiver）：本环境无 Windows runner 且本步不 push 触发 CI，待 CI `windows-latest` 用同一命令复跑确认 |
 
 通用门禁（同 worktree）：`gofmt -l ./cmd ./internal ./tools` 空、`go vet ./...`
 无输出、`go test -count=1 ./...` 全绿、`cd frontend && npm run typecheck && npm run build`
@@ -72,3 +72,13 @@ CLI `腾手 v0.2.0-alpha.58 (60e198d)`；统一命令
 79 pass、`cd e2e && npx playwright test --list` 101 tests in 43 files（基线
 98 tests in 42 files，只增不减）；`git diff -- e2e/playwright.config.ts` 为空、
 无新增 skip/fixme/quarantine、`<= 2px` 阈值原样保留。
+
+评审修复补录（2026-12-26，worktree `te-wxfs3` @ `d5b1a44`，SR-01/02/03）：
+`e2e/tests/template-calibrate-drag.spec.ts` 在 Linux Chromium（Docker
+`tengshou-e2e-linux:v1.65.1`，linux/arm64）`cd e2e && npx playwright test
+tests/template-calibrate-drag.spec.ts --repeat-each=3 --output=/tmp/pw-out`
+→ 9 passed (57.1s)（3 条 × 3 轮）；`e2e/tools/calibrate-drag-math.test.mjs`
+改为直接 import 共享 helper 的 `e2e/tests/support/calibrate-drag-math.ts`
+（删除本地公式副本与源码正则守卫），`npm run test:tools` 79 tests / 79 pass；
+Windows · Chromium 按 starter review synthesis 记 accepted risk（F-TE-1 waiver），
+待 CI `windows-latest` 用同一命令复跑确认。

@@ -6,6 +6,7 @@
 // 押金单独统计。数据经页面接口准备（与 contract-countdown 同一套路）。
 import { expect, test } from "./support/app-fixture";
 import type { Page } from "@playwright/test";
+import { startApp } from "./support/app";
 import { trackConsoleErrors } from "./support/ui";
 
 const API_HEADERS = { "X-Tengshou-App": "1" };
@@ -17,6 +18,19 @@ function localDay(offset: number): string {
   const month = String(date.getMonth() + 1).padStart(2, "0");
   const day = String(date.getDate()).padStart(2, "0");
   return `${date.getFullYear()}-${month}-${day}`;
+}
+
+/** 本地当前自然月首尾日期（YYYY-MM-DD）；与 localDay 同一本地时基。 */
+function localMonthRange(): { dateFrom: string; dateTo: string } {
+  const now = new Date();
+  const year = now.getFullYear();
+  const month = now.getMonth() + 1;
+  const lastDay = new Date(year, month, 0).getDate();
+  const mm = String(month).padStart(2, "0");
+  return {
+    dateFrom: `${year}-${mm}-01`,
+    dateTo: `${year}-${mm}-${String(lastDay).padStart(2, "0")}`,
+  };
 }
 
 async function seedTenant(
@@ -282,6 +296,54 @@ test.describe("收款与收据", { tag: "@smoke" }, () => {
       );
     });
 
+    await test.step("本月快捷筛选：本地当前自然月首尾日期与金额合计联动", async () => {
+      const range = localMonthRange();
+      const [listResponse] = await Promise.all([
+        page.waitForResponse((response) => {
+          const url = response.url();
+          return (
+            url.includes("/app/api/v1/payments?") &&
+            url.includes(`date_from=${range.dateFrom}`) &&
+            url.includes(`date_to=${range.dateTo}`)
+          );
+        }),
+        page.locator("#paymentThisMonthBtn").click(),
+      ]);
+      expect(listResponse.ok()).toBeTruthy();
+      await expect(page.locator("#paymentDateFrom")).toHaveValue(range.dateFrom);
+      await expect(page.locator("#paymentDateTo")).toHaveValue(range.dateTo);
+      await expect(page.locator("#paymentSummary")).toHaveText(
+        "共 2 张收据 · 金额合计 ¥200.00",
+      );
+      // 与收款列表接口既有的 amount_total 合计一致（300 收款 − 100 退款，作废 800 不计）。
+      const payload = (await listResponse.json()) as { total: number; amount_total: number };
+      expect(payload.total).toBe(2);
+      expect(payload.amount_total).toBe(200);
+    });
+
     expect(consoleErrors, "页面不应有控制台错误").toEqual([]);
+  });
+});
+
+// 固定时钟 + 非 UTC 时区：锁定「本月」快捷筛选按浏览器本地自然月而非 UTC 月
+// （2026-12-01 00:30 Asia/Shanghai 在 UTC 仍是 2026-11-30）。timezoneId 只写在
+// 这个新建的顶层 describe 内，避免作用于既有主用例的浏览器时区。
+test.describe("收款页本月快捷筛选（固定时钟 · Asia/Shanghai）", { tag: "@smoke" }, () => {
+  test.use({ timezoneId: "Asia/Shanghai" });
+
+  test("月初凌晨按本地自然月填入当月首尾日期", async ({ page }) => {
+    const app = await startApp();
+    try {
+      await page.clock.setFixedTime(new Date("2026-12-01T00:30:00+08:00"));
+      await page.goto(`${app.baseURL}/app/`, { waitUntil: "domcontentloaded" });
+      await expect(page.locator("#meta")).toContainText("相对方", { timeout: 15_000 });
+      await page.locator('#tabs button[data-tab="payments"]').click();
+      await expect(page.locator("#view-payments")).toHaveClass(/active/);
+      await page.locator("#paymentThisMonthBtn").click();
+      await expect(page.locator("#paymentDateFrom")).toHaveValue("2026-12-01");
+      await expect(page.locator("#paymentDateTo")).toHaveValue("2026-12-31");
+    } finally {
+      await app.stop();
+    }
   });
 });

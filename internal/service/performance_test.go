@@ -168,11 +168,12 @@ func TestDashboardThreeAxisStates(t *testing.T) {
 		}
 	}
 	// 金额：应收 4000、到期应收 4000（手工合同）、已收 2100（400+500+800+100+300）、
-	// 欠款 1900、预收 0；押金/在租资产合计暂为 0。
+	// 本月实收 2100（种子收款 paid_on 均为今天，属当前自然月）、欠款 1900、预收 0；
+	// 押金/在租资产合计暂为 0。
 	amounts := list.Summary.Amounts
 	if amounts.Receivable != 4000 || amounts.DueReceivable != 4000 ||
-		amounts.Received != 2100 || amounts.Outstanding != 1900 ||
-		amounts.Prepaid != 0 || amounts.DepositReceived != 0 {
+		amounts.Received != 2100 || amounts.MonthReceived != 2100 ||
+		amounts.Outstanding != 1900 || amounts.Prepaid != 0 || amounts.DepositReceived != 0 {
 		t.Fatalf("amounts = %+v", amounts)
 	}
 }

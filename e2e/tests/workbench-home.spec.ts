@@ -195,9 +195,11 @@ test.describe("工作台首页", { tag: "@smoke" }, () => {
       });
 
       await test.step("核心数字与 getPerformanceDashboard summary 一致", async () => {
+        expect(summary.amounts.month_received).toBe(1300);
         const kpi = (key: string) => page.locator(`[data-home-kpi="${key}"] .home-kpi-value`);
         await expect(kpi("due-receivable")).toHaveText(moneyText(summary.amounts.due_receivable));
         await expect(kpi("received")).toHaveText(moneyText(summary.amounts.received));
+        await expect(kpi("month-received")).toHaveText("¥1,300.00");
         await expect(kpi("outstanding")).toHaveText(moneyText(summary.amounts.outstanding));
         await expect(kpi("collect")).toHaveText(String(summary.action_counts.collect ?? 0));
         await expect(kpi("renew")).toHaveText(String(summary.action_counts.renew ?? 0));
@@ -206,6 +208,7 @@ test.describe("工作台首页", { tag: "@smoke" }, () => {
         );
         await expect(page.locator(".home-kpis")).toContainText("到期应收");
         await expect(page.locator(".home-kpis")).toContainText("已收");
+        await expect(page.locator(".home-kpis")).toContainText("本月实收");
         await expect(page.locator(".home-kpis")).toContainText("欠款");
         await expect(page.locator(".home-kpis")).toContainText("待收");
         await expect(page.locator(".home-kpis")).toContainText("待续签");

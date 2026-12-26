@@ -216,8 +216,13 @@ receivable)`。
 `action_state` 三个正交短状态 + `payment_summary`（与合同详情同口径）+
 `asset_names` / `tenant_name`。`summary` 分 `lease_counts`、`payment_counts`、
 `action_counts` 与 `amounts`（receivable / due_receivable / received /
-outstanding / prepaid / deposit_received / rented_monthly_rent），计数在轴
-过滤之前按 year/q 范围计算，勾选某一维度不会改变其它维度的卡片。非法状态值
+month_received / outstanding / prepaid / deposit_received /
+rented_monthly_rent），计数在轴过滤之前按 year/q 范围计算，勾选某一维度不会
+改变其它维度的卡片。`month_received` 是本月实收：以本地业务日（服务端
+`time.Local` 的今天）所在自然月 1 日至月末（含首尾）为界，统计候选合同内
+`paid_on` 落在该区间、未作废的租金类（`category=rent`）收据的 direction
+净额（收款 − 退款，退款按自身 `paid_on` 归月；押金与其他科目不计入），
+同样按 year/q 候选集在轴过滤之前汇总。非法状态值
 或越界阈值返回 400。
 快捷预设「已到期仍欠款」由前端组合
 `lease_states=expired,terminated&payment_states=unpaid,partial`，没有独立枚举。

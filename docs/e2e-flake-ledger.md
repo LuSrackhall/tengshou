@@ -30,3 +30,22 @@ first attempt 失败后 retry 通过 = flaky，不得只记 final 被 retry 掩�
 | job-progress.spec.ts:86 | 1 | 观察 |
 | party-self-flag.spec.ts:129 | 1 | 观察 |
 | mcp-activity.spec.ts:13 | 1 | 观察 |
+
+## 2026-12-26 标定拖框 flake 记录（人工记录）
+
+根因与证据见 [E2E 可靠性治理](e2e-reliability.md)「2026-12-26 标定拖框 flake
+根因记录」。数据来源：各 run attempt 1 失败日志与 `e2e-report-linux-chromium`
+工件；job 内 retry #1 同样失败，之后经 rerun 通过（45586189258 attempt 2
+job 139116132069、46150672933 attempt 2 job 141000187609 均为 success）。
+修复合入前再遇同签名 flake，按既有口径 `gh run rerun --failed` 放行并在本段
+记录。
+
+| 日期（UTC） | Run | 用例（file:line） | 标题 | first attempt | attempts | final | 处置 |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 2026-11-25 | 45550535285 | business-acceptance.spec.ts:358 → support/business-calibrate.ts:91 | 场景 C：真实业务场景验收（标定拖框 x 未到位 49.3） | failed（49.3） | 2（均 failed） | failed（job 138990508334） | rerun 放行并记录；根因见 2026-12-26 节 |
+| 2026-11-25 | 45586189258 | 同上（business-calibrate.ts:91） | 场景 C：真实业务场景验收（标定拖框 x 未到位 49.3） | failed（49.3） | 2（均 failed） | failed（job 139108436264） | rerun 放行并记录（attempt 2 success） |
+| 2026-11-26 | 45743603474 | 同上（business-calibrate.ts:91） | 场景 C：真实业务场景验收（标定拖框 x 未到位 49.3） | failed（49.3） | 2（均 failed） | failed（job 139654345285） | rerun 放行并记录 |
+| 2026-11-26 | 45743624433 | 同上（business-calibrate.ts:91） | 场景 C：真实业务场景验收（标定拖框 x 未到位 49.3） | failed（49.3） | 2（均 failed） | failed（job 139654418958） | rerun 放行并记录 |
+| 2026-11-26 | 45865337687 | 同上（business-calibrate.ts:91） | 场景 C：真实业务场景验收（标定拖框 x 未到位 49.3） | failed（49.3） | 2（均 failed） | failed（job 140066799053） | rerun 放行并记录 |
+| 2026-11-28 | 46150672933 | template-assist.spec.ts:253（dragBoxToPoint :166 ← :292） | 重叠提醒：同页公章压字段框保存告警可定位，跨页同坐标不提示（x 未到位 240） | failed（240） | 2（均 failed） | failed（job 140996495588） | rerun 放行并记录（attempt 2 success） |
+| 2026-11-30 | 46462753330 | template-assist.spec.ts:253（dragBoxToPoint :166 ← :292） | 重叠提醒：同页公章压字段框保存告警可定位，跨页同坐标不提示（x 未到位 240） | failed（240） | 2（均 failed） | failed（job 142003300418） | rerun 放行并记录 |

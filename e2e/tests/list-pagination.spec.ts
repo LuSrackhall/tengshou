@@ -66,7 +66,7 @@ test.describe("列表分页与低容量截断提示", () => {
 
     for (const tab of ["contracts", "payments", "parties", "assets"]) {
       await switchToTab(page, tab);
-      await expect(page.locator(`#view-${tab} .summary`)).not.toBeEmpty();
+      await expect(page.locator(tab === "assets" ? "#assetSummary" : `#view-${tab} .summary`)).not.toBeEmpty();
       await expect(pager(page, tab).box).toHaveCount(0);
       await expect(notices(page, tab)).toHaveCount(0);
       await assertNoPageZero(page, `#view-${tab}`);

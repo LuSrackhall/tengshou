@@ -21,6 +21,7 @@ import ReceiptPrintDialog from "./ReceiptPrintDialog.vue";
 import {
   amountText,
   categoryLabel,
+  currentMonthRange,
   directionLabel,
 } from "./format";
 import { useReceiptActions } from "./useReceiptActions";
@@ -169,6 +170,12 @@ function onPageChange(p: number): void {
   scheduleFetch(0);
 }
 
+function applyCurrentMonth(): void {
+  const { dateFrom: from, dateTo: to } = currentMonthRange(new Date());
+  dateFrom.value = from;
+  dateTo.value = to;
+}
+
 onMounted(() => {
   void fetchData();
   unsubOpenNewPayment = subscribeOpenNewPayment(() => {
@@ -193,6 +200,7 @@ onBeforeUnmount(() => {
     </label>
     <span class="toolbar-sep">至</span>
     <input id="paymentDateTo" v-model="dateTo" type="date" aria-label="收款日期上限">
+    <button type="button" id="paymentThisMonthBtn" @click="applyCurrentMonth">本月</button>
     <select id="paymentCategoryFilter" v-model="category" aria-label="科目筛选">
       <option value="">全部科目</option>
       <option value="rent">租金</option>

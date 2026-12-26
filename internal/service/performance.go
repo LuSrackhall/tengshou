@@ -65,6 +65,12 @@ func (s *Service) DashboardContracts(ctx context.Context, f model.PerformanceFil
 	if err != nil {
 		return model.PerformanceList{}, fmt.Errorf("解析看板日期: %w", err)
 	}
+	monthStart := firstOfMonth(asOf).Format(billingDateLayout)
+	monthEnd := lastOfMonth(asOf).Format(billingDateLayout)
+	monthReceivedCents, err := s.rd.PaymentRentNetForContractsBetween(ctx, candidates, monthStart, monthEnd)
+	if err != nil {
+		return model.PerformanceList{}, fmt.Errorf("统计本月实收: %w", err)
+	}
 	summaries, err := s.paymentSummariesForContracts(ctx, candidates, asOf)
 	if err != nil {
 		return model.PerformanceList{}, fmt.Errorf("统计看板收款: %w", err)
@@ -115,6 +121,7 @@ func (s *Service) DashboardContracts(ctx context.Context, f model.PerformanceFil
 	summary.Amounts.Outstanding = roundMoney(summary.Amounts.Outstanding)
 	summary.Amounts.Prepaid = roundMoney(summary.Amounts.Prepaid)
 	summary.Amounts.DepositReceived = roundMoney(summary.Amounts.DepositReceived)
+	summary.Amounts.MonthReceived = roundMoney(float64(monthReceivedCents) / 100)
 	summary.Amounts.RentedMonthlyRent, err = s.rentedAssetMonthlyRent(ctx, asOf)
 	if err != nil {
 		return model.PerformanceList{}, err

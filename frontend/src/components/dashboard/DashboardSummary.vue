@@ -98,6 +98,9 @@ const emit = defineEmits<{
         <div class="perf-amount" data-amount="received">
           <span>已收总额</span><b>{{ money(props.summary.amounts.received) }}</b>
         </div>
+        <div class="perf-amount" data-amount="month-received">
+          <span>本月实收</span><b>{{ money(props.summary.amounts.month_received) }}</b>
+        </div>
         <div class="perf-amount" data-amount="outstanding">
           <span>欠款总额</span><b>{{ money(props.summary.amounts.outstanding) }}</b>
         </div>

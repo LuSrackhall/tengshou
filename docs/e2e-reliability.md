@@ -8,8 +8,8 @@
 E2E 不再用 39 个 spec 全量当 blocking 主门禁，改为两层，并把 flake 变成可观测、
 可治理的账：
 
-- **核心冒烟（blocking）**：`e2e/smoke.list.json` 白名单（≤10 条，当前 4 个文件
-  8 条用例），CI 的 `E2E 界面测试（Windows · Chromium / Linux · Chromium）` job
+- **核心冒烟（blocking）**：`e2e/smoke.list.json` 白名单（≤10 条，当前 5 个文件
+  10 条用例），CI 的 `E2E 界面测试（Windows · Chromium / Linux · Chromium）` job
   只跑 `npm run test:smoke`。job 名与 required 语义不变。
 - **扩展全量（非阻塞）**：`.github/workflows/e2e-full.yml`（每日 UTC 18:00
   schedule + `workflow_dispatch`，Windows/Linux 两端）跑 `npm run test:full`
@@ -23,9 +23,10 @@ E2E 不再用 39 个 spec 全量当 blocking 主门禁，改为两层，并把 f
   根，`entries[].titleRegex` 可选（匹配 Playwright 完整标题的标题段：describe
   标题 + test 标题）。
   当前条目：`tests/contract-flow.spec.ts`、`tests/workbench-home.spec.ts`、
-  `tests/payments-receipts.spec.ts`、`tests/contract-lifecycle.spec.ts`
-  （4 个文件 8 条 test，符合 ≤10 条预算；覆盖合同主流程、工作台首页、收款收据、
-  合同生命周期四条发布形态关键路径）。按实际耗时优先级：
+  `tests/payments-receipts.spec.ts`、`tests/contract-lifecycle.spec.ts`、
+  `tests/contract-ledger-columns.spec.ts`（窄视口操作列用例）
+  （5 个文件 10 条 test，符合 ≤10 条预算；覆盖合同主流程、工作台首页、收款收据、
+  合同生命周期、窄视口操作列五条发布形态关键路径）。按实际耗时优先级：
   contract-flow > workbench-home > payments-receipts > contract-lifecycle。
 - `e2e/tests/support/smoke-selection.ts` 读取白名单并应用 `e2e/quarantine.txt`
   的排除（`selectSmokeTests`）；`e2e/playwright.smoke.config.ts` 把它变成
@@ -36,7 +37,7 @@ E2E 不再用 39 个 spec 全量当 blocking 主门禁，改为两层，并把 f
   白名单 spec 的 describe 加 `@smoke` 标记（只加标记，不改断言）：
   `npx playwright test --list --grep @smoke` 只列白名单。
   `e2e/tools/smoke-selection.test.mjs` 用 Playwright `--list --reporter=json`
-  实际列出的用例数断言 ≤ `MAX_SMOKE_TESTS`（10，当前 8 条）。
+  实际列出的用例数断言 ≤ `MAX_SMOKE_TESTS`（10，当前 10 条）。
 - `npm run test:full` = `playwright test`（原命令原样可用），跑全量 39 spec。
 - **改 smoke 的审批规则**：`e2e/smoke.list.json` 的任何增删改需 PR 说明并 review；
   白名单只收发布形态关键路径（≤10 条）；新增 @smoke 只加标记不改断言；全量

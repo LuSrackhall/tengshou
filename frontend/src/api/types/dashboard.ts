@@ -39,6 +39,8 @@ export interface PerformanceAmounts {
   /** 到期应收（截至今日已到期部分）合计。 */
   due_receivable: number;
   received: number;
+  /** 本月实收：本地当前自然月内未作废的租金净收（收款 − 退款，押金与其他不计入）。 */
+  month_received: number;
   /** 欠款总额：只汇总到期未收部分。 */
   outstanding: number;
   /** 预收总额：已收超过到期但未超过合同的部分。 */

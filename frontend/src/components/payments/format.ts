@@ -72,6 +72,23 @@ export function amountText(value: number | undefined): string {
 }
 
 /**
+ * 本地当前自然月的首尾日期（YYYY-MM-DD，含首尾）。
+ * 用浏览器本地 getFullYear()/getMonth() 计算，不依赖 UTC。
+ */
+export function currentMonthRange(
+  now: Date = new Date(),
+): { dateFrom: string; dateTo: string } {
+  const year = now.getFullYear();
+  const month = now.getMonth() + 1;
+  const lastDay = new Date(year, month, 0).getDate();
+  const mm = String(month).padStart(2, "0");
+  return {
+    dateFrom: `${year}-${mm}-01`,
+    dateTo: `${year}-${mm}-${String(lastDay).padStart(2, "0")}`,
+  };
+}
+
+/**
  * 一笔原收据的剩余可退金额（仅前端展示；服务端会再次校验）。
  * payments 为该合同的收据列表（含退款记录，作废的不计）。
  */

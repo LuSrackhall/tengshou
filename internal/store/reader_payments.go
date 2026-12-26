@@ -290,3 +290,40 @@ func (r *Reader) PaymentTotalsForContracts(ctx context.Context, contracts []mode
 	}
 	return out, rows.Err()
 }
+
+// PaymentRentNetForContractsBetween sums the non-voided rent receipts of the
+// given contracts whose paid_on falls between dateFrom and dateTo inclusive,
+// in cents: collections minus refunds (direction=in positive, out negative).
+// Deposit and other categories are excluded; an empty contract list is zero.
+func (r *Reader) PaymentRentNetForContractsBetween(ctx context.Context, contracts []model.Contract, dateFrom, dateTo string) (int64, error) {
+	if len(contracts) == 0 {
+		return 0, nil
+	}
+	ids := make([]any, 0, len(contracts))
+	seen := map[string]bool{}
+	for _, contract := range contracts {
+		id := strings.TrimSpace(contract.ID)
+		if id == "" || seen[id] {
+			continue
+		}
+		seen[id] = true
+		ids = append(ids, id)
+	}
+	if len(ids) == 0 {
+		return 0, nil
+	}
+	placeholders := strings.TrimSuffix(strings.Repeat("?,", len(ids)), ",")
+	args := append(ids, model.PaymentCategoryRent, dateFrom, dateTo)
+	var cents int64
+	err := r.db.QueryRowContext(ctx, `
+		SELECT COALESCE(SUM(CASE WHEN direction = 'in' THEN CAST(ROUND(amount * 100) AS INTEGER)
+		                         WHEN direction = 'out' THEN -CAST(ROUND(amount * 100) AS INTEGER)
+		                         ELSE 0 END), 0)
+		FROM payments
+		WHERE contract_id IN (`+placeholders+`) AND voided = 0
+		  AND category = ? AND paid_on >= ? AND paid_on <= ?`, args...).Scan(&cents)
+	if err != nil {
+		return 0, err
+	}
+	return cents, nil
+}

@@ -170,11 +170,13 @@ test.describe("履约看板", () => {
         await expect(summaryCard("action", "collect").locator(".perf-card-count")).toHaveText("2");
         await expect(summaryCard("action", "renew").locator(".perf-card-count")).toHaveText("1");
         await expect(summaryCard("action", "none").locator(".perf-card-count")).toHaveText("1");
-        // 金额：合同应收 3,500 / 到期应收 3,500（手工合同）/ 已收 1,800 / 欠款 1,700 / 预收 0；押金与在租月租金为 0。
+        // 金额：合同应收 3,500 / 到期应收 3,500（手工合同）/ 已收 1,800 / 本月实收 1,800 /
+        // 欠款 1,700 / 预收 0；押金与在租月租金为 0。
         const amounts = page.locator('#dashboardSummary [data-group="amounts"]');
         await expect(amounts.locator('[data-amount="receivable"] b')).toHaveText("¥3,500.00");
         await expect(amounts.locator('[data-amount="due-receivable"] b')).toHaveText("¥3,500.00");
         await expect(amounts.locator('[data-amount="received"] b')).toHaveText("¥1,800.00");
+        await expect(amounts.locator('[data-amount="month-received"] b')).toHaveText("¥1,800.00");
         await expect(amounts.locator('[data-amount="outstanding"] b')).toHaveText("¥1,700.00");
         await expect(amounts.locator('[data-amount="prepaid"] b')).toHaveText("¥0.00");
         await expect(amounts.locator('[data-amount="deposit-received"] b')).toHaveText("¥0.00");
@@ -237,6 +239,9 @@ test.describe("履约看板", () => {
         await expect(
           page.locator('#dashboardSummary [data-group="amounts"] [data-amount="receivable"] b'),
         ).toHaveText("¥3,500.00");
+        await expect(
+          page.locator('#dashboardSummary [data-group="amounts"] [data-amount="month-received"] b'),
+        ).toHaveText("¥1,800.00");
 
         await summaryCard("lease", "expired").click();
         await summaryCard("payment", "paid").click();

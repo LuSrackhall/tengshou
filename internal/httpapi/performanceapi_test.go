@@ -45,6 +45,7 @@ type dashboardResponse struct {
 			Receivable        float64 `json:"receivable"`
 			DueReceivable     float64 `json:"due_receivable"`
 			Received          float64 `json:"received"`
+			MonthReceived     float64 `json:"month_received"`
 			Outstanding       float64 `json:"outstanding"`
 			Prepaid           float64 `json:"prepaid"`
 			DepositReceived   float64 `json:"deposit_received"`
@@ -135,7 +136,7 @@ func TestAppDashboardContracts(t *testing.T) {
 		t.Fatalf("expired outstanding = %+v", summaries["看板接口·已到期 "+stamp])
 	}
 
-	// summary 与 items 一致：三份合同、应收 2400、已收 1200、欠款 1200。
+	// summary 与 items 一致：三份合同、应收 2400、已收 1200、本月实收 1200、欠款 1200。
 	if board.Summary.LeaseCounts["expired"] != 1 || board.Summary.LeaseCounts["expiring"] != 1 ||
 		board.Summary.LeaseCounts["terminated"] != 1 || board.Summary.LeaseCounts["performing"] != 0 {
 		t.Fatalf("lease counts = %+v", board.Summary.LeaseCounts)
@@ -146,7 +147,8 @@ func TestAppDashboardContracts(t *testing.T) {
 	}
 	amounts := board.Summary.Amounts
 	if amounts.Receivable != 2400 || amounts.DueReceivable != 2400 ||
-		amounts.Received != 1200 || amounts.Outstanding != 1200 || amounts.Prepaid != 0 {
+		amounts.Received != 1200 || amounts.MonthReceived != 1200 ||
+		amounts.Outstanding != 1200 || amounts.Prepaid != 0 {
 		t.Fatalf("amounts = %+v", amounts)
 	}
 
@@ -156,8 +158,9 @@ func TestAppDashboardContracts(t *testing.T) {
 	if preset.Total != 2 {
 		t.Fatalf("preset total = %d, want 2", preset.Total)
 	}
-	// 选中某一维度不改变汇总卡。
-	if preset.Summary.LeaseCounts["expired"] != 1 || preset.Summary.Amounts.Receivable != 2400 {
+	// 选中某一维度不改变汇总卡（本月实收按候选集、轴过滤之前汇总）。
+	if preset.Summary.LeaseCounts["expired"] != 1 || preset.Summary.Amounts.Receivable != 2400 ||
+		preset.Summary.Amounts.MonthReceived != 1200 {
 		t.Fatalf("summary moved under filters: %+v", preset.Summary)
 	}
 

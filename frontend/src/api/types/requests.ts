@@ -24,6 +24,7 @@ import type {
 import type { DocumentKind, DocumentStatus } from "./documents";
 import type { AssetType, LeaseStatus, RentScheme } from "./assets";
 import type {
+  ContractPricingMode,
   ContractStatus,
   FieldDefinition,
   FieldEntity,
@@ -100,8 +101,11 @@ export interface ContractInput {
   /** 租赁资产档案 id（第一件资产的兼容镜像；留空的历史合同保持原值）。 */
   asset_id?: string;
   /** 合同资产关联：省略保持原关联；[] 清空；非空按顺序替换。
-   * 新建时非空自动切换为按资产自动计价（pricing_mode=assets）。 */
+   * 未声明 pricing_mode 时，新建非空自动切换为按资产自动计价（pricing_mode=assets）。 */
   assets?: ContractAssetInput[];
+  /** 计价口径声明（manual / assets）：仅新建生效；续签省略时继承来源合同口径，
+   * 其余省略沿用旧推断（非空 assets → assets）；更新忽略并保持已存口径。 */
+  pricing_mode?: ContractPricingMode;
   /** 押金（元），非负，默认 0；不进入合同金额、应收与欠款。 */
   deposit?: number;
   /** 相对方名称；用于无档案时的提示。 */
@@ -179,6 +183,8 @@ export interface RenewalDraft {
     status: ContractStatus;
     lease_start?: string;
     lease_end?: string;
+    /** 来源合同计价口径（服务端始终返回归一化后的值）；续签沿用该口径。 */
+    pricing_mode: ContractPricingMode;
   };
   input: ContractInput;
   /** 已从原合同带入的字段 key，供界面展示。 */

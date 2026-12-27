@@ -41,7 +41,12 @@ async function seedParty(page: Page, app: AppHandle, name: string, idNumber: str
   return payload.item;
 }
 
-async function seedAsset(page: Page, app: AppHandle, name: string): Promise<{ id: string; name: string }> {
+async function seedAsset(
+  page: Page,
+  app: AppHandle,
+  name: string,
+  monthlyRent = 1500,
+): Promise<{ id: string; name: string }> {
   const response = await page.request.post(`${app.baseURL}/app/api/v1/assets`, {
     headers: apiHeaders(),
     data: {
@@ -50,12 +55,31 @@ async function seedAsset(page: Page, app: AppHandle, name: string): Promise<{ id
       room_no: "701",
       // 界面新建合同按资产自动计价（S2）：配月租才能保存。
       rent_scheme: "natural_month",
-      monthly_rent: 1500,
+      monthly_rent: monthlyRent,
     },
   });
   expect(response.ok()).toBeTruthy();
   const payload = (await response.json()) as { item: { id: string; name: string } };
   return payload.item;
+}
+
+interface ContractRecord {
+  id: string;
+  title: string;
+  amount: number;
+  year: number;
+  pricing_mode?: string;
+  lease_start: string;
+  lease_end: string;
+  status: string;
+  source_contract_id?: string;
+}
+
+async function listContracts(page: Page, app: AppHandle): Promise<ContractRecord[]> {
+  const response = await page.request.get(`${app.baseURL}/app/api/v1/contracts?limit=500`);
+  expect(response.ok()).toBeTruthy();
+  const payload = (await response.json()) as { items: ContractRecord[] };
+  return payload.items;
 }
 
 async function seedContract(
@@ -198,6 +222,10 @@ test.describe("场景 G：终止 → 重新出租 → 续签", { tag: "@smoke" }
       await renewalDialog.locator("#f_contract_lease_start").fill(`${year + 1}-01-01`);
       await renewalDialog.locator("#f_contract_lease_end").fill(`${year + 1}-12-31`);
       await renewalDialog.locator("#f_contract_status").selectOption("生效");
+      // assets 来源续签维持自动计价：金额只读，由预览按新租期回填
+      // （月租 1500 × 12 个整月 = 18000）。
+      await expect(renewalDialog.locator("#f_contract_amount")).toBeDisabled();
+      await expect(renewalDialog.locator("#f_contract_amount")).toHaveValue("18000");
 
       const confirmText: string[] = [];
       page.once("dialog", (dialog) => {
@@ -266,5 +294,139 @@ test.describe("场景 G：终止 → 重新出租 → 续签", { tag: "@smoke" }
     } finally {
       await app.stop();
     }
+  });
+});
+
+test.describe("续签默认值：手工金额单资产合同保持金额、口径与年度名称一致", { tag: "@smoke" }, () => {
+  test("续签默认值：手工金额单资产合同保持金额、口径与年度名称一致", async ({
+    app,
+    page,
+  }, testInfo) => {
+    const consoleErrors = trackConsoleErrors(page);
+    const stamp = Date.now().toString(36);
+    const year = new Date().getFullYear();
+    const prevYear = year - 1;
+    const tenant = await seedParty(page, app, `E2E 续签默认值租户 ${stamp}`, `RD${stamp}`);
+    const asset = await seedAsset(page, app, `E2E 续签默认值房产 ${stamp}`, 1000);
+    // 手工金额单资产合同（asset_id 单值新建 → manual），口径对齐 DEMO-2025-001。
+    const source = await seedContract(page, app, tenant.id, asset.id, {
+      year: prevYear,
+      title: `E2E 续签默认值 ${stamp}（${prevYear} 年）`,
+      amount: 1000,
+      lease_start: `${prevYear}-01-10`,
+      lease_end: `${prevYear}-12-31`,
+      status: "active",
+    });
+
+    let pricePreviewRequests = 0;
+    page.on("request", (request) => {
+      if (
+        request.method() === "POST" &&
+        request.url().includes("/contracts/price-preview")
+      ) {
+        pricePreviewRequests += 1;
+      }
+    });
+
+    await openLedger(page, app);
+    // 台账默认按当前年度过滤；先切到上一年度定位源合同（worker 数据目录跨用例复用）。
+    await page.locator("#yearSelect").selectOption(String(prevYear));
+    const sourceRow = page.locator(`#contractTable tr[data-id="${source.id}"]`);
+    await expect(sourceRow).toBeVisible();
+    await sourceRow.click();
+
+    const editDialog = page
+      .getByRole("dialog")
+      .filter({ has: page.getByRole("heading", { name: /编辑合同/ }) });
+    await expect(editDialog).toBeVisible();
+    await editDialog.getByRole("button", { name: "续签", exact: true }).click();
+
+    const renewalDialog = page
+      .getByRole("dialog")
+      .filter({ has: page.getByRole("heading", { name: /续签自/ }) });
+    await expect(renewalDialog).toBeVisible();
+
+    await test.step("手工来源：金额可编辑带出 1000 且不被预览覆盖", async () => {
+      const amountField = renewalDialog.locator("#f_contract_amount");
+      await expect(amountField).toBeEditable();
+      await expect(amountField).toHaveValue("1000");
+      // 超过 200ms 防抖仍保持 1000：没有被 price-preview 回填覆盖。
+      await page.waitForTimeout(300);
+      await expect(amountField).toHaveValue("1000");
+    });
+
+    await test.step("草稿默认值：标题年度、年度与租期顺延一致", async () => {
+      await expect(renewalDialog.locator("#f_contract_title")).toHaveValue(
+        `E2E 续签默认值 ${stamp}（${year} 年）`,
+      );
+      await expect(renewalDialog.locator("#f_contract_year")).toHaveValue(String(year));
+      await expect(renewalDialog.locator("#f_contract_lease_start")).toHaveValue(
+        `${year}-01-10`,
+      );
+      await expect(renewalDialog.locator("#f_contract_lease_end")).toHaveValue(
+        `${year}-12-31`,
+      );
+    });
+
+    await test.step("不改字段保存：生成 manual/1000 草稿并切回当前年度核对台账金额", async () => {
+      await renewalDialog.getByRole("button", { name: "保存", exact: true }).click();
+      // 续签保存后前端 onCreated 直接打开新合同「编辑合同」弹窗，先关闭它回到台账。
+      const createdDialog = page
+        .getByRole("dialog")
+        .filter({ has: page.getByRole("heading", { name: /编辑合同/ }) });
+      await expect(createdDialog).toBeVisible();
+      await createdDialog.getByRole("button", { name: "取消", exact: true }).click();
+      await expect(createdDialog).toBeHidden();
+
+      await expect
+        .poll(async () => {
+          const items = await listContracts(page, app);
+          return items.some((item) => item.source_contract_id === source.id);
+        })
+        .toBe(true);
+      const renewed = (await listContracts(page, app)).find(
+        (item) => item.source_contract_id === source.id,
+      );
+      if (!renewed) {
+        throw new Error("未找到续签生成的合同");
+      }
+      expect(renewed.pricing_mode).toBe("manual");
+      expect(renewed.amount).toBe(1000);
+      expect(renewed.year).toBe(year);
+      expect(renewed.title).toContain(`（${year} 年）`);
+      expect(renewed.lease_start).toBe(`${year}-01-10`);
+      expect(renewed.lease_end).toBe(`${year}-12-31`);
+      expect(renewed.status).toBe("draft");
+
+      await page.locator("#yearSelect").selectOption(String(year));
+      const renewedRow = page.locator(`#contractTable tr[data-id="${renewed.id}"]`);
+      await expect(renewedRow).toBeVisible();
+      await expect(renewedRow).toContainText("1,000.00");
+      await expect(renewedRow).not.toContainText("11,709.68");
+
+      // 重新打开编辑合同，把金额改成 2000：仍为 manual，不被资产快照重算覆盖。
+      await renewedRow.click();
+      const reopenedDialog = page
+        .getByRole("dialog")
+        .filter({ has: page.getByRole("heading", { name: /编辑合同/ }) });
+      await expect(reopenedDialog).toBeVisible();
+      await reopenedDialog.locator("#f_contract_amount").fill("2000");
+      await reopenedDialog.getByRole("button", { name: "保存", exact: true }).click();
+      await expect(reopenedDialog).toBeHidden();
+
+      await expect
+        .poll(async () => (await contractStatus(page, app, renewed.id)).amount)
+        .toBe(2000);
+      const edited = await contractStatus(page, app, renewed.id);
+      expect(edited.pricing_mode).toBe("manual");
+      expect(edited.amount).toBe(2000);
+      await shot(page, testInfo, "05-手工续签保留金额与口径");
+    });
+
+    expect(pricePreviewRequests, "手工续签全程不应请求 price-preview").toBe(0);
+    expect(
+      consoleErrors,
+      `浏览器控制台出现错误：\n${consoleErrors.join("\n")}`,
+    ).toEqual([]);
   });
 });

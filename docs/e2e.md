@@ -12,7 +12,7 @@ Go 单元/集成测试负责，二者不重复。
 E2E 分两层（治理规则、39 spec 分类与 flake 台账见 `docs/e2e-reliability.md`）：
 
 - **核心冒烟（blocking）**：CI 的 `E2E 界面测试（Windows · Chromium / Linux · Chromium）`
-  job 只跑 `npm run test:smoke`。白名单 `e2e/smoke.list.json`（≤10 条，当前
+  job 只跑 `npm run test:smoke`。白名单 `e2e/smoke.list.json`（≤11 条，当前
   contract-flow / workbench-home / payments-receipts / contract-lifecycle）由
   `e2e/tests/support/smoke-selection.ts` 读取并应用 `e2e/quarantine.txt` 排除；
   whitelist spec 的 describe 带 `@smoke` 标记。
@@ -22,7 +22,7 @@ E2E 分两层（治理规则、39 spec 分类与 flake 台账见 `docs/e2e-relia
 
 改 smoke 白名单：修改 `e2e/smoke.list.json` 并在对应 spec 的 describe 加
 `@smoke` 标记（只加标记，不改断言），PR 说明理由并 review；不要扩大白名单
-超过 10 条。quarantine 命中项会被 smoke 选择自动排除，full suite 仍跑。
+超过 11 条。quarantine 命中项会被 smoke 选择自动排除，full suite 仍跑。
 
 ## 场景
 

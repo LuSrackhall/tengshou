@@ -4,6 +4,8 @@
 // 口径：
 //   - 新建合同未选资产 = 手工金额（历史/非租赁用法）；选了资产 = 按资产自动
 //     计价，金额只读并由预览接口回填（PRICE-1/PRICE-3）。
+//   - 续签新建沿用来源合同 pricing_mode：manual 手工可编辑、不请求预览；
+//     assets 自动只读并由预览回填。
 //   - 编辑合同沿用已存 pricing_mode：manual 永远手工（改为自动需新建合同，
 //     PRICE-4），assets 永远自动。
 //   - 已签订（非草稿）合同内容锁定（LIFE-5）：资产/甲方/乙方/字段/押金只读，
@@ -75,14 +77,31 @@ export function useContractPricing(
     return mode === "edit" && contract !== null && contract.status !== "draft";
   });
 
+  const renewalPricingMode = computed(() => {
+    const { mode, renewal } = options();
+    return mode === "create" && renewal ? renewal.source.pricing_mode : null;
+  });
+
   const manualPricing = computed(() => {
     const { mode, contract } = options();
-    return mode === "edit" && (contract?.pricing_mode ?? "manual") !== "assets";
+    if (mode === "edit") {
+      return (contract?.pricing_mode ?? "manual") !== "assets";
+    }
+    if (renewalPricingMode.value !== null) {
+      return renewalPricingMode.value === "manual";
+    }
+    return false;
   });
 
   const autoPriced = computed(() => {
     const { mode } = options();
-    return mode === "edit" ? !manualPricing.value : assetIDs.value.length > 0;
+    if (mode === "edit") {
+      return !manualPricing.value;
+    }
+    if (renewalPricingMode.value !== null) {
+      return renewalPricingMode.value === "assets";
+    }
+    return assetIDs.value.length > 0;
   });
 
   const assetMax = computed(() => (manualPricing.value ? 1 : 0));
@@ -123,6 +142,9 @@ export function useContractPricing(
         : "金额按资产租金自动计算（只读）";
     }
     if (manualPricing.value) {
+      if (options().mode === "create") {
+        return "手工金额合同：金额手工填写，续签沿用原合同金额";
+      }
       return "历史合同：金额手工填写";
     }
     return "未选择资产：金额手工填写；选择资产后转为按资产自动计算";

@@ -5,15 +5,18 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+
+	"github.com/LuSrackhall/tengshou/internal/model"
 )
 
 type renewalDraftPayload struct {
 	Source struct {
-		ID         string `json:"id"`
-		ContractNo string `json:"contract_no"`
-		Title      string `json:"title"`
-		Year       int    `json:"year"`
-		Status     string `json:"status"`
+		ID          string `json:"id"`
+		ContractNo  string `json:"contract_no"`
+		Title       string `json:"title"`
+		Year        int    `json:"year"`
+		Status      string `json:"status"`
+		PricingMode string `json:"pricing_mode"`
 	} `json:"source"`
 	Input struct {
 		ContractNo       string         `json:"contract_no"`
@@ -25,6 +28,7 @@ type renewalDraftPayload struct {
 		Status           string         `json:"status"`
 		SignedOn         string         `json:"signed_on"`
 		Amount           float64        `json:"amount"`
+		PricingMode      string         `json:"pricing_mode"`
 		TemplateID       string         `json:"template_id"`
 		SourceContractID string         `json:"source_contract_id"`
 		Data             map[string]any `json:"data"`
@@ -60,6 +64,10 @@ func TestAppRenewalDraftAndSourceTrace(t *testing.T) {
 	}
 	if draft.Source.Status != "active" {
 		t.Fatalf("source status = %q, want active", draft.Source.Status)
+	}
+	if draft.Source.PricingMode != "manual" || draft.Input.PricingMode != "manual" {
+		t.Fatalf("draft pricing_mode source=%q input=%q, want manual",
+			draft.Source.PricingMode, draft.Input.PricingMode)
 	}
 	if draft.Input.ContractNo != "" || draft.Input.Status != "draft" ||
 		draft.Input.SignedOn == "" {
@@ -155,5 +163,37 @@ func TestAppCreateWithMissingRenewalSource(t *testing.T) {
 	}, nil)
 	if resp.StatusCode != http.StatusNotFound || !strings.Contains(string(body), "not_found") {
 		t.Fatalf("missing source create: %d %s", resp.StatusCode, body)
+	}
+}
+
+// TestAppCreateContractPricingMode covers the HTTP pricing_mode channel on
+// create (issue #189 §2): explicit manual keeps the amount with one asset,
+// and an invalid value returns a 422 field error.
+func TestAppCreateContractPricingMode(t *testing.T) {
+	f := newFixture(t)
+	asset := createRentAssetAPI(t, f, "口径接口房产", model.RentSchemeNaturalMonth, 1000, 0)
+
+	resp, body := f.appRequest(t, http.MethodPost, "/app/api/v1/contracts", map[string]any{
+		"year": 2026, "title": "接口显式手工单资产", "party_b_id": f.partyBID,
+		"lease_start": "2026-01-01", "lease_end": "2026-12-31", "status": "draft",
+		"amount": 1000, "pricing_mode": "manual",
+		"assets": []map[string]any{{"asset_id": asset}},
+	}, nil)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("create manual single-asset: %d %s", resp.StatusCode, body)
+	}
+	saved := decodeAppItem(t, body)
+	if saved["pricing_mode"] != "manual" || saved["amount"] != float64(1000) {
+		t.Fatalf("saved contract = %v", saved)
+	}
+
+	// 非法 pricing_mode：负载保持 0 件资产，命中 422 字段校验而不是 409。
+	resp, body = f.appRequest(t, http.MethodPost, "/app/api/v1/contracts", map[string]any{
+		"year": 2026, "title": "接口非法口径", "party_b_id": f.partyBID,
+		"pricing_mode": "foo",
+	}, nil)
+	if resp.StatusCode != http.StatusUnprocessableEntity ||
+		!strings.Contains(string(body), "pricing_mode") {
+		t.Fatalf("invalid pricing_mode: %d %s", resp.StatusCode, body)
 	}
 }

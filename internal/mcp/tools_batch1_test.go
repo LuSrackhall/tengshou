@@ -143,6 +143,9 @@ func TestTerminateAndRenewContractTools(t *testing.T) {
 		item["lease_end"] != "2027-12-31" || item["amount"] != float64(1500) {
 		t.Fatalf("renewed contract = %v", item)
 	}
+	if item["pricing_mode"] != model.PricingModeManual {
+		t.Fatalf("renewed pricing_mode = %v, want manual", item["pricing_mode"])
+	}
 	if data, _ := item["data"].(map[string]any); data["rent"] != float64(1500) {
 		t.Fatalf("renewed data = %v", item["data"])
 	}

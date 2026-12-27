@@ -517,6 +517,39 @@ func TestDemoSeedDedupesKernelRentAndDeposit(t *testing.T) {
 		t.Fatalf("historical contract data must not contain rent: %+v", historical.Data)
 	}
 
+	// 续签草稿：DEMO-2025-001 是手工金额合同（manual/1000/1 件资产），续签
+	// 保留原金额与口径，并把标题旧年度替换为续签年度（issue #189）。
+	renewal, err := a.Service.RenewalDraft(ctx, historical.ID)
+	if err != nil {
+		t.Fatalf("historical renewal draft: %v", err)
+	}
+	if renewal.Source.PricingMode != model.PricingModeManual ||
+		renewal.Input.PricingMode != model.PricingModeManual {
+		t.Fatalf("historical renewal pricing mode source=%q input=%q, want manual",
+			renewal.Source.PricingMode, renewal.Input.PricingMode)
+	}
+	if renewal.Input.Amount != 1000 {
+		t.Fatalf("historical renewal amount = %v, want 1000", renewal.Input.Amount)
+	}
+	wantRenewalTitleSuffix := fmt.Sprintf("（%d 年）", renewal.Input.Year)
+	if strings.Contains(renewal.Input.Title, "2025 年") ||
+		!strings.HasSuffix(renewal.Input.Title, wantRenewalTitleSuffix) {
+		t.Fatalf("historical renewal title = %q, want suffix %q without 2025 年",
+			renewal.Input.Title, wantRenewalTitleSuffix)
+	}
+	if renewal.Input.LeaseStart != "2026-01-10" || renewal.Input.LeaseEnd != "2026-12-31" {
+		t.Fatalf("historical renewal lease = %s ~ %s, want 2026-01-10 ~ 2026-12-31",
+			renewal.Input.LeaseStart, renewal.Input.LeaseEnd)
+	}
+	renewed, _, err := a.Service.SaveContract(ctx, renewal.Input)
+	if err != nil {
+		t.Fatalf("save historical renewal: %v", err)
+	}
+	if renewed.PricingMode != model.PricingModeManual || renewed.Amount != 1000 {
+		t.Fatalf("saved historical renewal pricing_mode=%q amount=%v, want manual/1000",
+			renewed.PricingMode, renewed.Amount)
+	}
+
 	if strings.Contains(res.Template.HTML, ".Data.rent") || strings.Contains(res.Template.HTML, ".Data.deposit") {
 		t.Fatalf("template still references legacy data keys: %s", res.Template.HTML)
 	}

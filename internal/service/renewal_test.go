@@ -3,6 +3,7 @@ package service_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -157,6 +158,80 @@ func TestRenewalDraftPrefillRules(t *testing.T) {
 	}
 	if updated.SourceContractID != source.ID {
 		t.Fatalf("update changed source to %q, want %q", updated.SourceContractID, source.ID)
+	}
+}
+
+// TestRenewalManualSingleAssetKeepsManualPricing pins issue #189: a manual
+// contract that carries one asset keeps its amount and pricing mode through
+// renewal instead of being re-priced as an assets contract.
+func TestRenewalManualSingleAssetKeepsManualPricing(t *testing.T) {
+	svc, _, _ := openService(t)
+	ctx := context.Background()
+	party := mustParty(t, svc, "续签手工租户")
+	asset := saveRentAsset(t, svc, "续签手工房产", model.RentSchemeNaturalMonth, 1000, 0, 0)
+	source := mustContract(t, svc, service.ContractInput{
+		Year: 2025, Title: "幸福村 2 组 8 号房屋租赁合同（2025 年）",
+		PartyBID: party.ID, AssetID: asset.ID, Amount: 1000,
+		LeaseStart: "2025-01-10", LeaseEnd: "2025-12-31", Status: model.ContractActive,
+	})
+	if source.PricingMode != model.PricingModeManual {
+		t.Fatalf("source pricing mode = %q, want manual", source.PricingMode)
+	}
+
+	draft, err := svc.RenewalDraft(ctx, source.ID)
+	if err != nil {
+		t.Fatalf("renewal draft: %v", err)
+	}
+	if draft.Source.PricingMode != model.PricingModeManual ||
+		draft.Input.PricingMode != model.PricingModeManual {
+		t.Fatalf("renewal pricing mode source=%q input=%q, want manual",
+			draft.Source.PricingMode, draft.Input.PricingMode)
+	}
+	if draft.Input.Amount != 1000 {
+		t.Fatalf("renewal amount = %v, want 1000", draft.Input.Amount)
+	}
+	if draft.Input.Year != svc.Now().Year() {
+		t.Fatalf("renewal year = %d, want current year %d", draft.Input.Year, svc.Now().Year())
+	}
+	if draft.Input.LeaseStart != "2026-01-10" || draft.Input.LeaseEnd != "2026-12-31" {
+		t.Fatalf("renewal dates = %s → %s, want 2026-01-10 → 2026-12-31",
+			draft.Input.LeaseStart, draft.Input.LeaseEnd)
+	}
+	if len(draft.Input.Assets) != 1 || draft.Input.Assets[0].AssetID != asset.ID {
+		t.Fatalf("renewal assets = %+v", draft.Input.Assets)
+	}
+	if !containsString(draft.Reused, model.FieldAmount) {
+		t.Fatalf("reused = %v, missing %q", draft.Reused, model.FieldAmount)
+	}
+	wantTitle := fmt.Sprintf("幸福村 2 组 8 号房屋租赁合同（%d 年）", draft.Input.Year)
+	if draft.Input.Title != wantTitle || strings.Contains(draft.Input.Title, "2025 年") {
+		t.Fatalf("renewal title = %q, want %q", draft.Input.Title, wantTitle)
+	}
+
+	renewed := mustContract(t, svc, draft.Input)
+	if renewed.PricingMode != model.PricingModeManual || renewed.Amount != 1000 {
+		t.Fatalf("saved renewal pricing_mode=%q amount=%v, want manual/1000",
+			renewed.PricingMode, renewed.Amount)
+	}
+	if renewed.Amount == 11709.68 {
+		t.Fatal("manual renewal was re-priced as assets (11,709.68)")
+	}
+	if len(renewed.Assets) != 1 || renewed.Assets[0].AssetID != asset.ID ||
+		renewed.Assets[0].MonthlyRent != 1000 || renewed.AssetID != asset.ID ||
+		renewed.SourceContractID != source.ID {
+		t.Fatalf("saved renewal = %+v", renewed)
+	}
+
+	edited, _, err := svc.SaveContract(ctx, service.ContractInput{
+		ID: renewed.ID, Title: renewed.Title, PartyBID: party.ID,
+		LeaseStart: renewed.LeaseStart, LeaseEnd: renewed.LeaseEnd, Amount: 2000,
+	})
+	if err != nil {
+		t.Fatalf("update renewal amount: %v", err)
+	}
+	if edited.PricingMode != model.PricingModeManual || edited.Amount != 2000 {
+		t.Fatalf("edited renewal pricing_mode=%q amount=%v, want manual/2000",
+			edited.PricingMode, edited.Amount)
 	}
 }
 

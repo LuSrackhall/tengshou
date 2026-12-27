@@ -65,6 +65,17 @@ func (s *Service) resolveContractAssetLinks(ctx context.Context, in ContractInpu
 	if existing != nil && existing.PricingMode != "" {
 		state.pricingMode = existing.PricingMode
 	}
+	// 新建合同可显式声明计价口径；更新忽略该字段并保持已存口径。
+	requestedMode := strings.TrimSpace(in.PricingMode)
+	if existing == nil {
+		switch requestedMode {
+		case "":
+		case model.PricingModeManual, model.PricingModeAssets:
+			state.pricingMode = requestedMode
+		default:
+			validation.add("pricing_mode", "计价方式", "只能是 manual 或 assets")
+		}
+	}
 
 	var ids []string
 	switch {
@@ -82,15 +93,9 @@ func (s *Service) resolveContractAssetLinks(ctx context.Context, in ContractInpu
 			ids = append(ids, id)
 			state.fromInput[id] = true
 		}
-		if existing == nil && len(ids) > 0 {
-			// 新建合同携带资产 → 自动计价（S2.4）；空数组/缺省保持手工金额。
+		if existing == nil && len(ids) > 0 && requestedMode == "" {
+			// 未声明口径时，新建合同携带资产 → 自动计价（S2.4）；空数组/缺省保持手工金额。
 			state.pricingMode = model.PricingModeAssets
-		}
-		if state.pricingMode == model.PricingModeAssets && len(ids) == 0 {
-			return state, business("invalid_assets", "自动计价合同至少选择一件资产")
-		}
-		if state.pricingMode == model.PricingModeManual && len(ids) > 1 {
-			return state, business("invalid_assets", "多资产合同必须按资产自动计价")
 		}
 	case existing == nil:
 		if id := strings.TrimSpace(in.AssetID); id != "" {
@@ -110,6 +115,14 @@ func (s *Service) resolveContractAssetLinks(ctx context.Context, in ContractInpu
 			for _, link := range existing.Assets {
 				ids = append(ids, link.AssetID)
 			}
+		}
+	}
+	if in.Assets != nil || existing == nil {
+		if state.pricingMode == model.PricingModeAssets && len(ids) == 0 {
+			return state, business("invalid_assets", "自动计价合同至少选择一件资产")
+		}
+		if state.pricingMode == model.PricingModeManual && len(ids) > 1 {
+			return state, business("invalid_assets", "多资产合同必须按资产自动计价")
 		}
 	}
 

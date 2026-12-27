@@ -45,13 +45,14 @@ D3 把「乙方档案与直接签订」拆成三层：
 
 | 字段 | 续签草稿 |
 | --- | --- |
-| 合同名称 | 复制 |
+| 合同名称 | 复制，并把标题中的来源合同年度（如「（2025 年）」「2025 年」「（2025）」）替换为续签年度；不含年度的自定义标题原样复制 |
 | 合同类型等普通字段 | 随 `data` 全量复制 |
 | 甲方、乙方 | 复制（关联档案） |
 | 租赁资产 | 资产清单逐件复制（S2 支持多件；`asset_id` 取第一件） |
 | 押金 | 复制（S2） |
 | 模板 | 复制（仍可在保存前由调用方调整） |
-| 金额 | 手工金额合同复制；按资产自动计价的合同置 0，由服务端按资产租金重新计算 |
+| 金额 | 手工金额合同（pricing_mode=manual）复制原金额；按资产自动计价的合同（pricing_mode=assets）置 0，由服务端按新租期与资产租金重新计算 |
+| 计价方式（pricing_mode） | 沿用来源合同口径（manual / assets），不静默切换 |
 | 动态字段 `data` | 全量复制 |
 | 合同编号 | 清空，保存时按当前年度自动分配 |
 | 年度 | 当前年度 |
@@ -61,7 +62,7 @@ D3 把「乙方档案与直接签订」拆成三层：
 | `source_contract_id` | 记录来源合同 |
 | 签名、公章、输出文档 | **不复制** |
 
-服务端返回 `reused` 字段清单，界面据此提示带出了多少项信息。
+服务端返回 `reused` 字段清单，界面据此提示带出了多少项信息。`reused` 清单在手工合同复制了非 0 金额时包含 `amount`。
 
 ## 4. 溯源记录
 
@@ -88,8 +89,8 @@ D3 把「乙方档案与直接签订」拆成三层：
 
 | 方法 | 路径 | 说明 |
 | --- | --- | --- |
-| GET | `/app/api/v1/contracts/{id}/renewal-draft` | 返回 `{source, input, reused}`；`input` 为预填的 `ContractInput`，`source` 带来源合同状态（`status`）、租期与编号，界面仅在来源仍 `active` 时做提前终止预确认 |
-| POST | `/app/api/v1/contracts` | 接受 `source_contract_id`（仅创建时生效） |
+| GET | `/app/api/v1/contracts/{id}/renewal-draft` | 返回 `{source, input, reused}`；`input` 为预填的 `ContractInput`，`source.pricing_mode` 与 `input.pricing_mode` 为来源合同口径（归一化后的 `manual` / `assets`），`source` 带来源合同状态（`status`）、租期与编号，界面仅在来源仍 `active` 时做提前终止预确认 |
+| POST | `/app/api/v1/contracts` | 接受 `source_contract_id`（仅创建时生效）与可选 `pricing_mode`（仅新建生效；续签省略时继承来源口径，其余省略沿用「非空 assets → assets」推断） |
 | GET | `/app/api/v1/contracts?party_id=<id>` | 按相对方过滤（甲方或乙方引用），供档案页列历史合同 |
 
 只读数据接口 `/api/v1/contracts` 同样支持 `party_id`。

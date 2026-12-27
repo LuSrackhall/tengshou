@@ -177,6 +177,8 @@ export interface ContractInputExtras {
   assetID?: string;
   /** 押金（元，S2）；0 为默认。 */
   deposit: number;
+  /** 新建合同的计价口径（续签提交来源口径）；undefined 时不发送该字段。 */
+  pricingMode?: ContractPricingMode;
   terminatedOn?: string;
   terminationReason?: string;
   terminationNote?: string;
@@ -264,6 +266,9 @@ export function collectContractInput(
   }
   if (extras.renewalTerminationConfirm) {
     input.renewal_termination_confirm = true;
+  }
+  if (extras.pricingMode !== undefined) {
+    input.pricing_mode = extras.pricingMode;
   }
   return input;
 }

@@ -297,7 +297,7 @@ false`）。共 39 个：22 个只读、17 个写；其中终止合同、删除�
 | `tengshou_delete_asset`（破坏性） | `id`、`confirm=true` | 删除未被合同引用的房产；被引用返回 `in_use` |
 | `tengshou_import_template` | `file_path`（本机绝对路径，.docx / .pdf）、`name` | 导入模板；docx 由服务端转换，文件上限 40MB，同名自动升版本 |
 | `tengshou_create_contract_draft` | `title`、`year`、`party_b_id` / `party_b`、`amount`、`template_id`、日期、`contract_no`、`asset_ids`、`deposit`、`data` | 新建合同草稿（状态固定 `draft`）；合同类型等普通字段随 `data` 提交。`asset_ids` 非空即按资产自动计价（S2）：金额由服务端按资产租金计算，`amount` 被忽略；`deposit` 是押金（不计入金额/应收） |
-| `tengshou_renew_contract` | `contract_id` + 可选 `lease_start`、`lease_end`、`amount`、`year`、`title`、`data`、`renewal_termination_confirm` | 基于源合同新建续签**草稿**，保留 `source_contract_id` 并带出资产清单与押金；租期默认整体平移一年、签订日期为当天；自动计价合同的金额由服务端重新计算 |
+| `tengshou_renew_contract` | `contract_id` + 可选 `lease_start`、`lease_end`、`amount`、`year`、`title`、`data`、`renewal_termination_confirm` | 基于源合同新建续签**草稿**，保留 `source_contract_id` 并带出资产清单与押金；租期默认整体平移一年、签订日期为当天；计价口径沿用来源合同：手工金额合同复制原金额（`amount` 可覆盖），自动计价合同由服务端重新计算；名称中的来源年度替换为续签年度 |
 | `tengshou_terminate_contract`（破坏性） | `contract_id`、`terminated_on`、`reason`、`note`、`confirm=true` | 终止生效中的合同（提前退租 / 作废 / 其他），保留台账并释放房产 |
 | `tengshou_record_payment` | `contract_id`、`paid_on`、`amount`、`direction`、`category`、`method`、`note`、`related_payment_id` | 记录收款或退款；收据号由服务端按本册连续编号（如 `SJ-01-000001`），不接受客户端指定。退款必须关联同一合同、同科目、未作废的原收据，且不得超过其尚未退完的余额；收款方式限 现金 / 微信 / 支付宝 / 银行转账 / 其他（可留空） |
 | `tengshou_void_payment`（破坏性） | `id`、`note`、`confirm=true` | 作废收据：号码保留、不删除、不复用，打印显示「作废」；原收据还有未作废退款时需先作废退款 |

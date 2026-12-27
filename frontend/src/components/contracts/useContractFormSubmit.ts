@@ -102,6 +102,8 @@ export function useContractFormSubmit(options: ContractFormSubmitOptions) {
     options.errorText.value = "";
     const extras = currentInput();
     extras.renewalTerminationConfirm = confirmRenewal || undefined;
+    const renewal = options.renewal();
+    extras.pricingMode = renewal?.source.pricing_mode;
     const input = collectContractInput(
       options.fields(),
       options.values,
@@ -109,7 +111,6 @@ export function useContractFormSubmit(options: ContractFormSubmitOptions) {
       extras,
     );
     const contract = options.contract();
-    const renewal = options.renewal();
     try {
       if (options.mode() === "edit" && contract) {
         const result = await updateContract(contract.id, input);

@@ -36,6 +36,8 @@ const props = withDefaults(
     max?: number;
     /** 自动计价合同才请求预览；手工合同金额可编辑。 */
     autoPriced: boolean;
+    /** 已签订锁定态且手工计价时隐藏无预览依据的资产小计。 */
+    formLocked?: boolean;
   }>(),
   {
     fallback: null,
@@ -44,6 +46,7 @@ const props = withDefaults(
     invalid: false,
     disabled: false,
     max: 0,
+    formLocked: false,
   },
 );
 
@@ -75,7 +78,9 @@ let timer: ReturnType<typeof setTimeout> | undefined;
 let seq = 0;
 
 const previewItems = computed(() => preview.value?.items ?? []);
-const totalLabel = computed(() => money(preview.value?.amount ?? 0));
+const totalLabel = computed(() =>
+  props.formLocked && !props.autoPriced ? "" : money(preview.value?.amount ?? 0),
+);
 
 const allAssets = computed(() => {
   const seen = new Set<string>();
@@ -112,8 +117,11 @@ interface SubtotalRow {
   hasAmount: boolean;
 }
 
-const rows = computed<SubtotalRow[]>(() =>
-  props.modelValue.map((id) => {
+const rows = computed<SubtotalRow[]>(() => {
+  if (props.formLocked && !props.autoPriced) {
+    return [];
+  }
+  return props.modelValue.map((id) => {
     const asset = allAssets.value.find((item) => item.id === id) ?? null;
     const item = previewItems.value.find((entry) => entry.asset_id === id) ?? null;
     const scheme = item?.rent_scheme ?? asset?.rent_scheme ?? "natural_month";
@@ -125,8 +133,8 @@ const rows = computed<SubtotalRow[]>(() =>
       amount: item?.amount ?? 0,
       hasAmount: item !== null && item.formula !== "",
     };
-  }),
-);
+  });
+});
 
 const warningsText = computed(() => (preview.value?.warnings ?? []).join("；"));
 

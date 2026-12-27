@@ -4,7 +4,7 @@
 // 行为与拆分前一致：客户端必填预校验 → 续签早终止本地确认 → 服务端保存
 // （422 字段错误回到汇总条）→ 风险警告 toast → 档案复用与刷新；删除含二次
 // 确认与变更记录（服务端写入）。
-import { ref, type Ref } from "vue";
+import { computed, ref, type Ref } from "vue";
 import { ApiError } from "../../api/client";
 import {
   createContract,
@@ -19,6 +19,10 @@ import type {
 } from "../../api/types";
 import { errorMessage, refreshAfterWrite, toast } from "../../bridge/app";
 import { missingContractRequiredFields } from "./contractFormValidation";
+import {
+  hasAllowedLifecycleDirty,
+  type AllowedLifecycleDirtyOptions,
+} from "./useAllowedLifecycleDirty";
 import {
   collectContractInput,
   type ContractInputExtras,
@@ -50,6 +54,10 @@ export interface ContractFormSubmitOptions {
     leaseStart: string,
     source: RenewalTerminationSource | null,
   ) => boolean | null;
+  /** 已签订且无允许的生命周期 dirty 时静默早退，不展示错误条、不发 PUT。 */
+  formLocked: () => boolean;
+  /** 生命周期脏检查数据；提供时由 submit 与模板共用同一判定。 */
+  lifecycleDirtyOptions?: () => AllowedLifecycleDirtyOptions;
   /** 当前已加载的续签来源（编辑续签合同时异步加载）。 */
   renewalSource: () => RenewalTerminationSource | null;
   /** 保存成功后复用档案签名/公章（可空）。 */
@@ -60,6 +68,11 @@ export interface ContractFormSubmitOptions {
 
 export function useContractFormSubmit(options: ContractFormSubmitOptions) {
   const saving = ref(false);
+  const allowedLifecycleDirty = computed(() =>
+    options.lifecycleDirtyOptions
+      ? hasAllowedLifecycleDirty(options.lifecycleDirtyOptions())
+      : false,
+  );
 
   function currentInput(): ContractInputExtras {
     return {
@@ -74,6 +87,9 @@ export function useContractFormSubmit(options: ContractFormSubmitOptions) {
 
   async function submit(confirmRenewal = false): Promise<void> {
     if (saving.value) {
+      return;
+    }
+    if (options.formLocked() && !allowedLifecycleDirty.value) {
       return;
     }
     // 客户端必填预校验（te-oirel）：与服务端 422 同一套汇总条 + 红框 + 定位。
@@ -188,5 +204,5 @@ export function useContractFormSubmit(options: ContractFormSubmitOptions) {
     }
   }
 
-  return { saving, submit, remove };
+  return { saving, submit, remove, allowedLifecycleDirty };
 }

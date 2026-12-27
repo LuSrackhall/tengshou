@@ -47,6 +47,7 @@ import PartyBPicker from "./PartyBPicker.vue";
 import TerminationFields from "./TerminationFields.vue";
 import { useContractPricing } from "./useContractPricing";
 import { useContractFormSubmit } from "./useContractFormSubmit";
+import { snapshotContractValues } from "./useAllowedLifecycleDirty";
 import {
   CONTRACT_GROUP_BASIC,
   CONTRACT_GROUP_LEASE,
@@ -267,6 +268,7 @@ const invalidKeys = computed(
 
 syncContractValues(values, props.fields, seed.value, partyBName.value, props.currentYear);
 syncWordsValues(values, props.fields, seed.value);
+const formBaseline = snapshotContractValues(props.fields, seed.value, partyBName.value, props.currentYear, values);
 
 // 租期默认一年：新建（含续签）时带出今天 → 一年后的前一天，用户可改。
 const leaseAutoStart = ref("");
@@ -342,7 +344,7 @@ function onChange(notice: AppChangeNotice): void {
 }
 
 // 保存/删除动作在 useContractFormSubmit（S2 拆分，守住单文件行数上限）。
-const { saving, submit, remove } = useContractFormSubmit({
+const { saving, submit, remove, allowedLifecycleDirty } = useContractFormSubmit({
   mode: () => props.mode,
   contract: () => props.contract,
   renewal: () => props.renewal,
@@ -353,6 +355,13 @@ const { saving, submit, remove } = useContractFormSubmit({
   errorText,
   showErrors,
   showError,
+  formLocked: () => formLocked.value,
+  lifecycleDirtyOptions: () => ({
+    contract: props.contract, fields: props.fields, baseline: formBaseline, values,
+    partyAID: partyAID.value, partyBID: partyBID.value, assetIDs: assetIDs.value,
+    deposit: Number(deposit.value) || 0, terminatedOn: terminatedOn.value,
+    terminationReason: terminationReason.value, terminationNote: terminationNote.value,
+  }),
   partyAID: () => partyAID.value,
   partyBID: () => partyBID.value,
   partyBName: () => partyBName.value,
@@ -413,7 +422,7 @@ onBeforeUnmount(() => {
 <template>
   <Teleport to="body">
     <div class="modal-backdrop">
-      <div class="modal wide" role="dialog" aria-modal="true">
+      <div class="modal wide" :class="{ 'contract-locked': formLocked }" role="dialog" aria-modal="true">
         <div class="modal-head">
           <h2>{{ title }}</h2>
           <button type="button" class="close" aria-label="关闭" @click="emit('close')">×</button>
@@ -494,6 +503,7 @@ onBeforeUnmount(() => {
                 :disabled="formLocked"
                 :max="assetMax"
                 :auto-priced="autoPriced"
+                :form-locked="formLocked"
                 @amount-preview="onAmountPreview"
                 @preview-state="onPreviewState"
               />
@@ -510,6 +520,7 @@ onBeforeUnmount(() => {
                 "
                 :option-override="entry.field.key === 'status' ? statusOptions : undefined"
                 :invalid="invalidKeys.has(entry.field.key)"
+                :form-locked="formLocked"
                 :source-hint="sourceHintFor(entry.field.key)"
                 @update:model-value="setFieldValue(entry.field.key, $event)"
                 @update:words-value="values[moneyWordsKey(entry.field.key)] = $event"
@@ -578,7 +589,7 @@ onBeforeUnmount(() => {
           >终止合同</button>
           <button type="button" @click="emit('close')">取消</button>
           <button v-if="mode === 'edit'" type="button" class="danger" @click="remove">删除</button>
-          <button type="button" class="primary" :disabled="saving" @click="submit()">保存</button>
+          <button v-if="!formLocked || allowedLifecycleDirty" type="button" class="primary" :disabled="saving" @click="submit()">保存</button>
         </div>
       </div>
     </div>

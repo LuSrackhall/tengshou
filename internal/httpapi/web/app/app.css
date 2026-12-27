@@ -96,6 +96,15 @@ input[type="search"], input[type="text"], input[type="number"], input[type="date
   background: var(--card); border: 1px solid var(--line); border-radius: 9px; padding: 8px 11px; min-height: 38px;
 }
 input[type="search"] { min-width: 260px; }
+.contract-locked input:disabled,
+.contract-locked select:disabled,
+.contract-locked textarea:disabled {
+  background: color-mix(in srgb, var(--muted) 12%, var(--card));
+  border-color: color-mix(in srgb, var(--line) 80%, var(--muted));
+  color: var(--muted);
+  cursor: not-allowed;
+  opacity: 1;
+}
 input:focus, select:focus, textarea:focus { outline: 2px solid color-mix(in srgb, var(--accent) 45%, transparent); outline-offset: 1px; }
 button, .button {
   display: inline-flex; align-items: center; justify-content: center; gap: 6px;

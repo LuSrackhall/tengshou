@@ -126,3 +126,105 @@ func TestAppMultiAssetContractAndPricePreview(t *testing.T) {
 		t.Fatalf("duplicate asset preview: %d %s", resp.StatusCode, body)
 	}
 }
+
+func TestAppNoChangeContractUpdateSkipsAuditAndTimestamp(t *testing.T) {
+	f := newFixture(t)
+	a1 := createRentAssetAPI(t, f, "零变更房产", model.RentSchemeNaturalMonth, 3000, 0)
+
+	// 自建生效合同（LIFE-5 已生效），后续重复 PUT 同一内容。
+	resp, body := f.appRequest(t, http.MethodPost, "/app/api/v1/contracts", map[string]any{
+		"year": 2026, "title": "零变更合同", "party_b_id": f.partyBID,
+		"lease_start": "2026-01-01", "lease_end": "2026-12-31", "status": "生效",
+		"assets": []map[string]any{{"asset_id": a1}},
+	}, nil)
+	if resp.StatusCode != 200 {
+		t.Fatalf("create active contract: %d %s", resp.StatusCode, body)
+	}
+	var created struct {
+		Item model.Contract `json:"item"`
+	}
+	if err := json.Unmarshal(body, &created); err != nil {
+		t.Fatal(err)
+	}
+	id := created.Item.ID
+
+	changelog := func() []model.ChangeLog {
+		resp, body = f.get(t, "/app/api/v1/changelog?entity=contract&entity_id="+id, false)
+		if resp.StatusCode != 200 {
+			t.Fatalf("changelog: %d %s", resp.StatusCode, body)
+		}
+		var list struct {
+			Items []model.ChangeLog `json:"items"`
+		}
+		if err := json.Unmarshal(body, &list); err != nil {
+			t.Fatal(err)
+		}
+		return list.Items
+	}
+	countUpdates := func(items []model.ChangeLog) int {
+		n := 0
+		for _, item := range items {
+			if item.Action == model.ChangeActionUpdate {
+				n++
+			}
+			if item.Action == model.ChangeActionUpdate && len(item.Changes) == 0 {
+				t.Fatalf("ghost audit with zero changes: %+v", item)
+			}
+		}
+		return n
+	}
+	beforeUpdates := countUpdates(changelog())
+
+	repeat := map[string]any{
+		"id": id, "year": 2026, "title": "零变更合同", "party_b_id": f.partyBID,
+		"lease_start": "2026-01-01", "lease_end": "2026-12-31", "status": "生效",
+		"assets": []map[string]any{{"asset_id": a1}},
+	}
+	resp, body = f.appRequest(t, http.MethodPut, "/app/api/v1/contracts/"+id, repeat, nil)
+	if resp.StatusCode != 200 {
+		t.Fatalf("repeat put: %d %s", resp.StatusCode, body)
+	}
+	var updated struct {
+		Item model.Contract `json:"item"`
+	}
+	if err := json.Unmarshal(body, &updated); err != nil {
+		t.Fatal(err)
+	}
+	if !updated.Item.UpdatedAt.Equal(created.Item.UpdatedAt) {
+		t.Fatalf("updated_at changed on no-op: %s -> %s", created.Item.UpdatedAt, updated.Item.UpdatedAt)
+	}
+	if got := countUpdates(changelog()); got != beforeUpdates {
+		t.Fatalf("ghost update audit added: %d -> %d", beforeUpdates, got)
+	}
+
+	// 允许的状态前进仍写入真实变更记录（仅 status）。
+	repeat["status"] = "归档"
+	resp, body = f.appRequest(t, http.MethodPut, "/app/api/v1/contracts/"+id, repeat, nil)
+	if resp.StatusCode != 200 {
+		t.Fatalf("status forward put: %d %s", resp.StatusCode, body)
+	}
+	statusLogs := changelog()
+	if got := countUpdates(statusLogs); got != beforeUpdates+1 {
+		t.Fatalf("status forward audit count = %d, want %d", got, beforeUpdates+1)
+	}
+	foundStatusUpdate := false
+	for _, item := range statusLogs {
+		if item.Action == model.ChangeActionUpdate {
+			foundStatusUpdate = true
+			if len(item.Changes) != 1 || item.Changes[0].Field != "status" {
+				t.Fatalf("status forward changes = %+v", item.Changes)
+			}
+		}
+	}
+	if !foundStatusUpdate {
+		t.Fatal("missing status-forward update audit")
+	}
+
+	// 直改内容仍 409 immutable_content（LIFE-5 未变）。
+	repeat["title"] = "改名"
+	resp, body = f.appRequest(t, http.MethodPut, "/app/api/v1/contracts/"+id, repeat, nil)
+	if resp.StatusCode != http.StatusConflict ||
+		!strings.Contains(string(body), "immutable_content") {
+		t.Fatalf("content lock 409: %d %s", resp.StatusCode, body)
+	}
+}

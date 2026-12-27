@@ -94,6 +94,8 @@ other 其他 / renewal 续签联动），合同保留在台账并可按「已终
 前进（draft→active→terminated→archived，另 terminated→archived）外，任何
 内容变更都返回 `immutable_content`；状态回退/复效返回 `invalid_status`。
 进入已终止只能经专用终止动作（编辑保存/新建/Excel 导入设为已终止返回 `invalid_status` 409）。
+编辑弹窗在锁定态对字段呈灰化只读、无允许的生命周期 dirty 时隐藏保存按钮，0 变更更新不写修改审计且不刷新 `updated_at`；
+状态前进（归档等）与终止入口见编辑弹窗及「终止合同」对话框。
 占用校验逐资产进行，错误指明冲突资产与合同编号。计价规则见
 [rental-billing.md](rental-billing.md)。
 

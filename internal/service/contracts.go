@@ -95,6 +95,12 @@ func (s *Service) SaveContract(ctx context.Context, in ContractInput) (model.Con
 		if err != nil {
 			return model.Contract{}, nil, err
 		}
+		if existing != nil && len(s.diffContract(ctx, existing, &contract)) == 0 &&
+			dataFingerprint(existing.Data) == dataFingerprint(contract.Data) {
+			// 无字段差异（含金额大写等保留键）：跳过写入与变更记录，updated_at 不再作为变更指示器。
+			slog.Debug("contract save skipped: no changes", "contract_id", existing.ID)
+			return contract, warnings, nil
+		}
 		err = s.st.PutContract(ctx, &contract)
 		if err == nil {
 			if existing == nil {

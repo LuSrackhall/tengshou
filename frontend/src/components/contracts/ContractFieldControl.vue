@@ -27,10 +27,12 @@ const props = withDefaults(
     invalid?: boolean;
     /** 下拉选项覆盖（如状态列在已签订合同里只允许生命周期前进的选项）。 */
     optionOverride?: string[];
+    /** 已签订锁定态：隐藏下拉空项并禁用金额大写手改入口。 */
+    formLocked?: boolean;
     /** 系统自动带出值的来源提示（如「默认一年」）；空串不渲染。 */
     sourceHint?: string;
   }>(),
-  { readonly: false, mode: "edit", wordsValue: "", invalid: false, optionOverride: undefined, sourceHint: "" },
+  { readonly: false, mode: "edit", wordsValue: "", invalid: false, optionOverride: undefined, formLocked: false, sourceHint: "" },
 );
 
 const emit = defineEmits<{
@@ -56,6 +58,9 @@ watch(
 );
 
 function startManualWords(): void {
+  if (props.readonly) {
+    return;
+  }
   // 从自动值开始改，避免用户面对空白输入框重新敲一遍。
   if (!props.wordsValue.trim()) {
     emit("update:wordsValue", autoWords.value);
@@ -64,6 +69,9 @@ function startManualWords(): void {
 }
 
 function onWordsInput(event: Event): void {
+  if (props.readonly) {
+    return;
+  }
   const value = (event.target as HTMLInputElement).value;
   emit("update:wordsValue", value);
   // 清空输入框视为恢复自动大写。
@@ -71,6 +79,9 @@ function onWordsInput(event: Event): void {
 }
 
 function restoreAutoWords(): void {
+  if (props.readonly) {
+    return;
+  }
   emit("update:wordsValue", "");
   manualWords.value = false;
 }
@@ -171,7 +182,10 @@ function onInput(event: Event): void {
       :aria-invalid="invalid || undefined"
       @change="onInput"
     >
-      <option value="">{{ field.required ? "请选择" : "（空）" }}</option>
+      <option
+        v-if="!(formLocked && (field.type === 'status' || optionOverride !== undefined))"
+        value=""
+      >{{ field.required ? "请选择" : "（空）" }}</option>
       <option v-for="option in options" :key="option" :value="option">{{ option }}</option>
     </select>
 
@@ -183,7 +197,7 @@ function onInput(event: Event): void {
       :aria-invalid="invalid || undefined"
       @change="onInput"
     >
-      <option value="">（空）</option>
+      <option v-if="!formLocked" value="">（空）</option>
       <option value="是">是</option>
       <option value="否">否</option>
     </select>
@@ -216,7 +230,7 @@ function onInput(event: Event): void {
     <div v-if="field.type === 'money'" class="money-words">
       <template v-if="!manualWords">
         <span class="money-words-auto">大写（自动）：{{ autoWords || "—" }}</span>
-        <button type="button" class="link" @click="startManualWords">改</button>
+        <button type="button" class="link" :disabled="readonly" @click="startManualWords">改</button>
       </template>
       <template v-else>
         <label :for="wordsId">大写（手填覆盖）</label>
@@ -228,7 +242,7 @@ function onInput(event: Event): void {
           :disabled="readonly"
           @input="onWordsInput"
         >
-        <button type="button" class="link" @click="restoreAutoWords">恢复自动</button>
+        <button type="button" class="link" :disabled="readonly" @click="restoreAutoWords">恢复自动</button>
       </template>
     </div>
 

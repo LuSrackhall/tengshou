@@ -9,7 +9,8 @@
 //   - 编辑合同沿用已存 pricing_mode：manual 永远手工（改为自动需新建合同，
 //     PRICE-4），assets 永远自动。
 //   - 已签订（非草稿）合同内容锁定（LIFE-5）：资产/甲方/乙方/字段/押金只读，
-//     状态只能按生命周期前进，只有模板可以更换。
+//     状态只能按生命周期前进，只有模板可以更换；进入已终止只能经终止对话框
+//     （TerminateContractDialog）。
 
 import { computed, ref, type ComputedRef, type Ref } from "vue";
 import type {
@@ -55,7 +56,8 @@ export interface ContractPricingForm {
 }
 
 const STATUS_FORWARD: Record<string, string[]> = {
-  active: ["生效", "已终止", "归档"],
+  draft: ["草稿", "生效", "归档"],
+  active: ["生效", "归档"],
   terminated: ["已终止", "归档"],
   archived: ["归档"],
 };
@@ -115,10 +117,7 @@ export function useContractPricing(
 
   const statusOptions = computed<string[] | undefined>(() => {
     const current = options().contract?.status;
-    if (!current) {
-      return undefined;
-    }
-    return STATUS_FORWARD[current];
+    return STATUS_FORWARD[current ?? "draft"];
   });
 
   const amountHint = computed(() => {

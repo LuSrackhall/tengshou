@@ -66,10 +66,12 @@ test("2. 三项指标与快照：多合同累计、一合同多资产按快照�
       year: 2025,
       lease_start: "2025-01-01",
       lease_end: "2025-10-31",
-      status: "terminated",
-      terminated_on: "2025-10-31",
-      termination_reason: "early",
+      status: "active",
       assets: [{ asset_id: assetA.id }],
+    });
+    await api(page, app, "POST", `/contracts/${c2.id}/terminate`, {
+      terminated_on: "2025-10-31",
+      reason: "early",
     });
     const c3 = await seedContract(page, app, {
       title: `E2E 收益合同三 ${stamp}`,
@@ -77,10 +79,12 @@ test("2. 三项指标与快照：多合同累计、一合同多资产按快照�
       year: 2025,
       lease_start: "2025-02-01",
       lease_end: "2025-05-31",
-      status: "terminated",
-      terminated_on: "2025-05-31",
-      termination_reason: "early",
+      status: "active",
       assets: [{ asset_id: assetA.id }, { asset_id: assetB.id }],
+    });
+    await api(page, app, "POST", `/contracts/${c3.id}/terminate`, {
+      terminated_on: "2025-05-31",
+      reason: "early",
     });
 
     const detail = await api<ContractDetail>(page, app, "GET", `/contracts/${c3.id}`);
@@ -135,16 +139,18 @@ test("3. 筛选叠加：年度、租期区间、关键词/ID 与 status/lease_st
     const stamp = newStamp();
     const party = await seedParty(page, app, `E2E 筛选租户 ${stamp}`);
     const assetA = await seedAsset(page, app, `E2E 筛选甲 ${stamp}`, 2500);
-    await seedContract(page, app, {
+    const oldContract = await seedContract(page, app, {
       title: `E2E 筛选旧约 ${stamp}`,
       party_b_id: party.id,
       year: 2025,
       lease_start: "2025-01-01",
       lease_end: "2025-12-31",
-      status: "terminated",
-      terminated_on: "2025-12-31",
-      termination_reason: "early",
+      status: "active",
       assets: [{ asset_id: assetA.id }],
+    });
+    await api(page, app, "POST", `/contracts/${oldContract.id}/terminate`, {
+      terminated_on: "2025-12-31",
+      reason: "early",
     });
     await updateAssetMonthlyRent(page, app, assetA, 3000);
     await seedContract(page, app, {

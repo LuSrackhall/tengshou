@@ -14,6 +14,7 @@ import type {
 } from "../../api/types";
 import { errorMessage, refreshAfterWrite, toast } from "../../bridge/app";
 import { amountText } from "../payments/format";
+import { settlementConclusionText } from "./settlement";
 import { todayISO } from "./lease";
 
 const props = defineProps<{ contract: Contract }>();
@@ -94,13 +95,23 @@ async function submit(): Promise<void> {
   }
   saving.value = true;
   errorText.value = "";
+  const date = terminatedOn.value;
   try {
     const result = await terminateContract(props.contract.id, {
-      terminated_on: terminatedOn.value,
+      terminated_on: date,
       reason: reason.value,
       note: note.value.trim(),
     });
-    toast(`合同 ${props.contract.contract_no} 已终止`);
+    try {
+      const settled = await getContractSettlement(props.contract.id, date);
+      toast(`合同 ${props.contract.contract_no} 已终止：${settlementConclusionText(settled)}`);
+    } catch (error) {
+      const receivable = result.item.termination_receivable ?? 0;
+      toast(
+        `合同 ${props.contract.contract_no} 已终止（应收 ¥${amountText(receivable)}）；结算明细加载失败：${errorMessage(error)}，请在合同收款区块查看`,
+        true,
+      );
+    }
     await refreshAfterWrite();
     emit("terminated", result.item);
     emit("close");

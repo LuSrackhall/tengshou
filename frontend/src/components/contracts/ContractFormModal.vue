@@ -94,6 +94,7 @@ const emit = defineEmits<{
   renew: [contract: Contract];
   created: [contract: Contract];
   "open-contract": [contract: Contract];
+  terminate: [contract: Contract];
 }>();
 
 const values = reactive<Record<string, string>>({});
@@ -371,6 +372,12 @@ function renew(): void {
   }
 }
 
+function requestTerminate(): void {
+  if (props.contract?.status === "active") {
+    emit("terminate", props.contract);
+  }
+}
+
 function openSource(): void {
   if (renewalSource.value) {
     emit("open-contract", renewalSource.value);
@@ -436,7 +443,7 @@ onBeforeUnmount(() => {
             合同编号创建后不可修改。修改会写入变更记录。
           </div>
           <div v-if="formLocked" id="contractLockNotice" class="warning-list">
-            已签订，内容锁定；仅可更换模板生成不同格式，或终止。需要修改内容请终止后重新签订。
+            已签订，内容锁定；仅可更换模板生成不同格式，或点击「终止合同」。需要修改内容请终止后重新签订。
           </div>
 
           <div v-if="mode === 'edit' && detail && detail.signatures && detail.signatures.length" id="contractSignatures">
@@ -562,6 +569,13 @@ onBeforeUnmount(() => {
         </div>
         <div class="modal-foot">
           <button v-if="mode === 'edit'" type="button" @click="renew">续签</button>
+          <button
+            v-if="mode === 'edit' && contract?.status === 'active'"
+            id="openTerminateContractBtn"
+            type="button"
+            class="danger"
+            @click="requestTerminate"
+          >终止合同</button>
           <button type="button" @click="emit('close')">取消</button>
           <button v-if="mode === 'edit'" type="button" class="danger" @click="remove">删除</button>
           <button type="button" class="primary" :disabled="saving" @click="submit()">保存</button>

@@ -95,17 +95,6 @@ func (s *Service) SaveContract(ctx context.Context, in ContractInput) (model.Con
 		if err != nil {
 			return model.Contract{}, nil, err
 		}
-		// 终止结算（S2.6）：编辑表单/Excel 把状态改为已终止同样进入 terminated，
-		// 与专用终止动作共用同一核算，避免 termination_receivable 缺失导致应收
-		// 按全额计算。已在 terminated 的保存保留首次结算值。
-		if existing != nil && existing.Status != model.ContractTerminated &&
-			contract.Status == model.ContractTerminated {
-			receivable, err := settlementReceivable(&contract, contract.TerminatedOn)
-			if err != nil {
-				return model.Contract{}, nil, err
-			}
-			contract.TerminationReceivable = &receivable
-		}
 		err = s.st.PutContract(ctx, &contract)
 		if err == nil {
 			if existing == nil {
@@ -142,11 +131,6 @@ func (s *Service) SaveContract(ctx context.Context, in ContractInput) (model.Con
 	if existing != nil {
 		action = model.ChangeActionUpdate
 		summary = fmt.Sprintf("%s修改合同 %s「%s」", prefix, contract.ContractNo, contract.Title)
-		if existing.Status != model.ContractTerminated && contract.Status == model.ContractTerminated {
-			summary = fmt.Sprintf("%s终止合同 %s「%s」（%s：%s）", prefix,
-				contract.ContractNo, contract.Title,
-				TerminationReasonLabel(contract.TerminationReason), contract.TerminatedOn)
-		}
 		changes = s.diffContract(ctx, existing, &contract)
 	} else {
 		changes = s.contractChanges(ctx, &contract)
@@ -288,6 +272,13 @@ func (s *Service) buildContract(ctx context.Context, in ContractInput, existing 
 	if existing != nil && contractStatusRank[contract.Status] < contractStatusRank[existing.Status] {
 		return model.Contract{}, "", nil, business("invalid_status",
 			"合同状态不能回退/复效；需要重来请终止后重新签订")
+	}
+	// 进入已终止只能走专用终止动作（TerminateContract）：编辑保存、新建与 Excel
+	// 导入把状态设为已终止一律拒绝，避免绕过结算预览与退租末期账单的原子生成
+	// （docs/billing.md:101）。已终止合同的再次保存/归档不受影响。
+	if contract.Status == model.ContractTerminated &&
+		(existing == nil || existing.Status != model.ContractTerminated) {
+		return model.Contract{}, "", nil, business("invalid_status", "%s", terminatedTransitionMessage(existing))
 	}
 
 	for _, item := range []struct {
@@ -499,6 +490,19 @@ func (s *Service) buildContract(ctx context.Context, in ContractInput, existing 
 		}
 	}
 	return contract, sourceNo, warnings, nil
+}
+
+// terminatedTransitionMessage 是进入已终止被拒时的中文原因：新建、草稿与其余
+// 状态分别提示，均指向专用「终止合同」动作。
+func terminatedTransitionMessage(existing *model.Contract) string {
+	switch {
+	case existing == nil:
+		return "新建合同不能直接设为已终止；请先保存为草稿或生效，待合同生效后使用「终止合同」动作"
+	case existing.Status == model.ContractDraft:
+		return "草稿合同不能直接设为已终止；请先转为生效，再使用「终止合同」动作"
+	default:
+		return "合同不能通过编辑保存改为已终止，请使用「终止合同」动作（终止日期、原因与结算将在终止对话框中确认）"
+	}
 }
 
 // leasePeriodsOverlap reports whether two lease periods intersect. Contracts

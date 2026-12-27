@@ -99,6 +99,8 @@
    WI-03 的 `GenerateBills` / `VoidBill` / `TerminateContract` 在持有 `s.writeLock()`
    的写事务内直接调用上述不加锁引擎函数，完成周期查重、`billing_no_seq:BZ-YYYY-`
    高水位取号与写入；终止时若末期账单生成失败，终止事务整体回滚，不半成功提交。
+   进入已终止只能经终止动作（编辑保存/新建/导入设置已终止会被拒绝 `invalid_status`），
+   因此退租末期账单只随终止动作在同一事务内生成、失败整体回滚。
 
 ## 6. 导出函数一览（供 WI-03 及 UI/HTTP 层调用）
 

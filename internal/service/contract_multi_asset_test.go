@@ -221,7 +221,8 @@ func TestContractDraftRepriceAndSignedLock(t *testing.T) {
 	}
 }
 
-// 内容锁允许生命周期前进（终止/归档），拒绝回退与复效（LIFE-5）。
+// 内容锁与生命周期收敛：编辑保存不能进入已终止（走专用终止动作），终止后归档
+// 允许、复效拒绝（LIFE-5）；内容修改仍被内容锁拒绝。
 func TestContractContentLockAllowsTermination(t *testing.T) {
 	svc, _, _ := openService(t)
 	ctx := context.Background()
@@ -231,13 +232,30 @@ func TestContractContentLockAllowsTermination(t *testing.T) {
 		LeaseStart: "2026-01-01", LeaseEnd: "2026-12-31", Status: "生效",
 	})
 
-	terminated := mustContract(t, svc, service.ContractInput{
+	_, _, err := svc.SaveContract(ctx, service.ContractInput{
 		ID: contract.ID, Title: contract.Title, PartyBID: party.ID,
 		LeaseStart: contract.LeaseStart, LeaseEnd: contract.LeaseEnd,
 		Status: "已终止", TerminatedOn: "2026-06-30", TerminationReason: "提前退租",
 	})
-	if terminated.Status != model.ContractTerminated || terminated.TerminatedOn != "2026-06-30" {
-		t.Fatalf("terminated via edit = %+v", terminated)
+	if code := businessCode(t, err); code != "invalid_status" {
+		t.Fatalf("edit termination code = %q err=%v", code, err)
+	}
+
+	terminated, err := svc.TerminateContract(ctx, contract.ID, service.TerminationInput{
+		TerminatedOn: "2026-06-30", Reason: "提前退租",
+	})
+	if err != nil || terminated.Status != model.ContractTerminated || terminated.TerminatedOn != "2026-06-30" {
+		t.Fatalf("terminate = %+v err=%v", terminated, err)
+	}
+
+	// 内容修改仍被内容锁拒绝（含已终止合同）。
+	_, _, err = svc.SaveContract(ctx, service.ContractInput{
+		ID: contract.ID, Title: "改名合同", PartyBID: party.ID,
+		LeaseStart: contract.LeaseStart, LeaseEnd: contract.LeaseEnd, Status: "已终止",
+		TerminatedOn: "2026-06-30", TerminationReason: "提前退租",
+	})
+	if code := businessCode(t, err); code != "immutable_content" {
+		t.Fatalf("content lock code = %q err=%v", code, err)
 	}
 
 	// 终止后归档允许；复效拒绝。
@@ -248,7 +266,7 @@ func TestContractContentLockAllowsTermination(t *testing.T) {
 	if archived.Status != model.ContractArchived {
 		t.Fatalf("archived = %+v", archived)
 	}
-	_, _, err := svc.SaveContract(ctx, service.ContractInput{
+	_, _, err = svc.SaveContract(ctx, service.ContractInput{
 		ID: contract.ID, Title: contract.Title, PartyBID: party.ID,
 		LeaseStart: contract.LeaseStart, LeaseEnd: contract.LeaseEnd, Status: "生效",
 	})
@@ -454,51 +472,66 @@ func TestTerminateAssetsContractSettlement(t *testing.T) {
 	}
 }
 
-// 终止结算覆盖全部可达终止路径（REQ-005 LIFE-4 / 4.5）：编辑表单把生效
-// 合同改为已终止、续签联动提前终止来源合同，都必须写入按签约快照核算的
-// termination_receivable，与专用终止动作口径一致；手工合同取合同金额。
-func TestTerminationSettlementCoversEditAndRenewalPaths(t *testing.T) {
+// 终止结算覆盖专用终止与续签联动路径（REQ-005 LIFE-4 / 4.5）：编辑保存不能
+// 进入已终止（invalid_status，不写 termination_receivable），专用终止动作与
+// 续签联动按签约快照写入 termination_receivable；手工合同取合同金额。
+func TestTerminationSettlementCoversDedicatedAndRenewalPaths(t *testing.T) {
 	svc, rd, _ := openService(t)
 	ctx := context.Background()
 	party := mustParty(t, svc, "全路径结算租户")
 
-	// 编辑表单改状态：月租 3,000、2026 全年（金额 36,000），6 月 30 日终止
-	// 按快照重算 = 6 个整月 = 18,000（验收 lane 的失败场景）。
-	editAsset := saveRentAsset(t, svc, "编辑终止房产", model.RentSchemeNaturalMonth, 3000, 0, 0)
-	editContract := mustContract(t, svc, service.ContractInput{
-		Year: 2026, Title: "编辑终止合同", PartyBID: party.ID,
+	// 月租 3,000、2026 全年（金额 36,000），6 月 30 日终止按快照重算 = 6 个
+	// 整月 = 18,000；编辑保存被拒且不写 termination_receivable，专用动作写入。
+	asset := saveRentAsset(t, svc, "终止结算房产", model.RentSchemeNaturalMonth, 3000, 0, 0)
+	contract := mustContract(t, svc, service.ContractInput{
+		Year: 2026, Title: "终止结算合同", PartyBID: party.ID,
 		LeaseStart: "2026-01-01", LeaseEnd: "2026-12-31", Status: "生效",
-		Assets: []service.ContractAssetInput{{AssetID: editAsset.ID}},
+		Assets: []service.ContractAssetInput{{AssetID: asset.ID}},
 	})
-	if editContract.Amount != 36000 {
-		t.Fatalf("full amount = %v, want 36000", editContract.Amount)
+	if contract.Amount != 36000 {
+		t.Fatalf("full amount = %v, want 36000", contract.Amount)
 	}
-	edited := mustContract(t, svc, service.ContractInput{
-		ID: editContract.ID, Title: editContract.Title, PartyBID: party.ID,
-		LeaseStart: editContract.LeaseStart, LeaseEnd: editContract.LeaseEnd,
+	_, _, err := svc.SaveContract(ctx, service.ContractInput{
+		ID: contract.ID, Title: contract.Title, PartyBID: party.ID,
+		LeaseStart: contract.LeaseStart, LeaseEnd: contract.LeaseEnd,
 		Status: "已终止", TerminatedOn: "2026-06-30", TerminationReason: "提前退租",
 	})
-	if edited.Status != model.ContractTerminated ||
-		edited.TerminationReceivable == nil || *edited.TerminationReceivable != 18000 {
-		t.Fatalf("edit-path termination receivable = %+v", edited.TerminationReceivable)
+	if code := businessCode(t, err); code != "invalid_status" {
+		t.Fatalf("edit termination code = %q err=%v", code, err)
 	}
-	if stored, err := rd.GetContract(ctx, editContract.ID); err != nil ||
+	if stored, err := rd.GetContract(ctx, contract.ID); err != nil || stored.TerminationReceivable != nil {
+		t.Fatalf("rejected edit path wrote receivable = %+v err=%v", stored.TerminationReceivable, err)
+	}
+	terminated, err := svc.TerminateContract(ctx, contract.ID, service.TerminationInput{
+		TerminatedOn: "2026-06-30", Reason: "提前退租",
+	})
+	if err != nil || terminated.TerminationReceivable == nil || *terminated.TerminationReceivable != 18000 {
+		t.Fatalf("dedicated termination receivable = %+v err=%v", terminated.TerminationReceivable, err)
+	}
+	if stored, err := rd.GetContract(ctx, contract.ID); err != nil ||
 		stored.TerminationReceivable == nil || *stored.TerminationReceivable != 18000 {
-		t.Fatalf("stored edit-path receivable = %+v err=%v", stored.TerminationReceivable, err)
+		t.Fatalf("stored dedicated receivable = %+v err=%v", stored.TerminationReceivable, err)
 	}
 
-	// 手工金额合同走编辑终止：沿用合同金额。
+	// 手工金额合同：编辑终止被拒，专用终止沿用合同金额。
 	manual := mustContract(t, svc, service.ContractInput{
-		Year: 2026, Title: "编辑终止手工合同", PartyBID: party.ID, Amount: 1200,
+		Year: 2026, Title: "终止结算手工合同", PartyBID: party.ID, Amount: 1200,
 		LeaseStart: "2026-01-01", LeaseEnd: "2026-12-31", Status: "生效",
 	})
-	manualClosed := mustContract(t, svc, service.ContractInput{
+	_, _, err = svc.SaveContract(ctx, service.ContractInput{
 		ID: manual.ID, Title: manual.Title, PartyBID: party.ID, Amount: 1200,
 		LeaseStart: manual.LeaseStart, LeaseEnd: manual.LeaseEnd,
 		Status: "已终止", TerminatedOn: "2026-06-30", TerminationReason: "提前退租",
 	})
-	if manualClosed.TerminationReceivable == nil || *manualClosed.TerminationReceivable != 1200 {
-		t.Fatalf("manual edit-path receivable = %+v", manualClosed.TerminationReceivable)
+	if code := businessCode(t, err); code != "invalid_status" {
+		t.Fatalf("manual edit termination code = %q err=%v", code, err)
+	}
+	manualTerminated, err := svc.TerminateContract(ctx, manual.ID, service.TerminationInput{
+		TerminatedOn: "2026-06-30", Reason: "提前退租",
+	})
+	if err != nil || manualTerminated.TerminationReceivable == nil ||
+		*manualTerminated.TerminationReceivable != 1200 {
+		t.Fatalf("manual termination receivable = %+v err=%v", manualTerminated.TerminationReceivable, err)
 	}
 
 	// 续签联动提前终止：来源 2026 全年月租 3,000，续签 2026-10-01 起租并

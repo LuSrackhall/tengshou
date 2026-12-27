@@ -83,9 +83,9 @@ other 其他 / renewal 续签联动），合同保留在台账并可按「已终
 
 **多资产与自动计价（v0.6 S2，迁移 `0022`）**：合同与资产改为 1:N
 （`contract_assets`，带 `position` 顺序与签约租金快照），`asset_id` 只作为
-第一件资产的兼容镜像。新建合同的资产列表非空即 `pricing_mode=assets`：金额
-由服务端按每件资产租金自动计算、表单只读；草稿每次保存按档案当前租金重新
-快照，已签订合同沿用快照，`pricing_mode` 创建后不可变。押金 `deposit` 独立
+第一件资产的兼容镜像。未声明 `pricing_mode` 时，新建合同的资产列表非空即
+`pricing_mode=assets`：金额由服务端按每件资产租金自动计算、表单只读；草稿每次
+保存按档案当前租金重新快照，已签订合同沿用快照，`pricing_mode` 创建后不可变。押金 `deposit` 独立
 填写，不计入金额/应收。已签订（非草稿）合同内容整体锁定：除更换模板与状态
 前进（draft→active→terminated→archived，另 terminated→archived）外，任何
 内容变更都返回 `immutable_content`；状态回退/复效返回 `invalid_status`。

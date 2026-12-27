@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"fmt"
+	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -10,6 +11,34 @@ import (
 
 	"github.com/LuSrackhall/tengshou/internal/model"
 )
+
+var (
+	renewalYearSuffix = regexp.MustCompile(`\b(\d{4})(\s*年)`)
+	renewalYearParen  = regexp.MustCompile(`([（(]\s*)(\d{4})(\s*[）)])`)
+)
+
+// renewalTitle 复制来源标题，并把与来源年度相同的年份 token（「2025 年」
+// 「（2025）」）替换为续签年度；不含年份或含其他年份的自定义标题保持原样。
+func renewalTitle(title string, sourceYear, newYear int) string {
+	if title == "" || sourceYear <= 0 || newYear <= 0 || sourceYear == newYear {
+		return title
+	}
+	oldYear, next := strconv.Itoa(sourceYear), strconv.Itoa(newYear)
+	out := renewalYearSuffix.ReplaceAllStringFunc(title, func(match string) string {
+		parts := renewalYearSuffix.FindStringSubmatch(match)
+		if parts[1] != oldYear {
+			return match
+		}
+		return next + parts[2]
+	})
+	return renewalYearParen.ReplaceAllStringFunc(out, func(match string) string {
+		parts := renewalYearParen.FindStringSubmatch(match)
+		if parts[2] != oldYear {
+			return match
+		}
+		return parts[1] + next + parts[3]
+	})
+}
 
 // shiftLeaseYear moves a stored lease date by N years (leap days clamp to the
 // month end); empty or malformed dates return "" so the caller falls back to
@@ -40,6 +69,8 @@ type RenewalSource struct {
 	// confirmation before submitting; the server still validates it.
 	LeaseStart string `json:"lease_start,omitempty"`
 	LeaseEnd   string `json:"lease_end,omitempty"`
+	// PricingMode 是来源合同的计价口径（manual / assets）；续签沿用该口径。
+	PricingMode string `json:"pricing_mode"`
 }
 
 // RenewalDraft is the prefilled new-contract payload for B7 repeat signing.
@@ -58,8 +89,11 @@ type RenewalDraft struct {
 // a new contract draft from a previous one).
 //
 // Prefill rules (S2.6 / LIFE-3):
-//   - copied: title, party A/B, the whole asset list, template, deposit and
-//     every dynamic data value (including the ordinary contract-type field);
+//   - copied: title (source year token replaced by the renewal year), party
+//     A/B, the whole asset list, pricing mode, template, deposit and every
+//     dynamic data value (including the ordinary contract-type field);
+//   - amount: manual contracts copy the source amount; assets contracts reset
+//     to 0 and are recomputed server-side from the new lease and rents;
 //   - dates: lease start/end shift one year from the source (clamped to the
 //     real month length); a missing/invalid source date falls back to today /
 //     today + 1 year - 1 day; signed_on defaults to today; everything stays
@@ -103,16 +137,21 @@ func (s *Service) RenewalDraft(ctx context.Context, contractID string) (RenewalD
 	if len(assets) > 0 {
 		firstAssetID = assets[0].AssetID
 	}
-	// 自动计价合同的金额由新日期与当前租金重算，不沿用原金额；纯手工
-	// 合同（无资产）保留原金额供用户修改。
+	// 续签沿用来源合同的计价口径：按资产自动计价（assets）的合同金额置 0，
+	// 保存时由服务端按新租期与资产租金重算；手工金额（manual）合同复制原金额
+	// 供用户修改（含带单件资产的手工合同）。
+	sourceMode := source.PricingMode
+	if sourceMode == "" {
+		sourceMode = model.PricingModeManual
+	}
 	amount := source.Amount
-	if len(assets) > 0 {
+	if sourceMode == model.PricingModeAssets {
 		amount = 0
 	}
 
 	input := ContractInput{
 		Year:             year,
-		Title:            source.Title,
+		Title:            renewalTitle(source.Title, source.Year, year),
 		PartyAID:         source.PartyAID,
 		PartyBID:         source.PartyBID,
 		PartyB:           s.partyName(ctx, source.PartyBID),
@@ -124,6 +163,7 @@ func (s *Service) RenewalDraft(ctx context.Context, contractID string) (RenewalD
 		LeaseStart:       leaseStart,
 		LeaseEnd:         leaseEnd,
 		Amount:           amount,
+		PricingMode:      sourceMode,
 		TemplateID:       source.TemplateID,
 		SourceContractID: source.ID,
 		Data:             copyData(source.Data),
@@ -171,6 +211,7 @@ func (s *Service) RenewalDraft(ctx context.Context, contractID string) (RenewalD
 			Title: source.Title, Year: source.Year,
 			Status:     source.Status,
 			LeaseStart: source.LeaseStart, LeaseEnd: source.LeaseEnd,
+			PricingMode: sourceMode,
 		},
 		Input:  input,
 		Reused: reused,

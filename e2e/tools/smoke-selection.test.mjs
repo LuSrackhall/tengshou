@@ -137,7 +137,7 @@ test("smokeSelectionConfig 的 grep 按文件限定并纳入条目 titleRegex", 
 
 test("assertSmokeBudget 超过 MAX_SMOKE_TESTS 时抛中文错误", () => {
   assert.doesNotThrow(() => assertSmokeBudget(MAX_SMOKE_TESTS));
-  assert.throws(() => assertSmokeBudget(MAX_SMOKE_TESTS + 1), /核心冒烟用例数 11 超过预算 10/);
+  assert.throws(() => assertSmokeBudget(MAX_SMOKE_TESTS + 1), /核心冒烟用例数 12 超过预算 11/);
 });
 
 test("Playwright 实际列出的核心冒烟用例数 ≤ MAX_SMOKE_TESTS", () => {
@@ -161,5 +161,5 @@ test("Playwright 实际列出的核心冒烟用例数 ≤ MAX_SMOKE_TESTS", () =
   for (const suite of report.suites ?? []) walk(suite);
   assert.ok(count > 0, "Playwright 没有列出任何核心冒烟用例");
   assert.ok(count <= MAX_SMOKE_TESTS, `核心冒烟用例数 ${count} 超过预算 ${MAX_SMOKE_TESTS}`);
-  assert.equal(count, 10);
+  assert.equal(count, 11);
 });

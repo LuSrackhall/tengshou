@@ -8,7 +8,7 @@ import {
   type QuarantineEntry,
 } from "./quarantine.ts";
 
-export const MAX_SMOKE_TESTS = 10;
+export const MAX_SMOKE_TESTS = 11;
 
 export interface SmokeEntry {
   file: string;

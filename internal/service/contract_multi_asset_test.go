@@ -339,6 +339,13 @@ func TestRenewalCarriesAssetsAndDeposit(t *testing.T) {
 		draft.Input.Assets[1].AssetID != a2.ID {
 		t.Fatalf("renewal assets = %+v", draft.Input.Assets)
 	}
+	if draft.Source.PricingMode != model.PricingModeAssets || draft.Input.PricingMode != model.PricingModeAssets {
+		t.Fatalf("renewal pricing mode source=%q input=%q, want assets",
+			draft.Source.PricingMode, draft.Input.PricingMode)
+	}
+	if containsString(draft.Reused, model.FieldAmount) {
+		t.Fatalf("reused = %v, must not contain %q for assets renewal", draft.Reused, model.FieldAmount)
+	}
 	if draft.Input.AssetID != a1.ID || draft.Input.Deposit != 5000 || draft.Input.Amount != 0 {
 		t.Fatalf("renewal input = %+v", draft.Input)
 	}

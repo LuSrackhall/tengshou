@@ -34,8 +34,12 @@ type ContractInput struct {
 	// Assets is the write-side contract→asset link list (S2): nil keeps the
 	// stored links, an empty slice clears them, a non-empty list replaces them
 	// in order. Only asset ids are accepted; rents are snapshotted server-side.
-	// Non-empty assets on create switch the pricing mode to assets.
+	// 未声明 pricing_mode 时，新建非空 assets 自动切换为按资产自动计价。
 	Assets []ContractAssetInput `json:"assets"`
+	// PricingMode 声明新建合同的计价口径（manual / assets）。仅新建生效：
+	// 新建续签省略时继承来源合同口径；其余省略时沿用旧推断（非空 assets →
+	// assets）；更新忽略该字段并保持已存口径。
+	PricingMode string `json:"pricing_mode,omitempty"`
 	// Deposit is the free-form deposit amount (REQ-004); 0 by default. It is
 	// not part of the contract amount, receivable or arrears.
 	Deposit    float64 `json:"deposit"`
@@ -206,6 +210,15 @@ func (s *Service) buildContract(ctx context.Context, in ContractInput, existing 
 		} else if !isNotFound(err) {
 			return model.Contract{}, "", nil, err
 		}
+	}
+	// 新建续签未显式声明口径时继承来源合同口径（来源空值归一为 manual），
+	// 避免手工金额合同续签时被「非空 assets → assets」的旧推断静默切换。
+	if existing == nil && renewalSource != nil && strings.TrimSpace(in.PricingMode) == "" {
+		mode := renewalSource.PricingMode
+		if mode == "" {
+			mode = model.PricingModeManual
+		}
+		in.PricingMode = mode
 	}
 
 	// Year first: auto numbers are scoped to a year.

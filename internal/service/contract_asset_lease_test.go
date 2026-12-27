@@ -70,6 +70,7 @@ func TestContractAssetLeaseFlow(t *testing.T) {
 	other, warnings, err := svc.SaveContract(ctx, service.ContractInput{
 		Year: 2026, Title: "同房产新合同", PartyBID: party.ID, AssetID: asset.ID,
 		LeaseStart: "2026-06-01", LeaseEnd: "2027-05-31", Status: "草稿",
+		Amount: 1500,
 	})
 	if err != nil {
 		t.Fatalf("save overlapping contract: %v", err)
@@ -87,6 +88,10 @@ func TestContractAssetLeaseFlow(t *testing.T) {
 	}
 	if draft.Input.AssetID != asset.ID || draft.Input.LeaseStart != "2027-06-01" || draft.Input.LeaseEnd != "2028-05-31" {
 		t.Fatalf("续签草稿房产/租期 = %+v", draft.Input)
+	}
+	if draft.Input.Amount != 1500 || draft.Input.PricingMode != model.PricingModeManual ||
+		draft.Source.PricingMode != model.PricingModeManual {
+		t.Fatalf("续签草稿金额/口径 = %+v source=%+v", draft.Input, draft.Source)
 	}
 	if len(draft.Input.Assets) != 1 || draft.Input.Assets[0].AssetID != asset.ID {
 		t.Fatalf("续签草稿资产清单 = %+v", draft.Input.Assets)

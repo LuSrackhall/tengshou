@@ -63,6 +63,29 @@ D3 把「乙方档案与直接签订」拆成三层：
 | 签名、公章、输出文档 | **不复制** |
 
 服务端返回 `reused` 字段清单，界面据此提示带出了多少项信息。`reused` 清单在手工合同复制了非 0 金额时包含 `amount`。
+续签横幅同时展示「原合同金额 → 新合同金额」与固有平移说明（年度、租期）；固有平移不算差异。
+
+### 续签差异确认（前端交互护栏）
+
+- 服务端 `renewal-draft` 的 `source` 提供只读来源基线：`amount`（权威来源金额，
+  不受 `assets` 来源 `input.amount=0` 影响）、`deposit`、`assets`（仅 `asset_id`
+  的窄结构，按 `position` 排序；无资产时 JSON 缺席）。
+- 差异基线取 `renewal.input` 预填值：标题年度替换与租期顺延一年已体现在预填值中，
+  属固有平移、**不算差异、不弹确认**。保存前比较当前表单值与预填基线的五项变化：
+  金额（两位小数容差）、合同名称/年度（含名称主体变化与改回旧年度）、租赁起止日、
+  押金、资产清单（按 `asset_id` 顺序敏感）。
+- 存在差异时点「保存」先弹中文 `window.confirm`，列出来源合同编号与每一项
+  `before → after`；取消则不发 `POST /app/api/v1/contracts`、弹窗保持打开且字段不变，
+  确认后才保存。无实质差异时不弹、不阻塞保存。
+- `assets` 自动计价来源在预览回填前的门禁：预览 `pending` 时禁用保存，
+  `error` 或 5 秒超时阻断保存并给中文原因；差异金额一律取预览回填后的权威金额，
+  绝不以 `0` 参与比较。
+- 确认顺序：预览门禁 → 差异确认 → 提前终止来源合同确认 → `createContract`；
+  409 `renewal_termination_confirm` 重试时跳过差异确认，不重复弹窗。
+- `window.confirm` 无埋点（与提前终止确认一致）；直接 `POST /app/api/v1/contracts`
+  与 MCP `tengshou_renew_contract` 不经过前端对话框，仍为无确认的确定性路径。
+- 设计追问答复：流程为首页待办 → 编辑 → 续签 → 预填表单 → 差异确认 → 保存
+  （3~4 步操作、1 次确认、无重复录入），`complexity=acceptable`；补齐差异确认后设计闭环合理。
 
 ## 4. 溯源记录
 
@@ -89,7 +112,7 @@ D3 把「乙方档案与直接签订」拆成三层：
 
 | 方法 | 路径 | 说明 |
 | --- | --- | --- |
-| GET | `/app/api/v1/contracts/{id}/renewal-draft` | 返回 `{source, input, reused}`；`input` 为预填的 `ContractInput`，`source.pricing_mode` 与 `input.pricing_mode` 为来源合同口径（归一化后的 `manual` / `assets`），`source` 带来源合同状态（`status`）、租期与编号，界面仅在来源仍 `active` 时做提前终止预确认 |
+| GET | `/app/api/v1/contracts/{id}/renewal-draft` | 返回 `{source, input, reused}`；`input` 为预填的 `ContractInput`，`source.pricing_mode` 与 `input.pricing_mode` 为来源合同口径（归一化后的 `manual` / `assets`），`source` 带来源合同状态（`status`）、租期、编号与只读基线 `amount` / `deposit` / `assets`（仅 `asset_id`），界面仅在来源仍 `active` 时做提前终止预确认，前端差异确认不约束直接 API/MCP 调用 |
 | POST | `/app/api/v1/contracts` | 接受 `source_contract_id`（仅创建时生效）与可选 `pricing_mode`（仅新建生效；续签省略时继承来源口径，其余省略沿用「非空 assets → assets」推断） |
 | GET | `/app/api/v1/contracts?party_id=<id>` | 按相对方过滤（甲方或乙方引用），供档案页列历史合同 |
 

@@ -67,6 +67,11 @@ func TestRenewalDraftPrefillRules(t *testing.T) {
 	if draft.Source.Status != model.ContractActive {
 		t.Fatalf("source status = %q, want active", draft.Source.Status)
 	}
+	if draft.Source.Amount != source.Amount || draft.Source.Deposit != source.Deposit ||
+		len(draft.Source.Assets) != 0 {
+		t.Fatalf("source baseline (no assets) = %+v, want amount=%v deposit=%v empty assets",
+			draft.Source, source.Amount, source.Deposit)
+	}
 	in := draft.Input
 	if in.ContractNo != "" {
 		t.Fatalf("draft contract number = %q, want empty (auto-allocated)", in.ContractNo)
@@ -186,6 +191,10 @@ func TestRenewalManualSingleAssetKeepsManualPricing(t *testing.T) {
 		draft.Input.PricingMode != model.PricingModeManual {
 		t.Fatalf("renewal pricing mode source=%q input=%q, want manual",
 			draft.Source.PricingMode, draft.Input.PricingMode)
+	}
+	if draft.Source.Amount != 1000 || draft.Source.Deposit != source.Deposit ||
+		len(draft.Source.Assets) != 1 || draft.Source.Assets[0].AssetID != asset.ID {
+		t.Fatalf("source baseline (manual single asset) = %+v", draft.Source)
 	}
 	if draft.Input.Amount != 1000 {
 		t.Fatalf("renewal amount = %v, want 1000", draft.Input.Amount)

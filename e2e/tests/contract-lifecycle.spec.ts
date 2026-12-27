@@ -65,6 +65,7 @@ async function seedAsset(
 
 interface ContractRecord {
   id: string;
+  contract_no: string;
   title: string;
   amount: number;
   year: number;
@@ -228,14 +229,17 @@ test.describe("场景 G：终止 → 重新出租 → 续签", { tag: "@smoke" }
       await expect(renewalDialog.locator("#f_contract_amount")).toHaveValue("18000");
 
       const confirmText: string[] = [];
-      page.once("dialog", (dialog) => {
+      page.on("dialog", (dialog) => {
         confirmText.push(dialog.message());
         void dialog.accept();
       });
       await renewalDialog.getByRole("button", { name: "保存", exact: true }).click();
       await expect(renewalDialog).toBeHidden();
-      await expect.poll(() => confirmText.length).toBe(1);
-      expect(confirmText[0]).toContain(`${year}-12-31`);
+      await expect.poll(() => confirmText.length).toBe(2);
+      const sourceNo = String((await contractStatus(page, app, secondID)).contract_no);
+      expect(confirmText[0]).toContain(sourceNo);
+      expect(confirmText[0]).toContain("合同名称/年度");
+      expect(confirmText[1]).toContain(`${year}-12-31`);
 
       // 原合同按确认结果自动终止；新合同生效并占用房产。
       await expect
@@ -254,6 +258,125 @@ test.describe("场景 G：终止 → 重新出租 → 续签", { tag: "@smoke" }
       consoleErrors,
       `浏览器控制台出现错误：\n${consoleErrors.join("\n")}`,
     ).toEqual([]);
+  });
+
+  test("续签差异确认：摘要与提交一致、取消不保存、取消后重试成功、无差异不弹", async ({
+    app,
+    page,
+  }) => {
+    const stamp = Date.now().toString(36);
+    const tenantName = `E2E 差异租户 ${stamp}`;
+    const assetName = `E2E 差异房产 ${stamp}`;
+    const year = new Date().getFullYear();
+    const prevYear = year - 1;
+    const tenant = await seedParty(page, app, tenantName, `DF${stamp}`);
+    const asset = await seedAsset(page, app, assetName, 1000);
+    const source = await seedContract(page, app, tenant.id, asset.id, {
+      year: prevYear,
+      title: `E2E 差异来源 ${stamp}（${prevYear} 年）`,
+      amount: 1000,
+      deposit: 500,
+      lease_start: `${prevYear}-01-10`,
+      lease_end: `${prevYear}-12-31`,
+      status: "active",
+    });
+
+    await openLedger(page, app);
+    await page.locator("#yearSelect").selectOption(String(prevYear));
+    const sourceRow = page.locator(`#contractTable tr[data-id="${source.id}"]`);
+    await expect(sourceRow).toBeVisible();
+    await sourceRow.click();
+    const editDialog = page
+      .getByRole("dialog")
+      .filter({ has: page.getByRole("heading", { name: /编辑合同/ }) });
+    await expect(editDialog).toBeVisible();
+    await editDialog.getByRole("button", { name: "续签", exact: true }).click();
+    const renewalDialog = page
+      .getByRole("dialog")
+      .filter({ has: page.getByRole("heading", { name: /续签自/ }) });
+    await expect(renewalDialog).toBeVisible();
+
+    // 固有平移不算差异，直接保存不弹 confirm。
+    const dialogs: string[] = [];
+    page.on("dialog", (dialog) => {
+      dialogs.push(dialog.message());
+      void dialog.dismiss();
+    });
+    await renewalDialog.getByRole("button", { name: "保存", exact: true }).click();
+    await expect(renewalDialog).toBeHidden();
+    expect(dialogs).toEqual([]);
+    await expect
+      .poll(async () => (await listContracts(page, app)).some(
+        (item) => item.source_contract_id === source.id,
+      ))
+      .toBe(true);
+
+    // 第二份来源：打开续签后修改金额与标题，验证差异确认与取消语义。
+    const source2 = await seedContract(page, app, tenant.id, asset.id, {
+      year: prevYear,
+      title: `E2E 差异来源二 ${stamp}（${prevYear} 年）`,
+      amount: 1000,
+      deposit: 500,
+      lease_start: `${prevYear}-01-10`,
+      lease_end: `${prevYear}-12-31`,
+    });
+    await page.reload({ waitUntil: "domcontentloaded" });
+    await page.locator('#tabs button[data-tab="contracts"]').click();
+    await page.locator("#yearSelect").selectOption(String(prevYear));
+    const source2Row = page.locator(`#contractTable tr[data-id="${source2.id}"]`);
+    await expect(source2Row).toBeVisible();
+    await source2Row.click();
+    const editDialog2 = page
+      .getByRole("dialog")
+      .filter({ has: page.getByRole("heading", { name: /编辑合同/ }) });
+    await expect(editDialog2).toBeVisible();
+    await editDialog2.getByRole("button", { name: "续签", exact: true }).click();
+    const renewalDialog2 = page
+      .getByRole("dialog")
+      .filter({ has: page.getByRole("heading", { name: /续签自/ }) });
+    await expect(renewalDialog2).toBeVisible();
+    const banner = renewalDialog2.locator('[data-renewal-banner="draft"]');
+    await expect(banner).toContainText("原合同 ¥1000.00 → 新合同 ¥1000.00");
+    await expect(renewalDialog2.locator("#contractAmountHint")).toContainText(
+      "来源合同金额 ¥1000.00",
+    );
+
+    await renewalDialog2.locator("#f_contract_amount").fill("2000");
+    await renewalDialog2.locator("#f_contract_title").fill(`E2E 差异新合同 ${stamp}`);
+    await expect(banner).toContainText("合同金额 ¥1000.00 → ¥2000.00");
+
+    let posts = 0;
+    let lastBody: Record<string, unknown> = {};
+    page.on("request", (request) => {
+      if (request.method() === "POST" && request.url().includes("/app/api/v1/contracts")) {
+        posts += 1;
+        lastBody = request.postDataJSON() as Record<string, unknown>;
+      }
+    });
+
+    dialogs.length = 0;
+    await renewalDialog2.getByRole("button", { name: "保存", exact: true }).click();
+    await expect.poll(() => dialogs.length).toBe(1);
+    expect(dialogs[0]).toContain(source2.contract_no);
+    expect(dialogs[0]).toContain("合同金额：¥1000.00 → ¥2000.00");
+    expect(dialogs[0]).toContain("合同名称/年度");
+    expect(posts).toBe(0);
+    await expect(renewalDialog2).toBeVisible();
+    await expect(renewalDialog2.locator("#f_contract_amount")).toHaveValue("2000");
+
+    // 第二次保存仍弹确认并成功创建，摘要 after 值 == POST 请求体。
+    page.removeAllListeners("dialog");
+    page.on("dialog", (dialog) => {
+      dialogs.push(dialog.message());
+      void dialog.accept();
+    });
+    await renewalDialog2.getByRole("button", { name: "保存", exact: true }).click();
+    await expect(renewalDialog2).toBeHidden();
+    expect(dialogs.length).toBe(2);
+    expect(posts).toBe(1);
+    expect(lastBody.amount).toBe(2000);
+    expect(lastBody.title).toBe(`E2E 差异新合同 ${stamp}`);
+    expect(lastBody.source_contract_id).toBe(source2.id);
   });
 
   test("租期 30 天内到期的生效合同在台账标记「即将到期」，不改状态", async ({

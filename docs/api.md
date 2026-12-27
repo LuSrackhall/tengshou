@@ -191,6 +191,8 @@ v0.2 租户档案升级新增（同样仅限回环的应用写入面）：
 | POST | `/app/api/v1/payments/{id}/void` | 作废收据（`{"note": "..."}` 可选）；号码保留不复用，存在未作废退款时须先作废退款 |
 | GET | `/app/api/v1/contracts/{id}/settlement` | 终止结算预览（`terminated_on=YYYY-MM-DD`）：合同全额、应收到终止日、已收、应补缴 / 应退与押金，与终止动作存库口径一致 |
 
+进入已终止只能经专用终止动作 `POST /app/api/v1/contracts/{id}/terminate`（仅生效中合同），或台账行「终止」/ 编辑弹窗「终止合同」打开的终止对话框；`PUT /app/api/v1/contracts/{id}` 与 `POST /app/api/v1/contracts` 把状态设为已终止返回 409 `invalid_status`（中文原因提示改用「终止合同」动作）；Excel 导入同一行报错；已终止合同的编辑保存（换模板、归档）不受影响；终止成功响应后可按同一 `terminated_on` 调 `GET /app/api/v1/contracts/{id}/settlement` 读取结算结论（与落库 `termination_receivable` 同口径）。
+
 收据号规则：`SJ-<本册>-<序号>`，本册内连续、跨年不重置，写满（999999 张）
 换下一本，作废号不再复用。支付方式固定为 现金 / 微信 / 支付宝 / 银行转账 /
 其他（可为空）。退款必须关联同一合同同一科目的原收据，且不得超过可退余额；

@@ -545,6 +545,68 @@ func TestTerminateContractGeneratesFinalBillAtomically(t *testing.T) {
 	_ = rd
 }
 
+// TestEditPathTerminationRejectedWithoutFinalBill pins the converged entry on
+// the billing side: an edit-form attempt to set a contract to 已终止 is
+// invalid_status and leaves no bill, while the dedicated TerminateContract
+// still generates the prorated final bill atomically.
+func TestEditPathTerminationRejectedWithoutFinalBill(t *testing.T) {
+	svc, rd, _ := openService(t)
+	ctx := context.Background()
+	party := mustParty(t, svc, "编辑终止账单租户")
+	contract := mustContract(t, svc, service.ContractInput{
+		Year: 2026, Title: "编辑终止账单合同", PartyBID: party.ID, Amount: 1900,
+		LeaseStart: "2026-01-01", LeaseEnd: "2026-12-31", Status: "生效",
+	})
+	mustContractRules(t, svc, contract.ID, map[string]any{
+		"rate_cents": 310000, "unit": "month", "month_basis": "calendar",
+		"prorate_denominator": "actual", "boundary": "head_only", "termination_prorate": true,
+	})
+	beforeLogs, err := rd.ListChangeLogs(ctx, store.ChangeFilter{EntityID: contract.ID})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	_, _, err = svc.SaveContract(ctx, service.ContractInput{
+		ID: contract.ID, Year: 2026, Title: contract.Title, PartyBID: party.ID, Amount: 1900,
+		LeaseStart: "2026-01-01", LeaseEnd: "2026-12-31", Status: "已终止",
+		TerminatedOn: "2026-01-20", TerminationReason: "提前退租",
+	})
+	if code := businessCode(t, err); code != "invalid_status" {
+		t.Fatalf("edit termination code = %q err=%v", code, err)
+	}
+	bills, err := svc.ListBills(ctx, contract.ID)
+	if err != nil || len(bills) != 0 {
+		t.Fatalf("edit path bills = %d err=%v", len(bills), err)
+	}
+	stored, err := rd.GetContract(ctx, contract.ID)
+	if err != nil || stored.Status != model.ContractActive || stored.TerminationReceivable != nil {
+		t.Fatalf("edit path changed contract = %+v err=%v", stored, err)
+	}
+	afterLogs, err := rd.ListChangeLogs(ctx, store.ChangeFilter{EntityID: contract.ID})
+	if err != nil || afterLogs.Total != beforeLogs.Total {
+		t.Fatalf("edit path wrote change log: before=%d after=%d err=%v", beforeLogs.Total, afterLogs.Total, err)
+	}
+
+	terminated, err := svc.TerminateContract(ctx, contract.ID, service.TerminationInput{
+		TerminatedOn: "2026-01-20", Reason: "提前退租",
+	})
+	if err != nil {
+		t.Fatalf("terminate: %v", err)
+	}
+	bills, err = svc.ListBills(ctx, contract.ID)
+	if err != nil || len(bills) != 1 {
+		t.Fatalf("termination bill count = %d err=%v", len(bills), err)
+	}
+	bill := bills[0]
+	if bill.PeriodStart != "2026-01-01" || bill.PeriodEnd != "2026-01-19" ||
+		bill.AmountCents != 190000 || bill.Status != "generated" {
+		t.Fatalf("termination bill = %+v", bill)
+	}
+	if terminated.TerminationReceivable == nil || *terminated.TerminationReceivable != 1900 {
+		t.Fatalf("termination receivable = %+v", terminated.TerminationReceivable)
+	}
+}
+
 func TestConcurrentGenerateBillsSamePeriod(t *testing.T) {
 	svc, _, _ := openService(t)
 	ctx := context.Background()

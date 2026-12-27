@@ -2,7 +2,6 @@ package service_test
 
 import (
 	"context"
-	"errors"
 	"strings"
 	"testing"
 	"time"
@@ -347,9 +346,10 @@ func TestContractExpiryRemindersAndStats(t *testing.T) {
 	}
 }
 
-// TestContractTerminationViaEditForm covers the form path: status 已终止 needs
-// the date and reason, and leaving the terminated state clears them.
-func TestContractTerminationViaEditForm(t *testing.T) {
+// TestContractTerminationRequiresDedicatedAction covers the converged entry:
+// SaveContract can no longer set a contract to 已终止 (new, draft, active are
+// all invalid_status); termination happens through TerminateContract.
+func TestContractTerminationRequiresDedicatedAction(t *testing.T) {
 	svc, rd, _ := openService(t)
 	ctx := context.Background()
 	party := mustParty(t, svc, "孙七")
@@ -358,45 +358,98 @@ func TestContractTerminationViaEditForm(t *testing.T) {
 		LeaseStart: "2026-01-01", LeaseEnd: "2026-12-31", Status: "生效",
 	})
 
+	// 生效合同编辑保存为已终止 → invalid_status，提示「终止合同」动作，合同不变。
 	_, _, err := svc.SaveContract(ctx, service.ContractInput{
 		ID: contract.ID, Year: 2026, Title: contract.Title, PartyBID: party.ID,
 		LeaseStart: "2026-01-01", LeaseEnd: "2026-12-31", Status: "已终止",
+		TerminatedOn: "2026-03-31", TerminationReason: "作废",
 	})
-	var validation *service.ValidationErrors
-	if !errors.As(err, &validation) {
-		t.Fatalf("edit termination without date/reason = %v", err)
+	if code := businessCode(t, err); code != "invalid_status" || !strings.Contains(err.Error(), "终止合同") {
+		t.Fatalf("edit termination code = %q err=%v", code, err)
 	}
-	fields := map[string]bool{}
-	for _, item := range validation.Items {
-		fields[item.Field] = true
-	}
-	if !fields["terminated_on"] || !fields["termination_reason"] {
-		t.Fatalf("validation fields = %+v", validation.Items)
+	stored, _ := rd.GetContract(ctx, contract.ID)
+	if stored.Status != model.ContractActive || stored.TerminatedOn != "" || stored.TerminationReceivable != nil {
+		t.Fatalf("rejected edit termination changed contract: %+v", stored)
 	}
 
-	terminated := mustContract(t, svc, service.ContractInput{
+	// 新建直接设为已终止 → invalid_status，且不落库。
+	before, _ := svc.ListContracts(ctx, model.ListFilter{})
+	_, _, err = svc.SaveContract(ctx, service.ContractInput{
+		Year: 2026, Title: "新建即终止合同", PartyBID: party.ID,
+		LeaseStart: "2026-01-01", LeaseEnd: "2026-12-31", Status: "已终止",
+		TerminatedOn: "2026-03-31", TerminationReason: "作废",
+	})
+	if code := businessCode(t, err); code != "invalid_status" || !strings.Contains(err.Error(), "新建合同不能直接设为已终止") {
+		t.Fatalf("new terminated code = %q err=%v", code, err)
+	}
+	after, _ := svc.ListContracts(ctx, model.ListFilter{})
+	if after.Total != before.Total {
+		t.Fatalf("new terminated persisted: before=%d after=%d", before.Total, after.Total)
+	}
+
+	// 草稿 → 已终止 也拒绝；草稿 → 生效、草稿 → 归档 仍走原流程。
+	draft := mustContract(t, svc, service.ContractInput{
+		Year: 2026, Title: "草稿转终止合同", PartyBID: party.ID,
+		LeaseStart: "2026-01-01", LeaseEnd: "2026-12-31",
+	})
+	_, _, err = svc.SaveContract(ctx, service.ContractInput{
+		ID: draft.ID, Year: 2026, Title: draft.Title, PartyBID: party.ID,
+		LeaseStart: draft.LeaseStart, LeaseEnd: draft.LeaseEnd, Status: "已终止",
+		TerminatedOn: "2026-03-31", TerminationReason: "作废",
+	})
+	if code := businessCode(t, err); code != "invalid_status" || !strings.Contains(err.Error(), "草稿合同不能直接设为已终止") {
+		t.Fatalf("draft terminated code = %q err=%v", code, err)
+	}
+	activated := mustContract(t, svc, service.ContractInput{
+		ID: draft.ID, Year: 2026, Title: draft.Title, PartyBID: party.ID,
+		LeaseStart: draft.LeaseStart, LeaseEnd: draft.LeaseEnd, Status: "生效",
+	})
+	if activated.Status != model.ContractActive {
+		t.Fatalf("draft to active = %+v", activated)
+	}
+	draftArchived := mustContract(t, svc, service.ContractInput{
+		Year: 2026, Title: "草稿转归档合同", PartyBID: party.ID,
+		LeaseStart: "2026-01-01", LeaseEnd: "2026-12-31",
+	})
+	archived := mustContract(t, svc, service.ContractInput{
+		ID: draftArchived.ID, Year: 2026, Title: draftArchived.Title, PartyBID: party.ID,
+		LeaseStart: draftArchived.LeaseStart, LeaseEnd: draftArchived.LeaseEnd, Status: "归档",
+	})
+	if archived.Status != model.ContractArchived {
+		t.Fatalf("draft to archived = %+v", archived)
+	}
+
+	// 生效经专用终止动作 → terminated；状态不变的再次保存成功且终止三件套保留。
+	terminated, err := svc.TerminateContract(ctx, contract.ID, service.TerminationInput{
+		TerminatedOn: "2026-03-31", Reason: "作废",
+	})
+	if err != nil || terminated.Status != model.ContractTerminated ||
+		terminated.TerminationReason != model.TerminationReasonVoid {
+		t.Fatalf("terminate = %+v err=%v", terminated, err)
+	}
+	resaved := mustContract(t, svc, service.ContractInput{
 		ID: contract.ID, Year: 2026, Title: contract.Title, PartyBID: party.ID,
 		LeaseStart: "2026-01-01", LeaseEnd: "2026-12-31", Status: "已终止",
-		TerminatedOn: "2026-03-31", TerminationReason: "作废", TerminationNote: "录入错误",
+		TerminatedOn: "2026-03-31", TerminationReason: "作废",
 	})
-	if terminated.Status != model.ContractTerminated ||
-		terminated.TerminationReason != model.TerminationReasonVoid {
-		t.Fatalf("form termination = %+v", terminated)
+	if resaved.Status != model.ContractTerminated || resaved.TerminatedOn != "2026-03-31" ||
+		resaved.TerminationReason != model.TerminationReasonVoid || resaved.TerminationReceivable == nil ||
+		terminated.TerminationReceivable == nil || *resaved.TerminationReceivable != *terminated.TerminationReceivable {
+		t.Fatalf("terminated resave = %+v", resaved)
 	}
-
-	// LIFE-5：状态只能按生命周期前进，已终止合同不能复效/回退；需要重来
-	// 时重新签订（新合同号）。
+	archivedAfter := mustContract(t, svc, service.ContractInput{
+		ID: contract.ID, Year: 2026, Title: contract.Title, PartyBID: party.ID,
+		LeaseStart: "2026-01-01", LeaseEnd: "2026-12-31", Status: "归档",
+	})
+	if archivedAfter.Status != model.ContractArchived {
+		t.Fatalf("archived = %+v", archivedAfter)
+	}
 	_, _, err = svc.SaveContract(ctx, service.ContractInput{
 		ID: contract.ID, Year: 2026, Title: contract.Title, PartyBID: party.ID,
 		LeaseStart: "2026-01-01", LeaseEnd: "2026-12-31", Status: "生效",
 	})
 	if code := businessCode(t, err); code != "invalid_status" {
 		t.Fatalf("reactivating a terminated contract code = %q, want invalid_status", code)
-	}
-	stored, _ := rd.GetContract(ctx, contract.ID)
-	if stored.Status != model.ContractTerminated || stored.TerminatedOn != "2026-03-31" ||
-		stored.TerminationReason != model.TerminationReasonVoid {
-		t.Fatalf("stored reactivated contract = %+v", stored)
 	}
 }
 

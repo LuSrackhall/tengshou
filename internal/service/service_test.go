@@ -518,6 +518,74 @@ func TestExcelExternalWorkbookUpdatesExistingContract(t *testing.T) {
 	}
 }
 
+// TestExcelImportCannotSetTerminatedStatus covers the Excel path sharing
+// SaveContract: setting an existing contract to 已终止 reports a row error
+// pointing at the 终止合同 action, and a new row cannot start as 已终止.
+func TestExcelImportCannotSetTerminatedStatus(t *testing.T) {
+	svc, rd, _ := openService(t)
+	ctx := context.Background()
+	party := mustParty(t, svc, "张三")
+	contract := mustContract(t, svc, service.ContractInput{
+		ContractNo: "EXT-TERM-1", Year: 2026, Title: "外部终止合同", PartyBID: party.ID,
+		Amount: 100, Status: "生效",
+	})
+	header := []string{"合同编号", "年度", "合同名称", "相对方", "金额（元）", "状态"}
+	workbook := newWorkbook(t, header,
+		[][]string{{"EXT-TERM-1", "2026", "外部终止合同", "张三", "100", "已终止"}},
+	)
+	preview, err := svc.PreviewImport(ctx, workbook, service.ImportOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if preview.Summary.Error != 1 || len(preview.Rows) != 1 || preview.Rows[0].Action != "error" {
+		t.Fatalf("preview summary = %+v rows = %+v", preview.Summary, preview.Rows)
+	}
+	hasTerminateMessage := false
+	for _, fieldErr := range preview.Rows[0].Errors {
+		if strings.Contains(fieldErr.Message, "终止合同") {
+			hasTerminateMessage = true
+		}
+	}
+	if !hasTerminateMessage {
+		t.Fatalf("row errors = %+v", preview.Rows[0].Errors)
+	}
+	if _, err := svc.CommitImport(ctx, workbook, service.ImportOptions{}); businessCode(t, err) != "import_errors" {
+		t.Fatalf("commit without skip errors = %v", err)
+	}
+	still, err := rd.GetContract(ctx, contract.ID)
+	if err != nil || still.Status != model.ContractActive {
+		t.Fatalf("blocked import changed contract = %+v err=%v", still, err)
+	}
+	result, err := svc.CommitImport(ctx, workbook, service.ImportOptions{SkipErrors: true})
+	if err != nil || result.Errors != 1 || result.Updated != 0 {
+		t.Fatalf("skip errors result = %+v err=%v", result, err)
+	}
+	still, _ = rd.GetContract(ctx, contract.ID)
+	if still.Status != model.ContractActive {
+		t.Fatalf("skipped import changed contract = %+v", still)
+	}
+
+	newRowWorkbook := newWorkbook(t, header,
+		[][]string{{"", "2026", "新建终止合同", "张三", "100", "已终止"}},
+	)
+	newPreview, err := svc.PreviewImport(ctx, newRowWorkbook, service.ImportOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if newPreview.Summary.Error != 1 || len(newPreview.Rows) != 1 || newPreview.Rows[0].Action != "error" {
+		t.Fatalf("new row preview = %+v rows = %+v", newPreview.Summary, newPreview.Rows)
+	}
+	hasNewMessage := false
+	for _, fieldErr := range newPreview.Rows[0].Errors {
+		if strings.Contains(fieldErr.Message, "新建合同不能直接设为已终止") {
+			hasNewMessage = true
+		}
+	}
+	if !hasNewMessage {
+		t.Fatalf("new row errors = %+v", newPreview.Rows[0].Errors)
+	}
+}
+
 // Editing an existing contract number in the exported ledger keeps the system
 // number and reports a row warning; the rest of the row still applies. The
 // hidden contract id is what matched the record, so this is not a conflict.

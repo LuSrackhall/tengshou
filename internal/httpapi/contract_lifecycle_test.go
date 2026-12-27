@@ -63,6 +63,67 @@ func TestAppTerminateContract(t *testing.T) {
 	}
 }
 
+// TestAppEditContractCannotTerminate covers the converged edit entry over HTTP:
+// PUT cannot set an active contract to terminated (409 invalid_status), the
+// contract stays active, POST /terminate still works, and an archived
+// transition via PUT with the full contract body remains allowed.
+func TestAppEditContractCannotTerminate(t *testing.T) {
+	f := newFixture(t)
+	resp, body := f.appRequest(t, http.MethodPost, "/app/api/v1/contracts", map[string]any{
+		"year": 2026, "title": "编辑终止接口合同", "party_b_id": f.partyBID,
+		"lease_start": "2026-01-01", "lease_end": "2026-12-31",
+		"status": "active", "data": map[string]any{},
+	}, nil)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("create contract: %d %s", resp.StatusCode, body)
+	}
+	contractID, _ := decodeAppItem(t, body)["id"].(string)
+
+	resp, body = f.appRequest(t, http.MethodPut, "/app/api/v1/contracts/"+contractID, map[string]any{
+		"status": "terminated", "terminated_on": "2026-06-30", "termination_reason": "early",
+	}, nil)
+	if resp.StatusCode != http.StatusConflict || !strings.Contains(string(body), "invalid_status") ||
+		!strings.Contains(string(body), "终止合同") {
+		t.Fatalf("edit termination: %d %s", resp.StatusCode, body)
+	}
+
+	resp, body = f.get(t, "/app/api/v1/contracts/"+contractID, false)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("get contract: %d %s", resp.StatusCode, body)
+	}
+	var detail struct {
+		Contract map[string]any `json:"contract"`
+	}
+	if err := json.Unmarshal(body, &detail); err != nil {
+		t.Fatal(err)
+	}
+	if detail.Contract["status"] != "active" || detail.Contract["terminated_on"] != nil {
+		t.Fatalf("contract after rejected edit = %s", body)
+	}
+
+	resp, body = f.appRequest(t, http.MethodPost, "/app/api/v1/contracts/"+contractID+"/terminate", map[string]any{
+		"terminated_on": "2026-06-30", "reason": "early",
+	}, nil)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("terminate: %d %s", resp.StatusCode, body)
+	}
+	if item := decodeAppItem(t, body); item["status"] != "terminated" {
+		t.Fatalf("terminated item = %+v", item)
+	}
+
+	resp, body = f.appRequest(t, http.MethodPut, "/app/api/v1/contracts/"+contractID, map[string]any{
+		"year": 2026, "title": "编辑终止接口合同", "party_b_id": f.partyBID,
+		"lease_start": "2026-01-01", "lease_end": "2026-12-31",
+		"status": "archived", "data": map[string]any{},
+	}, nil)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("archive after termination: %d %s", resp.StatusCode, body)
+	}
+	if item := decodeAppItem(t, body); item["status"] != "archived" {
+		t.Fatalf("archived item = %+v", item)
+	}
+}
+
 // TestAppRenewalEarlyStartConfirmation covers the renewal linkage over HTTP:
 // the earlier start is refused until the client confirms, then the source is
 // terminated the day before the new lease starts.

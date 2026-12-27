@@ -268,6 +268,11 @@ function onTerminated(): void {
   closeTerminate();
 }
 
+function onFormTerminate(contract: Contract): void {
+  closeForm();
+  openTerminate(contract);
+}
+
 async function remove(contract: Contract): Promise<void> {
   if (
     !window.confirm(
@@ -442,6 +447,7 @@ onBeforeUnmount(() => {
     @created="onCreated"
     @renew="onRenew"
     @open-contract="onOpenContract"
+    @terminate="onFormTerminate"
   />
   <TerminateContractDialog
     v-if="terminateRequest"

@@ -2,14 +2,16 @@
 //
 // 教程 HTML 是发版资产的一部分（CI `tutorial` job 打成教程包），但此前三段式
 // 文案、目录、章节跳转、示例 PDF 链接等内容只在实现期间人工核对，临时检查
-// 脚本随后被删除。这里把两类检查固化下来：
+// 脚本随后被删除。这里把三类检查固化下来：
 // 1) 用最小 TutorialModel 断言 renderTutorialHtml 的渲染契约；
 // 2) 核对业务验收 spec 的步骤标题与 TUTORIAL_COPY 键一一对应（测试步骤
-//    「检查浏览器控制台」刻意没有教程文案，因此不进教程）。
+//    「检查浏览器控制台」刻意没有教程文案，因此不进教程）；
+// 3) 「先看结果：收租欠租看板」开篇章节置顶、带复用分镜与价值文案。
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { expect, test } from "@playwright/test";
 import {
+  OPENING_TUTORIAL_CHAPTER,
   TUTORIAL_COPY,
   tutorialCopyFor,
 } from "./support/business-tutorial-copy";
@@ -129,6 +131,65 @@ test("教程 HTML：三段式、目录、章节跳转、录像与示例 PDF 链�
   const framesAt = html.indexOf('<div class="frames">');
   expect(videosAt).toBeGreaterThan(-1);
   expect(framesAt).toBeGreaterThan(videosAt);
+});
+
+test("教程 HTML：开篇「先看结果：收租欠租看板」置顶、带复用分镜与价值文案", () => {
+  const model = minimalModel();
+  model.opening = {
+    kicker: OPENING_TUTORIAL_CHAPTER.kicker,
+    title: OPENING_TUTORIAL_CHAPTER.title,
+    why: OPENING_TUTORIAL_CHAPTER.why,
+    do: OPENING_TUTORIAL_CHAPTER.do,
+    see: OPENING_TUTORIAL_CHAPTER.see,
+    note: OPENING_TUTORIAL_CHAPTER.note,
+    frames: [
+      {
+        caption: "① 履约看板：三维状态徽标 + 汇总卡",
+        png: Buffer.from([0x89, 0x50, 0x4e, 0x47]),
+        kind: "screenshot",
+      },
+    ],
+  };
+  const html = renderTutorialHtml(model);
+
+  // 开篇在目录第一项、正文在编号步骤之前，锚点可跳转。
+  expect(html).toContain('id="opening-chapter"');
+  expect(html).toContain('href="#opening-chapter"');
+  expect(html).toContain("开篇 先看结果：收租欠租看板");
+  expect(html.indexOf('href="#opening-chapter"')).toBeLessThan(
+    html.indexOf('href="#s0"'),
+  );
+  const openingAt = html.indexOf('id="opening-chapter"');
+  expect(openingAt).toBeGreaterThan(-1);
+  expect(openingAt).toBeLessThan(html.indexOf('id="s0"'));
+
+  // 开篇的「为什么用腾手」：通用痛点、多身份场景、看板价值一眼可见。
+  const opening = html.slice(openingAt, html.indexOf('id="s0"'));
+  expect(opening).toContain("为什么用腾手");
+  expect(opening).toContain("谁在租、哪栋空着、哪份快到期、本月收了多少、谁还欠着");
+  expect(opening).toContain("不用翻 Excel、不用挨个算");
+  expect(opening).toContain("村集体经办人");
+  expect(opening).toContain("合作社管理员");
+  expect(opening).toContain("物业/包租方");
+  expect(opening).toContain("多套铺面、厂房、住宅的房东");
+  expect(opening).toContain("三维状态徽标");
+  expect(opening).toContain("剩余天数");
+  expect(opening).toContain("已到期仍欠款");
+  expect(opening).toContain("本月实收");
+  expect(opening).toContain("在租月租金");
+  expect(opening).toContain('class="frames"');
+  expect(opening).toContain('src="data:image/png;base64,');
+  expect(html).toContain('class="tut-step tut-opening"');
+  expect(html.match(/class="tri"/g)).toHaveLength(5);
+
+  // 开篇常量覆盖「为什么用腾手」与看板六项金额口径。
+  const openingCopy = [
+    ...OPENING_TUTORIAL_CHAPTER.why,
+    ...OPENING_TUTORIAL_CHAPTER.see,
+  ].join("\n");
+  for (const phrase of ["应收", "到期应收", "已收", "欠款", "预收", "在租月租金"]) {
+    expect(openingCopy).toContain(phrase);
+  }
 });
 
 test("教程 HTML：手机侧录像缺失时标注原因，不渲染坏播放器", () => {

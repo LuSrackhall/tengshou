@@ -35,9 +35,24 @@ export interface TutorialModel {
   version: string;
   /** true 表示本次为教程录制（已放慢并显示点击指示）。 */
   slowRecording: boolean;
+  /** 「先看结果：收租欠租看板」开篇章节：目录第一项、操作主线之前。 */
+  opening?: TutorialOpeningView;
   steps: TutorialStepView[];
   artifactLink: string;
   artifactName: string;
+}
+
+export interface TutorialOpeningView {
+  /** 引题，如「为什么用腾手」。 */
+  kicker: string;
+  title: string;
+  /** 「为什么用腾手」的痛点段落。 */
+  why: string[];
+  do: string[];
+  see: string[];
+  note: string[];
+  /** 复用业务验收的履约看板分镜。 */
+  frames: ReportFrameView[];
 }
 
 const VIDEO_NAME = TUTORIAL_VIDEO_NAME;
@@ -48,7 +63,7 @@ function circled(index: number): string {
   return CIRCLED[index] ?? `(${index + 1})`;
 }
 
-function renderFrames(step: TutorialStepView): string {
+function renderFrames(step: Pick<TutorialStepView, "title" | "frames">): string {
   if (step.frames.length === 0) {
     return "";
   }
@@ -111,7 +126,7 @@ function renderVideos(step: TutorialStepView): string {
   );
 }
 
-function renderTri(step: TutorialStepView): string {
+function renderTri(step: Pick<TutorialStepView, "do" | "see" | "note">): string {
   const items = (lines: string[], tag: "ol" | "ul") =>
     lines.length === 0
       ? ""
@@ -161,8 +176,26 @@ function renderSpecialChapter(chapter: TutorialCopy, anchor: string): string {
   );
 }
 
+function renderOpeningChapter(opening: TutorialOpeningView): string {
+  const why = opening.why
+    .map((line) => `<p class="tut-opening-why">${escapeHtml(line)}</p>`)
+    .join("");
+  return (
+    `<section class="tut-step tut-opening" id="opening-chapter">` +
+    `<p class="tut-opening-kicker">${escapeHtml(opening.kicker)}</p>` +
+    `<header><span class="seq">开篇</span><h2>${escapeHtml(opening.title)}</h2></header>` +
+    why +
+    renderTri(opening) +
+    renderFrames(opening) +
+    `</section>`
+  );
+}
+
 export function renderTutorialHtml(model: TutorialModel): string {
   const numbered = model.steps.filter((step) => step.seq !== "准备").length;
+  const openingToc = model.opening
+    ? `<li><a href="#opening-chapter">开篇 ${escapeHtml(model.opening.title)}</a></li>`
+    : "";
   const toc = model.steps
     .map((step, index) => {
       const label = step.seq === "准备" ? "准备" : `${step.seq}.`;
@@ -209,6 +242,9 @@ export function renderTutorialHtml(model: TutorialModel): string {
   .hint { color: #5b665f; font-size: 13.5px; margin: 8px 0 0; }
   .tut-step { background: #fff; border-radius: 14px; padding: 20px 22px 10px;
     margin-bottom: 16px; box-shadow: 0 6px 18px rgba(22,34,28,.06); border-top: 4px solid #1f6f4a; }
+  .tut-opening { border-top-color: #b7791f; }
+  .tut-opening-kicker { margin: 0 0 2px; color: #8a5a00; font-size: 13px; font-weight: 700; letter-spacing: .12em; }
+  .tut-opening-why { margin: 4px 0; font-size: 15.5px; }
   .tut-step header { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
   .tut-step h2 { flex: 1 1 320px; }
   .tut-step .seq { display: inline-flex; min-width: 28px; height: 28px; padding: 0 8px;
@@ -264,8 +300,9 @@ export function renderTutorialHtml(model: TutorialModel): string {
   </section>
   <section class="panel tut-toc">
     <h2>目录</h2>
-    <ol>${toc}<li><a href="#billing-chapter">专题 计费与账单</a></li><li><a href="#asset-revenue-chapter">专题 资产收益明细（合同口径）</a></li></ol>
+    <ol>${openingToc}${toc}<li><a href="#billing-chapter">专题 计费与账单</a></li><li><a href="#asset-revenue-chapter">专题 资产收益明细（合同口径）</a></li></ol>
   </section>
+  ${model.opening ? renderOpeningChapter(model.opening) : ""}
   <section class="panel video-panel">
     <h2>演示录像</h2>
     <video id="process-video" controls preload="metadata" src="${escapeHtml(encodeURI(VIDEO_NAME))}"></video>

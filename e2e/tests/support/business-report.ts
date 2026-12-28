@@ -26,11 +26,13 @@ import {
   type Verdict,
 } from "./business-report-html";
 import {
+  OPENING_TUTORIAL_CHAPTER,
   tutorialCopyFor,
   type TutorialCopy,
 } from "./business-tutorial-copy";
 import {
   renderTutorialHtml,
+  type TutorialOpeningView,
   type TutorialStepView,
 } from "./business-tutorial-html";
 import {
@@ -316,10 +318,14 @@ export class AcceptanceReport {
     const html = renderTutorialHtml({
       title: "从一份 Word 合同，到签字盖章的最终 PDF",
       lead:
-        `跟着 ${numbered} 步走一遍完整流程。每一步都配「你要做什么 / ` +
-        "你会看到什么 / 注意什么」，截图与录像来自真实产品的一次完整演示。",
+        "谁在租、哪栋空着、哪份快到期、本月收了多少、谁还欠着？不用翻 Excel、不用挨个算——" +
+        "不管你是村集体经办人、合作社管理员、物业/包租方的房管员，还是手里有多套铺面、厂房、住宅的房东，" +
+        "腾手「履约看板」让应收、到期应收、已收、欠款、预收、在租月租金一眼可见。" +
+        `先看「先看结果：收租欠租看板」，再跟着 ${numbered} 步走完从一份 Word 合同到签字盖章的最终 PDF。` +
+        "每一步都配「你要做什么 / 你会看到什么 / 注意什么」，截图与录像来自真实产品的一次完整演示。",
       version: this.meta.appVersion,
       slowRecording: isTutorialMode(),
+      opening: this.tutorialOpeningView(),
       steps,
       artifactLink,
       artifactName: artifact?.name ?? "",
@@ -327,6 +333,27 @@ export class AcceptanceReport {
     const tutorialPath = join(outputDir, "腾手使用教程.html");
     await writeFile(tutorialPath, html, "utf8");
     return tutorialPath;
+  }
+
+  /** 「先看结果：收租欠租看板」开篇章节：复用履约看板步骤的现有分镜，不新增录制。 */
+  private tutorialOpeningView(): TutorialOpeningView | undefined {
+    const dashboard = this.steps.find(
+      (step) => step.action === "打开履约看板核对三维状态",
+    );
+    if (!dashboard) {
+      return undefined;
+    }
+    return {
+      ...OPENING_TUTORIAL_CHAPTER,
+      frames: dashboard.frames.map(
+        (frame): ReportFrameView => ({
+          caption: frame.caption,
+          png: frame.png,
+          kind: frame.kind,
+          warning: frame.warning,
+        }),
+      ),
+    };
   }
 
   private videoViews(videos: VideoRecord[]): ReportVideoView[] {

@@ -8,6 +8,7 @@
 // 只驱动发布形态的 tengshou-cli serve；数据经页面接口准备，关键路径走界面。
 import { expect, test } from "./support/app-fixture";
 import { shot, trackConsoleErrors } from "./support/ui";
+import { expectReadonlyAutoAmount, dispatchWordsActionGuard, expectNoWordsOverride } from "./support/money-words-readonly";
 import type { Locator, Page } from "@playwright/test";
 import type { AppHandle } from "./support/app";
 
@@ -116,6 +117,7 @@ interface ContractDetailPayload {
     amount: number;
     asset_id?: string;
     pricing_mode?: string;
+    data?: Record<string, unknown>;
     assets?: { asset_id: string; position: number; monthly_rent: number }[];
   };
 }
@@ -162,6 +164,8 @@ test.describe("场景：多资产合同自动计价", () => {
         String(expectedAmount),
       );
       await expect(dialog.locator("#f_contract_amount")).toBeDisabled();
+      await expectReadonlyAutoAmount(dialog, "人民币肆万贰仟元整");
+      await dispatchWordsActionGuard(dialog.locator('[data-key="amount"]'));
 
       await dialog.getByRole("button", { name: "保存", exact: true }).click();
       await expect(dialog).toBeHidden();
@@ -181,6 +185,7 @@ test.describe("场景：多资产合同自动计价", () => {
       const detail = (await detailResponse.json()) as ContractDetailPayload;
       expect(detail.contract.amount).toBe(expectedAmount);
       expect(detail.contract.pricing_mode).toBe("assets");
+      expectNoWordsOverride(detail.contract);
       expect(detail.contract.asset_id).toBe(assetA.id);
       expect((detail.contract.assets ?? []).map((link) => link.asset_id)).toEqual([
         assetA.id,
@@ -208,14 +213,19 @@ test.describe("场景：多资产合同自动计价", () => {
         "44,400.00",
       );
       await expect(dialog.locator("#f_contract_amount")).toHaveValue("44400");
+      await expectReadonlyAutoAmount(dialog, "人民币肆万肆仟肆佰元整");
+      await dispatchWordsActionGuard(dialog.locator('[data-key="amount"]'));
       await dialog.getByRole("button", { name: "保存", exact: true }).click();
       await expect(dialog).toBeHidden();
 
       const detailResponse = await page.request.get(
         `${app.baseURL}/app/api/v1/contracts/${contractId}`,
       );
+      expect(detailResponse.ok()).toBeTruthy();
       const detail = (await detailResponse.json()) as ContractDetailPayload;
       expect(detail.contract.amount).toBe(44_400);
+      expect(detail.contract.pricing_mode).toBe("assets");
+      expectNoWordsOverride(detail.contract);
       await shot(page, testInfo, "02-草稿按最新租金重算");
     });
 

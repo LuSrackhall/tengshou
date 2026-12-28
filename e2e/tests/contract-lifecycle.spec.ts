@@ -10,6 +10,7 @@
 // 数据经页面接口准备，关键路径走界面，状态断言同时核对接口。
 import { expect, test } from "./support/app-fixture";
 import { shot, trackConsoleErrors } from "./support/ui";
+import { expectReadonlyAutoAmount, dispatchWordsActionGuard, expectNoWordsOverride } from "./support/money-words-readonly";
 import type { Locator, Page } from "@playwright/test";
 import { startApp, type AppHandle } from "./support/app";
 
@@ -227,6 +228,8 @@ test.describe("场景 G：终止 → 重新出租 → 续签", { tag: "@smoke" }
       // （月租 1500 × 12 个整月 = 18000）。
       await expect(renewalDialog.locator("#f_contract_amount")).toBeDisabled();
       await expect(renewalDialog.locator("#f_contract_amount")).toHaveValue("18000");
+      await expectReadonlyAutoAmount(renewalDialog, "人民币壹万捌仟元整");
+      await dispatchWordsActionGuard(renewalDialog.locator('[data-key="amount"]'));
 
       const confirmText: string[] = [];
       page.on("dialog", (dialog) => {
@@ -251,6 +254,15 @@ test.describe("场景 G：终止 → 重新出租 → 续签", { tag: "@smoke" }
       await expect
         .poll(async () => (await contractStatus(page, app, first.id)).status)
         .toBe("terminated");
+      const findRenewed = async () =>
+        (await listContracts(page, app)).find((item) => item.source_contract_id === secondID);
+      await expect.poll(async () => (await findRenewed()) !== undefined).toBe(true);
+      const renewedID = (await findRenewed())?.id ?? "";
+      expect(renewedID).not.toBe("");
+      const renewed = await contractStatus(page, app, renewedID);
+      expect(renewed.pricing_mode).toBe("assets");
+      expect(Number(renewed.amount)).toBe(18_000);
+      expectNoWordsOverride(renewed);
       await shot(page, testInfo, "03-续签联动终止原合同");
     });
 

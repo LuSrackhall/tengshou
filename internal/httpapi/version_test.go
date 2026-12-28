@@ -28,6 +28,17 @@ func TestVersionVisibleAcrossSurfaces(t *testing.T) {
 	if got := decode(body)["version"]; got != "test" {
 		t.Fatalf("bootstrap version = %v, want test", got)
 	}
+	if got := decode(body)["allow_lan"]; got != false {
+		t.Fatalf("bootstrap allow_lan = %v, want false (loopback fixture)", got)
+	}
+	lanFixture := newFixtureWithOptions(t, fixtureOptions{allowLAN: true, lanHosts: []string{"192.168.1.50"}})
+	resp, body = lanFixture.get(t, "/app/api/v1/bootstrap", false)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("bootstrap LAN: %d %s", resp.StatusCode, body)
+	}
+	if got := decode(body)["allow_lan"]; got != true {
+		t.Fatalf("bootstrap allow_lan = %v, want true (LAN fixture)", got)
+	}
 
 	resp, body = f.get(t, "/app/api/v1/mcp/status", false)
 	if resp.StatusCode != http.StatusOK {

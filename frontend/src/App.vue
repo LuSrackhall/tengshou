@@ -31,17 +31,31 @@ import { NAV_GROUPS, currentTab, switchTab } from "./shell/tabs";
 import ToastHost from "./ui/ToastHost.vue";
 
 const bootstrap = ref<Bootstrap | null>(null);
+const modeReady = ref(false);
+const allowLan = ref<boolean | null>(null);
 const stats = computed(() => bootstrap.value?.stats ?? null);
 
 let unsubData: (() => void) | null = null;
 let metaTimer: ReturnType<typeof setTimeout> | undefined;
+let bootRetryTimer: ReturnType<typeof setTimeout> | undefined;
 
 async function refreshMeta(): Promise<void> {
   try {
-    bootstrap.value = await getBootstrap();
+    const data = await getBootstrap();
+    bootstrap.value = data;
+    allowLan.value = data.allow_lan;
+    modeReady.value = true;
   } catch {
-    /* transient: 保留上一份统计，等下次事件或重试 */
+    /* transient: 保留上一份统计与模式，未知态不固化为 false */
   }
+}
+
+function retryBootstrap(): void {
+  if (bootRetryTimer !== undefined) {
+    clearTimeout(bootRetryTimer);
+    bootRetryTimer = undefined;
+  }
+  void refreshMeta();
 }
 
 /** 与迁移前 flushRealtimeRefresh 一致：合同/字段变化后 350ms 重取统计。 */
@@ -58,9 +72,16 @@ function scheduleMetaRefresh(): void {
 onMounted(() => {
   void (async () => {
     try {
-      bootstrap.value = await getBootstrap();
+      const data = await getBootstrap();
+      bootstrap.value = data;
+      allowLan.value = data.allow_lan;
+      modeReady.value = true;
     } catch (error) {
       toast(errorMessage(error), true);
+      bootRetryTimer = setTimeout(() => {
+        bootRetryTimer = undefined;
+        void refreshMeta();
+      }, 1200);
     }
     // B8：全新数据目录默认停在引导页，其它页仍一键可达。
     if (bootstrap.value?.onboarding?.show_guide) {
@@ -92,6 +113,10 @@ onBeforeUnmount(() => {
   if (metaTimer !== undefined) {
     clearTimeout(metaTimer);
     metaTimer = undefined;
+  }
+  if (bootRetryTimer !== undefined) {
+    clearTimeout(bootRetryTimer);
+    bootRetryTimer = undefined;
   }
 });
 </script>
@@ -152,6 +177,7 @@ onBeforeUnmount(() => {
       </template>
     </div>
     <LiveStatusBadge />
+    <button v-if="!bootstrap" type="button" class="help-entry" @click="retryBootstrap">刷新启动信息</button>
     <button
       type="button"
       class="help-entry"
@@ -189,7 +215,7 @@ onBeforeUnmount(() => {
     </section>
 
     <section id="view-parties" class="view" :class="{ active: currentTab === 'parties' }" aria-label="档案">
-      <PartiesView />
+      <PartiesView :allow-lan="allowLan" :mode-ready="modeReady" />
     </section>
 
     <section id="view-payments" class="view" :class="{ active: currentTab === 'payments' }" aria-label="收款">
@@ -213,7 +239,7 @@ onBeforeUnmount(() => {
     </section>
 
     <section id="view-settings" class="view" :class="{ active: currentTab === 'settings' }" aria-label="设置">
-      <SettingsView />
+      <SettingsView :allow-lan="allowLan" :mode-ready="modeReady" />
     </section>
   </main>
 

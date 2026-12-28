@@ -54,6 +54,8 @@ export function useQrSession<T extends QrSessionItem>(
   const session = ref(null) as Ref<T | null>;
   const starting = ref(false);
   const startError = ref("");
+  const errorCode = ref("");
+  const lanBlocked = computed(() => errorCode.value === "lan_required");
   const stateText = ref(options.messages.waiting);
   const stateClass = ref("");
   /** 多网卡时用户选择的地址下标；null 表示还未手动选择。 */
@@ -145,6 +147,9 @@ export function useQrSession<T extends QrSessionItem>(
   }
 
   async function startSession(): Promise<void> {
+    if (lanBlocked.value) {
+      return;
+    }
     stopPolling();
     cancelActive();
     startError.value = "";
@@ -161,14 +166,21 @@ export function useQrSession<T extends QrSessionItem>(
         });
         return;
       }
+      errorCode.value = "";
       activeId = item.id;
       session.value = item;
       options.onStarted?.(item);
       pollSession(item.id);
     } catch (error) {
       activeId = null;
-      startError.value = errorMessage(error);
-      toast(errorMessage(error), true);
+      const message = errorMessage(error);
+      startError.value = message;
+      const code = error instanceof ApiError ? error.code : "";
+      const firstBlock = code === "lan_required" && !lanBlocked.value;
+      errorCode.value = code;
+      if (!firstBlock) {
+        toast(message, true);
+      }
     } finally {
       starting.value = false;
     }
@@ -184,6 +196,8 @@ export function useQrSession<T extends QrSessionItem>(
     session,
     starting,
     startError,
+    errorCode,
+    lanBlocked,
     stateText,
     stateClass,
     qrIndex,

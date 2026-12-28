@@ -144,6 +144,7 @@ func (s *Server) handleAppBootstrap(w http.ResponseWriter, r *http.Request) {
 		"current_year":      time.Now().Year(),
 		"years":             years,
 		"stats":             stats,
+		"allow_lan":         s.opts.Config.HTTP.AllowLAN,
 		"mcp_write_enabled": s.mcpWriteEnabled(),
 		"onboarding":        s.onboardingPayload(r.Context(), svc),
 		"now":               time.Now().UTC().Format(time.RFC3339),

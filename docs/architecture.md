@@ -155,6 +155,11 @@
 
 - 默认绑定 `0.0.0.0:8765`，供同一局域网手机打开测试页 / 签名页；`--loopback` 或
   `allow_lan=false` 时只绑定 `127.0.0.1`。
+- `GET /app/api/v1/bootstrap` 下传 `allow_lan`（唯一真值源 `Config.HTTP.AllowLAN`），
+  前端以 `modeReady` / `allowLan: boolean | null` 区分模式未知与确定仅本机；仅
+  `allow_lan=false` 时禁用自助建档二维码 / 海报入口并展示切换指引与设置页只读
+  运行模式卡。切换方式：把 `config.json` 的 `http.allow_lan` 改为 `true`（或启动
+  时去掉 `--loopback`），保存后重启腾手；手机与电脑连接同一 Wi-Fi 后即可扫码。
 - 测试页与 `/api/v1/health` 公开；数据端点要求
   `Authorization: Bearer <token>`（或 `X-Api-Token`）。
 - 令牌首次运行自动生成并写入 `config.json`（0600）。

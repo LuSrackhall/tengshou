@@ -15,6 +15,7 @@ export interface Bootstrap {
   current_year: number;
   years: YearCount[];
   stats: Stats;
+  allow_lan: boolean;
   mcp_write_enabled: boolean;
   onboarding: Onboarding;
   now: ISODateTime;

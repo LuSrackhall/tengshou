@@ -27,6 +27,7 @@ import {
   toast,
 } from "../../bridge/app";
 import { currentTab } from "../../shell/tabs";
+import { LAN_MODE_STEPS } from "../../shell/lanMode";
 import {
   agentActivityAnimationsEnabled,
   setAgentActivityAnimationsEnabled,
@@ -35,6 +36,8 @@ import { MCP_ACTOR, fmtDate } from "../../ui/format";
 import BillingRulesPanel from "./BillingRulesPanel.vue";
 import ConverterPanel from "./ConverterPanel.vue";
 import MCPAccessPanel from "./MCPAccessPanel.vue";
+
+const props = defineProps<{ allowLan: boolean | null; modeReady: boolean }>();
 
 const status = ref<MCPStatus | null>(null);
 const errorText = ref("");
@@ -194,6 +197,18 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
+  <div id="lanModePanel" class="mcp-card lan-mode-panel">
+    <h3>运行模式</h3>
+    <p v-if="props.modeReady && props.allowLan !== null" class="hint">
+      {{ props.allowLan ? "局域网模式（allow_lan=true）" : "仅本机模式（allow_lan=false）" }}：
+      {{ props.allowLan ? "手机扫码自助建档、海报与扫码签名可用。" : "手机扫码自助建档、海报与扫码签名均不可用。" }}
+    </p>
+    <p v-else class="hint">运行模式读取中，暂无法确认手机扫码能力。</p>
+    <p v-if="props.modeReady && props.allowLan === false" class="hint">
+      切换到局域网模式：{{ LAN_MODE_STEPS }}
+    </p>
+    <p class="hint">修改监听地址需要重启腾手，本页不提供在线切换开关。</p>
+  </div>
   <BillingRulesPanel />
   <div class="toolbar">
     <span id="mcpStatusSummary" class="summary-inline">
@@ -311,3 +326,9 @@ onBeforeUnmount(() => {
     </div>
   </div>
 </template>
+
+<style scoped>
+.lan-mode-panel {
+  margin-bottom: 12px;
+}
+</style>

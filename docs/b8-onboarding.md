@@ -69,7 +69,7 @@
 | `data_dir` | 数据目录可写 | 检查目录权限，或换到可写位置 |
 | `database` | SQLite schema 版本与完整性 | 重新打开腾手；必要时从备份恢复 |
 | `converter` | Word 转换：Windows 列出 Microsoft Word / WPS（COM）/ LibreOffice 状态 + 系统默认 `.docx` 程序 + 当前生效转换器；其它平台报 LibreOffice | 安装 Microsoft Word、WPS（Windows）或 LibreOffice；多个可用时到「设置」页选择一次；或用 Word / WPS 另存为 PDF 后直接导入 |
-| `signature_lan` | `http.allow_lan` 与可用局域网地址 | 开启 allow_lan 并重启；连接 Wi-Fi / 网线 |
+| `signature_lan` | `http.allow_lan` 与可用局域网地址 | 把 `config.json` 的 `http.allow_lan` 改为 `true`（或启动时去掉 `--loopback`），保存后重启腾手；手机与电脑连接同一 Wi-Fi 后即可扫码 |
 | `fields` | 合同 / 相对方字段定义可读 | 重新打开腾手 |
 | `template` | 模板数量与当前版本标定 | 去「模板」页导入或标定 |
 | `sample` | 中文字体与样例生成就绪度 | 安装中文字体，或在 `config.json` 设置 `pdf.font_path` |
@@ -90,8 +90,7 @@
   同名字段，或到模板标定页把位置改绑到已有字段；体检不会自动改动模板。
 - **模板体检提示缺必填字段 / 签名 / 公章位置**：按提示到模板标定页补位置；
   签名和公章位置确实不需要时可以忽略提醒。
-- **手机扫码签名打不开**：确认 `http.allow_lan=true` 并重启腾手，手机与
-  电脑在同一局域网；自检会列出可用局域网地址。
+- **手机扫码签名 / 自助建档打不开**：仅本机模式（`http.allow_lan=false` 或 `--loopback`）下自助建档二维码、海报与扫码签名入口均不可用；把 `config.json` 的 `http.allow_lan` 改为 `true`（或启动时去掉 `--loopback`），保存后重启腾手，手机与电脑连接同一 Wi-Fi 后即可扫码。也可到「设置」页查看当前运行模式；自检会列出可用局域网地址。
 - **自检提示数据库版本不一致**：重新打开腾手完成升级；升级前先在
   「数据安全」页导出备份。完整性检查失败时优先从备份恢复。
 - **自检提示没有备份**：导出一次完整备份包并像合同原件一样保管；备份包

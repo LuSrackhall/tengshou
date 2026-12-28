@@ -223,6 +223,10 @@ func runServe(dataDir, fontPath string, fontIndex, port int, loopback bool) erro
 		Settings: a.Settings,
 		Version:  version.String(),
 	})
+	return serveWithConfig(server, cfg)
+}
+
+func serveWithConfig(server *httpapi.Server, cfg config.Config) error {
 	ln, err := server.Listen()
 	if err != nil {
 		return fmt.Errorf("监听失败: %w", err)

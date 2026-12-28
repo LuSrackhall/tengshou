@@ -9,15 +9,19 @@ import {
   getEnrollEntry,
   rotateEnrollEntry,
 } from "../../api/endpoints";
+import { ApiError } from "../../api/client";
 import type { EnrollEntry } from "../../api/types";
 import { errorMessage, refreshAfterWrite, toast } from "../../bridge/app";
+import { LAN_MODE_STEPS } from "../../shell/lanMode";
 
 const emit = defineEmits<{ close: [] }>();
 
 const entry = ref<EnrollEntry | null>(null);
 const busy = ref(false);
 const errorText = ref("");
+const errorCode = ref("");
 const qrIndex = ref(0);
+const lanBlocked = computed(() => errorCode.value === "lan_required");
 
 const urls = computed(() => entry.value?.urls ?? []);
 const currentUrl = computed(() => urls.value[qrIndex.value] ?? urls.value[0] ?? "");
@@ -32,7 +36,12 @@ async function load(): Promise<void> {
   try {
     const result = await getEnrollEntry();
     errorText.value = "";
+    errorCode.value = "";
     if (!result.item.issued) {
+      if (lanBlocked.value) {
+        errorText.value = "当前为仅本机模式，无法生成手机可扫的自助录入入口。" + LAN_MODE_STEPS;
+        return;
+      }
       // 未签发时 token 为空：先签发拿到 token 再渲染海报，避免 <img> 以
       // 空 token 请求二维码接口得到 404（CI 控制台报错的来源）。
       await issue();
@@ -41,11 +50,12 @@ async function load(): Promise<void> {
     entry.value = result.item;
   } catch (error) {
     errorText.value = errorMessage(error);
+    errorCode.value = error instanceof ApiError ? error.code : "";
   }
 }
 
 async function issue(): Promise<void> {
-  if (busy.value) {
+  if (busy.value || lanBlocked.value) {
     return;
   }
   busy.value = true;
@@ -53,11 +63,13 @@ async function issue(): Promise<void> {
     const result = await rotateEnrollEntry();
     entry.value = result.item;
     errorText.value = "";
+    errorCode.value = "";
     qrIndex.value = 0;
     toast("已生成固定录入入口；可直接打印海报");
     await refreshAfterWrite();
   } catch (error) {
     errorText.value = errorMessage(error);
+    errorCode.value = error instanceof ApiError ? error.code : "";
   } finally {
     busy.value = false;
   }
@@ -120,14 +132,17 @@ onBeforeUnmount(() => {
           <button type="button" class="close" aria-label="关闭" @click="emit('close')">×</button>
         </div>
         <div class="modal-body">
-          <div v-if="errorText" class="form-errors">{{ errorText }}</div>
+          <div v-if="errorText" class="form-errors">
+            <div>{{ errorText }}</div>
+            <p v-if="lanBlocked" class="help">切换到局域网模式：{{ LAN_MODE_STEPS }}</p>
+          </div>
           <template v-else-if="entry">
             <p class="help">
               把海报打印出来贴在墙上：租户用手机扫码即可填写姓名、证件号、证件照与签名（或签名章），企业租户还可上传公章。提交后档案自动出现在「档案」，建合同时可直接选择。
             </p>
             <div class="poster-tools">
               <button type="button" id="posterPrintBtn" class="primary" :disabled="!enabled" @click="printPoster">打印海报</button>
-              <button type="button" id="posterRotateBtn" :disabled="busy" @click="rotate">换码（旧海报失效）</button>
+              <button type="button" id="posterRotateBtn" :disabled="busy || lanBlocked" @click="rotate">换码（旧海报失效）</button>
               <button v-if="enabled" type="button" id="posterDisableBtn" class="danger" :disabled="busy" @click="disable">停用</button>
               <span class="poster-state" :class="enabled ? 'ok' : 'off'">
                 {{ enabled ? "入口已启用" : "入口已停用" }}

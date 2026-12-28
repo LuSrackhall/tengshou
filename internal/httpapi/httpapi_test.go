@@ -31,6 +31,7 @@ type fixture struct {
 	partyBID   string
 	contractID string
 	dataDir    string
+	settings   *config.Settings
 	service    *service.Service
 	store      *store.Store
 	reader     *store.Reader
@@ -142,8 +143,8 @@ func newFixtureWithOptions(t *testing.T, opts fixtureOptions) *fixture {
 	ts := httptest.NewServer(server.Handler())
 	t.Cleanup(ts.Close)
 	return &fixture{server: ts, apiServer: server, handler: server.Handler(), partyID: partyAID,
-		partyBID: partyBID, contractID: contractID, dataDir: dataDir, service: svc,
-		store: st, reader: reader}
+		partyBID: partyBID, contractID: contractID, dataDir: dataDir, settings: settings,
+		service: svc, store: st, reader: reader}
 }
 
 func (f *fixture) get(t *testing.T, path string, auth bool) (*http.Response, []byte) {

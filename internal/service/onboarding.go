@@ -219,8 +219,8 @@ func (s *Service) checkSignatureLAN(in OnboardingCheckInput) OnboardingCheckItem
 	switch {
 	case !in.AllowLAN:
 		item.Status = CheckStatusWarn
-		item.Detail = "局域网签名已关闭（config.json 的 http.allow_lan=false）"
-		item.Action = "如需手机扫码留存签名，把 allow_lan 改为 true 后重新打开腾手；不用手机签名可忽略"
+		item.Detail = "当前为仅本机模式（config.json 的 http.allow_lan=false），自助建档二维码 / 海报 / 扫码签名均不可用"
+		item.Action = "把 config.json 的 http.allow_lan 改为 true（或启动时去掉 --loopback），保存后重启腾手；手机与电脑连接同一局域网"
 	case len(in.LANHosts) == 0:
 		item.Status = CheckStatusWarn
 		item.Detail = "已允许局域网，但没有检测到可用的局域网地址"

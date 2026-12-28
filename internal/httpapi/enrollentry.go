@@ -74,6 +74,9 @@ func (s *Server) handleAppRotateEnrollEntry(w http.ResponseWriter, r *http.Reque
 		writeError(w, http.StatusServiceUnavailable, "settings_unavailable", "设置不可用，无法生成自助录入入口")
 		return
 	}
+	if _, ok := s.lanPrefixes(w, "/enroll/", "手机无法打开自助建档页"); !ok {
+		return
+	}
 	token, err := s.opts.Settings.RotateEnrollEntry()
 	if err != nil {
 		s.internalError(w, "rotate enroll entry", err)

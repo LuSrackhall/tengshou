@@ -293,7 +293,14 @@ func TestOnboardingSelfCheck(t *testing.T) {
 	if item := checkItem(t, view, "template"); item.Status != "warn" || item.Target != "templates" {
 		t.Fatalf("template = %+v", item)
 	}
-	if item := checkItem(t, view, "signature_lan"); item.Status != "warn" {
+	if item := checkItem(t, view, "signature_lan"); item.Status != "warn" ||
+		!strings.Contains(item.Detail, "http.allow_lan=false") ||
+		!strings.Contains(item.Detail, "自助建档") ||
+		!strings.Contains(item.Detail, "扫码签名") ||
+		!strings.Contains(item.Action, "http.allow_lan") ||
+		!strings.Contains(item.Action, "--loopback") ||
+		!strings.Contains(item.Action, "重启") ||
+		item.Target != "settings" {
 		t.Fatalf("signature_lan = %+v", item)
 	}
 	if item := checkItem(t, view, "backup"); item.Status != "warn" {

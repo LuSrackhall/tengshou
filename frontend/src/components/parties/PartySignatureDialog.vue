@@ -11,6 +11,7 @@ import {
 } from "../../api/endpoints";
 import type { Party, SignatureSession } from "../../api/types";
 import { toast } from "../../bridge/app";
+import { LAN_MODE_STEPS } from "../../shell/lanMode";
 import ModalDialog from "../../ui/ModalDialog.vue";
 import { useQrSession } from "../signatures/useQrSession";
 
@@ -22,6 +23,7 @@ const {
   session,
   starting,
   startError,
+  lanBlocked,
   stateText,
   stateClass,
   qrIndex,
@@ -74,14 +76,17 @@ onMounted(() => {
         </template>
         <template v-else-if="starting"><div class="sign-qr-empty">正在生成二维码…</div></template>
         <template v-else-if="startError">
-          <div class="sign-qr-empty error">{{ startError }}</div>
+          <div class="sign-qr-empty error">
+            <div>{{ startError }}</div>
+            <p v-if="lanBlocked" class="help">切换到局域网模式：{{ LAN_MODE_STEPS }}</p>
+          </div>
         </template>
         <template v-else>点击「重新生成二维码」开始采集。</template>
       </div>
     </div>
     <template #foot>
       <button type="button" @click="emit('close')">关闭</button>
-      <button type="button" class="primary" :disabled="starting" @click="startSession">重新生成二维码</button>
+      <button type="button" class="primary" :disabled="starting || lanBlocked" @click="startSession">重新生成二维码</button>
     </template>
   </ModalDialog>
 </template>

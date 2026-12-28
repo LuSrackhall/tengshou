@@ -22,6 +22,15 @@ tengshou-cli serve --data-dir ./data --loopback
 
 终端会打印本机与局域网地址，以及数据接口令牌。
 
+## 应用首屏引导契约
+
+桌面应用首屏调用 `GET /app/api/v1/bootstrap`（回环 + `X-Tengshou-App: 1`），
+返回版本、schema 版本、操作者、年度、统计、`mcp_write_enabled`、`onboarding` 与
+`now`，并下传 `allow_lan`（布尔，唯一真值源 `config.json` 的 `http.allow_lan`；
+`--loopback` 启动时为 `false`）。前端据此区分仅本机与局域网模式：仅本机态下
+自助建档二维码 / 海报入口禁用并提示把 `http.allow_lan` 改为 `true`（或去掉
+`--loopback`）后重启腾手，手机与电脑连接同一 Wi-Fi 后即可扫码。
+
 ## 认证
 
 `config.json` 中的 `http.token` 在首次运行时自动生成（48 位十六进制）。
@@ -173,6 +182,13 @@ v0.2 租户档案升级新增（同样仅限回环的应用写入面）：
 与 `/sign/<token>` 同样是 LAN only、一次性令牌；提交内容为类型 `kind`
 （`person` / `organization`，缺省 `person`）、姓名、`doc_type`、证件号、
 证件照正反面与手写签名，手机页的证件类型默认跟随档案类型，可手动切换。
+
+自助建档会话与固定录入入口均要求局域网模式：仅本机态（`allow_lan=false` 或
+`--loopback`）的 `POST /app/api/v1/enroll-sessions` 与
+`POST /app/api/v1/enroll-entry/rotate` 返回 `409 lan_required` 且不落盘海报 token；
+`allow_lan=true` 但未发现局域网 IPv4 地址时返回 `409 lan_unavailable`。
+切换方式：把 `config.json` 的 `http.allow_lan` 改为 `true`（或启动时去掉
+`--loopback`），保存后重启腾手；手机与电脑连接同一 Wi-Fi 后即可扫码。
 
 多资产自动计价（S2）新增只读预览端点：
 `POST /app/api/v1/contracts/price-preview`，请求

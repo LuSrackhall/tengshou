@@ -23,6 +23,7 @@ import type {
   SignatureSession,
 } from "../../api/types";
 import { errorMessage, refreshAfterWrite, toast } from "../../bridge/app";
+import { LAN_MODE_STEPS } from "../../shell/lanMode";
 import { fmtDate } from "../../ui/format";
 import SignatureSummary from "./SignatureSummary.vue";
 import { useQrSession } from "./useQrSession";
@@ -68,6 +69,7 @@ const {
   session,
   starting,
   startError,
+  lanBlocked,
   stateText,
   stateClass,
   qrIndex,
@@ -265,7 +267,10 @@ onBeforeUnmount(() => {
               </template>
               <template v-else-if="starting"><div class="sign-qr-empty">正在生成二维码…</div></template>
               <template v-else-if="startError">
-                <div class="sign-qr-empty error">{{ startError }}</div>
+                <div class="sign-qr-empty error">
+                  <div>{{ startError }}</div>
+                  <p v-if="lanBlocked" class="help">切换到局域网模式：{{ LAN_MODE_STEPS }}</p>
+                </div>
               </template>
               <template v-else>点击下方「生成签名二维码」，让签名人用手机扫码手写。</template>
             </div>
@@ -273,7 +278,7 @@ onBeforeUnmount(() => {
         </div>
         <div class="modal-foot">
           <button type="button" @click="emit('close')">关闭</button>
-          <button type="button" class="primary" :disabled="starting" @click="startSession">
+          <button type="button" class="primary" :disabled="starting || lanBlocked" @click="startSession">
             {{ startLabel }}
           </button>
         </div>

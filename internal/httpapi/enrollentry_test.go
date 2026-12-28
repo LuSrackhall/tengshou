@@ -156,6 +156,68 @@ func TestAppFixedEnrollEntryFlow(t *testing.T) {
 	}
 }
 
+// A loopback-only rotate must be rejected before writing a token, so the
+// GET /enroll-entry view stays unissued. The same applies to lan_unavailable.
+func TestAppRotateEnrollEntryRequiresLANBeforeWritingToken(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		allowLAN  bool
+		lanHosts  []string
+		errorCode string
+	}{
+		{"lan_required", false, nil, "lan_required"},
+		{"lan_unavailable", true, []string{}, "lan_unavailable"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newFixtureWithOptions(t, fixtureOptions{allowLAN: tc.allowLAN, lanHosts: tc.lanHosts})
+			resp, body := f.appRequest(t, http.MethodPost, "/app/api/v1/enroll-entry/rotate", nil, nil)
+			if resp.StatusCode != http.StatusConflict || errorCodeRecorder(t, resp, body) != tc.errorCode {
+				t.Fatalf("rotate: %d %s", resp.StatusCode, body)
+			}
+			resp, body = f.appRequest(t, http.MethodGet, "/app/api/v1/enroll-entry", nil, nil)
+			if resp.StatusCode != http.StatusOK {
+				t.Fatalf("get after rejected rotate: %d %s", resp.StatusCode, body)
+			}
+			item := decodeAppItem(t, body)
+			if item["issued"] != false {
+				t.Fatalf("rejected rotate must not issue a token: %v", item)
+			}
+			if token, _ := f.settings.EnrollEntryToken(); token != "" {
+				t.Fatalf("settings token written despite rejection: %q", token)
+			}
+		})
+	}
+}
+
+// Once a poster is issued, a loopback-only run must keep the existing token
+// intact and refuse both poster rotation and one-time enrollment sessions.
+func TestAppIssuedEnrollEntryStaysIntactOnLoopback(t *testing.T) {
+	f := newFixtureWithOptions(t, fixtureOptions{allowLAN: true, lanHosts: []string{"192.168.1.50"}})
+	resp, body := f.appRequest(t, http.MethodPost, "/app/api/v1/enroll-entry/rotate", nil, nil)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("initial rotate: %d %s", resp.StatusCode, body)
+	}
+	before, _ := f.settings.EnrollEntryToken()
+	if before == "" {
+		t.Fatal("initial rotate did not persist a token")
+	}
+
+	loopback := newFixtureWithOptions(t, fixtureOptions{})
+	loopback.settings = f.settings
+	resp, body = loopback.appRequest(t, http.MethodPost, "/app/api/v1/enroll-entry/rotate", nil, nil)
+	if resp.StatusCode != http.StatusConflict || errorCodeRecorder(t, resp, body) != "lan_required" {
+		t.Fatalf("loopback rotate: %d %s", resp.StatusCode, body)
+	}
+	after, _ := f.settings.EnrollEntryToken()
+	if after != before {
+		t.Fatalf("token changed on rejected rotate: %q -> %q", before, after)
+	}
+	resp, body = loopback.appRequest(t, http.MethodPost, "/app/api/v1/enroll-sessions", nil, nil)
+	if resp.StatusCode != http.StatusConflict || errorCodeRecorder(t, resp, body) != "lan_required" {
+		t.Fatalf("loopback enroll sessions: %d %s", resp.StatusCode, body)
+	}
+}
+
 func TestAppArchiveReuseSettings(t *testing.T) {
 	f := newFixture(t)
 	resp, body := f.appRequest(t, http.MethodGet, "/app/api/v1/settings/archive-reuse", nil, nil)

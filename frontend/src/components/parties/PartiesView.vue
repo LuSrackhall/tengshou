@@ -17,11 +17,25 @@ import {
   toast,
 } from "../../bridge/app";
 import { useListPagination } from "../../composables/useListPagination";
+import {
+  LAN_MODE_BLOCKED_SHORT,
+  LAN_MODE_STEPS,
+} from "../../shell/lanMode";
+import { switchTab } from "../../shell/tabs";
 import ListPagination from "../common/ListPagination.vue";
 import PartyFormModal from "./PartyFormModal.vue";
 import EnrollSessionDialog from "./EnrollSessionDialog.vue";
 import EnrollPosterDialog from "./EnrollPosterDialog.vue";
 import { partyFieldValue } from "./format";
+
+const props = defineProps<{ allowLan: boolean | null; modeReady: boolean }>();
+
+const loopbackOnly = computed(() => props.modeReady && props.allowLan === false);
+const lanModeGuide = computed(
+  () =>
+    "当前为仅本机模式，手机无法打开自助建档/海报页。切换到局域网模式：" +
+    LAN_MODE_STEPS,
+);
 
 const fields = ref<FieldDefinition[]>([]);
 const parties = ref<Party[]>([]);
@@ -183,9 +197,25 @@ onBeforeUnmount(() => {
       autocomplete="off"
     >
     <span class="spacer"></span>
-    <button type="button" id="enrollQrBtn" @click="enrollOpen = true">自助建档二维码</button>
-    <button type="button" id="enrollPosterBtn" @click="posterOpen = true">自助录入海报（可打印）</button>
+    <button
+      type="button"
+      id="enrollQrBtn"
+      :disabled="loopbackOnly"
+      :title="loopbackOnly ? lanModeGuide : '让租户手机扫码自助填写档案'"
+      @click="enrollOpen = true"
+    >自助建档二维码<span v-if="loopbackOnly" class="lan-unavailable">（{{ LAN_MODE_BLOCKED_SHORT }}）</span></button>
+    <button
+      type="button"
+      id="enrollPosterBtn"
+      :disabled="loopbackOnly"
+      :title="loopbackOnly ? lanModeGuide : '生成可打印的长期自助录入海报'"
+      @click="posterOpen = true"
+    >自助录入海报（可打印）<span v-if="loopbackOnly" class="lan-unavailable">（{{ LAN_MODE_BLOCKED_SHORT }}）</span></button>
     <button type="button" id="newPartyBtn" class="primary" @click="openCreate">新建相对方</button>
+  </div>
+  <div v-if="loopbackOnly" id="lanModeGuide" class="hint lan-mode-guide">
+    {{ lanModeGuide }}
+    <button type="button" @click="switchTab('settings')">前往设置查看当前模式</button>
   </div>
   <div id="partySummary" class="summary">{{ loaded ? summary : "" }}</div>
   <div class="table-wrap">
@@ -243,6 +273,20 @@ onBeforeUnmount(() => {
     @close="closeForm"
     @open-contract="onOpenContract"
   />
-  <EnrollSessionDialog v-if="enrollOpen" @close="enrollOpen = false" />
-  <EnrollPosterDialog v-if="posterOpen" @close="posterOpen = false" />
+  <EnrollSessionDialog v-if="enrollOpen && props.allowLan === true" @close="enrollOpen = false" />
+  <EnrollPosterDialog v-if="posterOpen && props.allowLan === true" @close="posterOpen = false" />
 </template>
+
+<style scoped>
+.lan-unavailable {
+  color: var(--danger, #b4342c);
+  font-size: 12px;
+}
+.lan-mode-guide {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  border-color: var(--danger, #b4342c);
+}
+</style>

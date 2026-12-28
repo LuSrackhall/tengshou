@@ -12,7 +12,9 @@ import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 import { collectPanelText, stepHistoryMessage } from "./user-view-panel-text.mjs";
-export { stepHistoryMessage };
+import { STALL_ACTION_WINDOW, STALL_HINT, detectRepeatStall, stallSummary } from "./user-view-stall.mjs";
+import { buildReportMarkdown } from "./user-view-report.mjs";
+export { buildReportMarkdown, stepHistoryMessage };
 
 const TOOL_DIR = path.dirname(fileURLToPath(import.meta.url));
 export const REPO_ROOT = path.resolve(TOOL_DIR, "../..");
@@ -29,7 +31,7 @@ export function parseBoundedInt(raw, name, fallback, max) {
   return n;
 }
 
-export function buildSystemPrompt({ scenario, visitCount = 0, journal = "" } = {}) {
+export function buildSystemPrompt({ scenario, visitCount = 0, journal = "", stallHint = "" } = {}) {
   const text = String(scenario ?? "").trim();
   if (!text) throw new Error("buildSystemPrompt 需要 scenario");
   const identity = "你是一位长期使用的用户，长期使用「腾手」，同时也是一位设计/体验评审者。";
@@ -54,6 +56,7 @@ export function buildSystemPrompt({ scenario, visitCount = 0, journal = "" } = {
     '{"action":"key","key":"<按键>"} 按一个键，如 Enter、Tab、Escape',
     '{"action":"scroll","dy":<数字>} 在当前鼠标位置滚动，正数向下（弹窗打开时滚的是弹窗内部区域，不是页面整体）',
     '滚动提示：滚动发生在当前鼠标所在位置；弹窗打开时如需滚动表单，请先移动鼠标到弹窗中部，固定底栏按钮（如取消、保存）不随弹窗内容滚动。',
+    ...(stallHint ? [stallHint] : []),
     '{"action":"finish","summary":"<一句话总结>","findings":[{"title":"<标题>","severity":"high|medium|low","area":"<区域>","description":"<你做了什么>","expected":"<你本以为会怎样>","actual":"<你实际看到什么>","evidence":"<证据截图>"}],"design_questions":[{"title":"<设计/体验质疑标题>","why":"<为什么>","steps":"<步骤>","repro":"<复现>"}],"design_conclusion":{"verdict":"reasonable|questionable|unreasonable|not_evaluated","complexity":"simple|acceptable|complex|not_evaluated","reason":"<原因>"}} 结束探索并汇报发现（没有发现就给空数组）',
     "",
     "description 写你做了什么；expected 写你本以为会发生什么；actual 写你实际看到什么；evidence 写证据（截图文件名）。",
@@ -227,73 +230,6 @@ export async function appendJournalEntry(stateDir, { round, scenario, summary = 
   return next;
 }
 
-function describeAction(action) {
-  switch (action?.action) {
-    case "click": return `click (${action.x}, ${action.y})`;
-    case "type": return `type ${JSON.stringify(action.text)}`;
-    case "key": return `key ${action.key}`;
-    case "scroll": return `scroll dy=${action.dy}`;
-    case "finish": return "finish";
-    default: return JSON.stringify(action);
-  }
-}
-
-export function buildReportMarkdown(report, traceRows = []) {
-  const findings = Array.isArray(report.findings) ? report.findings : [];
-  const lines = [
-    "# 用户视角体验评审报告",
-    "",
-    "## 场景",
-    "",
-    report.scenario || "",
-    "",
-    "## 尝试过程",
-    "",
-    `共探索 ${report.steps ?? traceRows.length} 步，完整记录见 trace.jsonl。`,
-    "",
-    ...traceRows.map((row, i) => `${i + 1}. ${describeAction(row.action)} — ${row.screenshot || ""}`),
-    "",
-    "## 原话感受",
-    "",
-    report.summary || "（无）",
-    "",
-    "## 发现",
-    "",
-  ];
-  if (!findings.length) lines.push("（本轮没有发现）");
-  findings.forEach((f, i) => {
-    lines.push(
-      `### ${i + 1}. ${f.title}`,
-      "",
-      `- 严重度：${f.severity}`,
-      `- 区域：${f.area || "（未填）"}`,
-      `- 描述：${f.description || "（未填）"}`,
-      `- 我以为：${f.expected || "（未填）"}`,
-      `- 我看到：${f.actual || "（未填）"}`,
-      `- 证据：${f.evidence || "（未填）"}`,
-      "",
-    );
-  });
-  const designQuestions = Array.isArray(report.design_questions) ? report.design_questions : [];
-  lines.push("## 设计/体验质疑", "");
-  if (!designQuestions.length) lines.push("（本次走查未提出）", "");
-  designQuestions.forEach((q, i) => {
-    const question = normalizeDesignQuestion(q, i);
-    lines.push(
-      `### ${i + 1}. ${question.title}`,
-      "",
-      `- 为什么：${question.why}`,
-      `- 步骤：${question.steps}`,
-      `- 复现：${question.repro}`,
-      "",
-    );
-  });
-  const designConclusion = normalizeDesignConclusion(report.design_conclusion);
-  lines.push(`设计结论：${designConclusion.verdict}（复杂度：${designConclusion.complexity}） — ${designConclusion.reason}`, "");
-  lines.push("## 证据截图", "", ...(traceRows.length ? traceRows.map((r) => `- ${r.screenshot || ""}`) : ["（无）"]), "");
-  return lines.join("\n");
-}
-
 export function buildStepUserMessage(step, panelText, screenshotDataUrl) {
   return {
     role: "user",
@@ -384,7 +320,10 @@ function freePort() {
 }
 
 function runDemo(cliPath, dataDir) {
-  const result = spawnSync(cliPath, ["demo", "--data-dir", dataDir], {
+  const reset = existsSync(path.join(dataDir, "tengshou.db"));
+  const args = ["demo", "--data-dir", dataDir];
+  if (reset) args.push("--reset");
+  const result = spawnSync(cliPath, args, {
     encoding: "utf8",
     windowsHide: true,
     timeout: 180000,
@@ -494,7 +433,12 @@ export async function runAgent(env = process.env) {
     await page.waitForLoadState("load").catch(() => {});
     await page.waitForTimeout(800);
 
-    const systemPrompt = buildSystemPrompt({ scenario, visitCount, journal: journalBefore });
+    const systemPrompt = buildSystemPrompt({
+      scenario,
+      visitCount,
+      journal: journalBefore,
+      stallHint: STALL_HINT,
+    });
     const history = [];
     let summary = "";
     let findings = [];
@@ -502,6 +446,8 @@ export async function runAgent(env = process.env) {
     let designConclusion = { verdict: "not_evaluated", complexity: "not_evaluated", reason: "" };
     let finished = false;
     let steps = 0;
+    let stallReason = "";
+    const recentActions = [];
 
     for (let step = 1; step <= maxSteps; step++) {
       steps = step;
@@ -536,6 +482,12 @@ export async function runAgent(env = process.env) {
         history.push({ role: "user", content: `上一条不是合法的 JSON 动作：${error.message}。请只返回一个 JSON 动作。` });
         continue;
       }
+      recentActions.push(action);
+      const stall = detectRepeatStall(recentActions);
+      if (stall) {
+        stallReason = stall;
+        break;
+      }
       const row = { step, action, panelText, screenshot, url: page.url(), time: new Date().toISOString() };
       traceRows.push(row);
       await appendFile(tracePath, `${JSON.stringify(row)}\n`, "utf8");
@@ -556,6 +508,7 @@ export async function runAgent(env = process.env) {
       }
     }
 
+    const status = finished ? "finished" : stallReason ? "stalled" : "budget_exhausted";
     const report = {
       schema: "user-view-review-report.v1",
       scenario,
@@ -563,11 +516,12 @@ export async function runAgent(env = process.env) {
       round,
       started_at: startedAt,
       finished_at: new Date().toISOString(),
-      status: finished ? "finished" : "budget_exhausted",
+      status,
       steps,
       max_steps: maxSteps,
       max_issues: maxIssues,
-      summary: summary || (finished ? "（模型未给出总结）" : "达到最大步数上限，未收到 finish。"),
+      ...(stallReason ? { stall_reason: stallReason } : {}),
+      summary: summary || (finished ? "（模型未给出总结）" : stallSummary(stallReason, STALL_ACTION_WINDOW)),
       findings,
       design_questions: designQuestions,
       design_conclusion: designConclusion,

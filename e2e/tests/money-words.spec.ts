@@ -228,6 +228,11 @@ test.describe("场景 G1：合同表单金额大写", () => {
       await expect(
         renewAmount.locator("#f_contract_words_amount"),
       ).toHaveValue(override);
+      const confirmText: string[] = [];
+      page.on("dialog", (dialog) => {
+        confirmText.push(dialog.message());
+        void dialog.accept();
+      });
       await renewDialog.getByRole("button", { name: "保存", exact: true }).click();
 
       // 续签保存后界面直接打开新合同编辑框（onCreated）。

@@ -367,6 +367,13 @@ func TestRenewalCarriesAssetsAndDeposit(t *testing.T) {
 	if draft.Input.AssetID != a1.ID || draft.Input.Deposit != 5000 || draft.Input.Amount != 0 {
 		t.Fatalf("renewal input = %+v", draft.Input)
 	}
+	// 来源基线按 position 顺序携带资产 ID，金额取来源实际金额而非置 0 的 input.amount。
+	if draft.Source.Amount != source.Amount || draft.Source.Deposit != 5000 ||
+		len(draft.Source.Assets) != 2 || draft.Source.Assets[0].AssetID != a1.ID ||
+		draft.Source.Assets[1].AssetID != a2.ID {
+		t.Fatalf("source baseline (assets multi-asset) = %+v, want amount=%v",
+			draft.Source, source.Amount)
+	}
 	for _, key := range []string{"assets", "deposit"} {
 		if !containsString(draft.Reused, key) {
 			t.Fatalf("reused = %v, missing %q", draft.Reused, key)

@@ -52,6 +52,8 @@ export interface ContractPricingForm {
   statusOptions: ComputedRef<string[] | undefined>;
   /** 金额区提示（自动计价只读 / 历史合同手工填写 / 计算中或错误原因）。 */
   amountHint: ComputedRef<string>;
+  /** 预览最新状态，与保存门禁共用同一状态源。 */
+  previewState: Ref<ContractPreviewState>;
   onPreviewState: (state: ContractPreviewState) => void;
 }
 
@@ -136,13 +138,20 @@ export function useContractPricing(
         return state.warnings.join("；");
       }
       const source = amountSourceSummary(state.items);
-      return source
+      const base = source
         ? `金额按资产租金自动计算（只读）：${source}`
         : "金额按资产租金自动计算（只读）";
+      const renewalAmount = options().renewal?.source.amount;
+      return renewalAmount === undefined
+        ? base
+        : `${base}（来源合同金额 ¥${renewalAmount.toFixed(2)}）`;
     }
     if (manualPricing.value) {
       if (options().mode === "create") {
-        return "手工金额合同：金额手工填写，续签沿用原合同金额";
+        const renewalAmount = options().renewal?.source.amount;
+        return renewalAmount === undefined
+          ? "手工金额合同：金额手工填写，续签沿用原合同金额"
+          : `手工金额合同：金额手工填写，续签沿用原合同金额（来源合同金额 ¥${renewalAmount.toFixed(2)}）`;
       }
       return "历史合同：金额手工填写";
     }
@@ -195,6 +204,7 @@ export function useContractPricing(
     fallbackAssets,
     statusOptions,
     amountHint,
+    previewState,
     onPreviewState,
   };
 }

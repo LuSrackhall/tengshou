@@ -55,6 +55,12 @@ func shiftLeaseYear(date string, years int) string {
 	return addYearsClamped(parsed, years).Format(billingDateLayout)
 }
 
+// RenewalSourceAsset is a narrow source-asset projection used only by the
+// frontend renewal diff; it does not participate in saving.
+type RenewalSourceAsset struct {
+	AssetID string `json:"asset_id"`
+}
+
 // RenewalSource identifies the contract a renewal draft was built from.
 type RenewalSource struct {
 	ID         string `json:"id"`
@@ -71,6 +77,10 @@ type RenewalSource struct {
 	LeaseEnd   string `json:"lease_end,omitempty"`
 	// PricingMode 是来源合同的计价口径（manual / assets）；续签沿用该口径。
 	PricingMode string `json:"pricing_mode"`
+	// Amount / Deposit / Assets 为只读来源基线，供前端展示金额对比与保存前差异确认。
+	Amount  float64              `json:"amount"`
+	Deposit float64              `json:"deposit"`
+	Assets  []RenewalSourceAsset `json:"assets,omitempty"`
 }
 
 // RenewalDraft is the prefilled new-contract payload for B7 repeat signing.
@@ -205,6 +215,11 @@ func (s *Service) RenewalDraft(ctx context.Context, contractID string) (RenewalD
 	sort.Strings(keys)
 	reused = append(reused, keys...)
 
+	sourceAssets := make([]RenewalSourceAsset, 0, len(assets))
+	for _, asset := range assets {
+		sourceAssets = append(sourceAssets, RenewalSourceAsset{AssetID: asset.AssetID})
+	}
+
 	return RenewalDraft{
 		Source: RenewalSource{
 			ID: source.ID, ContractNo: source.ContractNo,
@@ -212,6 +227,7 @@ func (s *Service) RenewalDraft(ctx context.Context, contractID string) (RenewalD
 			Status:     source.Status,
 			LeaseStart: source.LeaseStart, LeaseEnd: source.LeaseEnd,
 			PricingMode: sourceMode,
+			Amount:      source.Amount, Deposit: source.Deposit, Assets: sourceAssets,
 		},
 		Input:  input,
 		Reused: reused,

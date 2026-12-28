@@ -4,7 +4,7 @@
 // 行为与拆分前一致：客户端必填预校验 → 续签早终止本地确认 → 服务端保存
 // （422 字段错误回到汇总条）→ 风险警告 toast → 档案复用与刷新；删除含二次
 // 确认与变更记录（服务端写入）。
-import { computed, ref, type Ref } from "vue";
+import { computed, ref, watch, type Ref } from "vue";
 import { ApiError } from "../../api/client";
 import {
   createContract,
@@ -28,7 +28,19 @@ import {
   type ContractInputExtras,
   type ContractSeed,
 } from "./form";
+import {
+  renewalDiffItems,
+  renewalDiffPrompt,
+  type RenewalComparisonSnapshot,
+  type RenewalDiffItem,
+} from "./renewalDiff";
 import type { RenewalTerminationSource } from "./useContractTermination";
+
+export interface RenewalBannerState {
+  items: RenewalDiffItem[];
+  sourceAmount: number;
+  currentAmount: number;
+}
 
 export interface ContractFormSubmitOptions {
   mode: () => "create" | "edit";
@@ -46,6 +58,10 @@ export interface ContractFormSubmitOptions {
   partyBName: () => string;
   assetIDs: () => string[];
   deposit: () => number;
+  /** 自动计价预览当前状态，与金额区提示共用同一状态源。 */
+  previewState: () => { pending: boolean; error: string };
+  /** 供横幅展示的差异项与来源金额。 */
+  onDiffChange?: (banner: RenewalBannerState) => void;
   terminationExtras: (renewalConfirmed: boolean) => Pick<
     ContractInputExtras,
     "terminatedOn" | "terminationReason" | "terminationNote" | "renewalTerminationConfirm"
@@ -66,12 +82,77 @@ export interface ContractFormSubmitOptions {
   created: (contract: Contract) => void;
 }
 
+async function waitForAmountPreview(isPending: () => boolean, timeoutMs: number): Promise<void> {
+  const deadline = Date.now() + timeoutMs;
+  while (isPending() && Date.now() < deadline) {
+    await new Promise((resolve) => window.setTimeout(resolve, 50));
+  }
+}
+
 export function useContractFormSubmit(options: ContractFormSubmitOptions) {
   const saving = ref(false);
+  const diffItems = ref<RenewalDiffItem[]>([]);
+  const sourceAmount = ref(0);
+  const currentAmount = ref(0);
   const allowedLifecycleDirty = computed(() =>
     options.lifecycleDirtyOptions
       ? hasAllowedLifecycleDirty(options.lifecycleDirtyOptions())
       : false,
+  );
+
+  const renewalActive = computed(() => options.mode() === "create" && options.renewal() !== null);
+  const previewGated = computed(
+    () => renewalActive.value && options.renewal()?.source.pricing_mode === "assets",
+  );
+  const blockedByPreview = computed(
+    () => previewGated.value && options.previewState().pending,
+  );
+
+  function currentSnapshot(): RenewalComparisonSnapshot {
+    return {
+      title: (options.values.title ?? "").trim(),
+      year: Number(options.values.year) || 0,
+      lease_start: options.values.lease_start ?? "",
+      lease_end: options.values.lease_end ?? "",
+      amount: Number(options.values.amount) || 0,
+      deposit: options.deposit(),
+      assetIDs: options.assetIDs(),
+    };
+  }
+
+  function updateDiff(): void {
+    const renewal = options.renewal();
+    if (!renewalActive.value || !renewal || blockedByPreview.value) {
+      diffItems.value = [];
+      sourceAmount.value = renewal?.source.amount ?? 0;
+      currentAmount.value = Number(options.values.amount) || 0;
+    } else {
+      sourceAmount.value = renewal.source.amount;
+      currentAmount.value = Number(options.values.amount) || 0;
+      diffItems.value = renewalDiffItems(renewal, currentSnapshot());
+    }
+    options.onDiffChange?.({
+      items: diffItems.value,
+      sourceAmount: sourceAmount.value,
+      currentAmount: currentAmount.value,
+    });
+  }
+
+  watch(
+    () => [
+      options.mode(),
+      options.renewal(),
+      options.values.title,
+      options.values.year,
+      options.values.lease_start,
+      options.values.lease_end,
+      options.values.amount,
+      options.deposit(),
+      options.assetIDs().join("\u0000"),
+      blockedByPreview.value,
+    ],
+    updateDiff,
+    { immediate: true, deep: true },
   );
 
   function currentInput(): ContractInputExtras {
@@ -100,6 +181,35 @@ export function useContractFormSubmit(options: ContractFormSubmitOptions) {
       options.showErrors(missing, "");
       return;
     }
+    const renewal = options.renewal();
+    // 自动计价预览未回填前金额仍为空/旧值，禁止以 0 参与差异比较或保存。
+    if (previewGated.value && renewal) {
+      const state = options.previewState();
+      if (state.pending) {
+        return;
+      }
+      await waitForAmountPreview(() => options.previewState().pending, 5000);
+      const settled = options.previewState();
+      if (settled.pending) {
+        options.showErrors([], "金额计算超时，请稍后重试");
+        return;
+      }
+      if (settled.error) {
+        options.showErrors([], `金额无法计算：${settled.error}`);
+        return;
+      }
+      const previewAmount = Number(options.values.amount) || 0;
+      if (previewAmount <= 0) {
+        options.showErrors([], "金额尚未计算完成，请稍后重试");
+        return;
+      }
+      updateDiff();
+    }
+    // 保存前差异确认：仅续签新建且非 409 重试时弹出；取消不进入 saving、不发 POST。
+    const diff = !confirmRenewal && renewal && renewalActive.value ? diffItems.value : [];
+    if (diff.length && renewal && !window.confirm(renewalDiffPrompt(renewal.source.contract_no, diff))) {
+      return;
+    }
     // 续签起租日早于原合同到期日：先在本地确认，避免一次注定失败的请求；
     // 服务端仍会校验同样的规则，数据在确认后变化时回退到错误确认。
     const status = (options.values.status ?? "").trim();
@@ -118,8 +228,6 @@ export function useContractFormSubmit(options: ContractFormSubmitOptions) {
     options.errorText.value = "";
     const extras = currentInput();
     extras.renewalTerminationConfirm = confirmRenewal || undefined;
-    const renewal = options.renewal();
-    extras.pricingMode = renewal?.source.pricing_mode;
     const input = collectContractInput(
       options.fields(),
       options.values,
@@ -204,5 +312,5 @@ export function useContractFormSubmit(options: ContractFormSubmitOptions) {
     }
   }
 
-  return { saving, submit, remove, allowedLifecycleDirty };
+  return { saving, blockedByPreview, diffItems, sourceAmount, currentAmount, submit, remove, allowedLifecycleDirty };
 }

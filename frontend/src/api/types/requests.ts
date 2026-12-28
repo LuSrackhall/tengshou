@@ -185,6 +185,10 @@ export interface RenewalDraft {
     lease_end?: string;
     /** 来源合同计价口径（服务端始终返回归一化后的值）；续签沿用该口径。 */
     pricing_mode: ContractPricingMode;
+    /** 来源合同金额/押金与资产 ID 清单：只读基线，供续签差异确认。 */
+    amount: number;
+    deposit?: number;
+    assets?: Array<{ asset_id: string }>;
   };
   input: ContractInput;
   /** 已从原合同带入的字段 key，供界面展示。 */

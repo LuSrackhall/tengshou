@@ -46,7 +46,7 @@ import PartyAPicker from "./PartyAPicker.vue";
 import PartyBPicker from "./PartyBPicker.vue";
 import TerminationFields from "./TerminationFields.vue";
 import { useContractPricing } from "./useContractPricing";
-import { useContractFormSubmit } from "./useContractFormSubmit";
+import { useContractFormSubmit, type RenewalBannerState } from "./useContractFormSubmit";
 import { snapshotContractValues } from "./useAllowedLifecycleDirty";
 import {
   CONTRACT_GROUP_BASIC,
@@ -146,14 +146,13 @@ const {
   fallbackAssets,
   statusOptions,
   amountHint,
-  onPreviewState,
+  onPreviewState, previewState,
 } = useContractPricing(() => ({
   mode: props.mode,
   contract: props.contract,
   detail: props.detail,
   renewal: props.renewal,
 }));
-
 function onAmountPreview(amount: number): void {
   if (autoPriced.value) {
     values.amount = amount > 0 ? String(amount) : "";
@@ -342,9 +341,8 @@ function onChange(notice: AppChangeNotice): void {
     toast("Agent（MCP）修改了当前打开的记录，变更记录已刷新；请核对后再保存");
   }
 }
-
-// 保存/删除动作在 useContractFormSubmit（S2 拆分，守住单文件行数上限）。
-const { saving, submit, remove, allowedLifecycleDirty } = useContractFormSubmit({
+const bannerRef = reactive<RenewalBannerState>({ items: [], sourceAmount: 0, currentAmount: 0 });
+const { saving, blockedByPreview, submit, remove, allowedLifecycleDirty } = useContractFormSubmit({
   mode: () => props.mode,
   contract: () => props.contract,
   renewal: () => props.renewal,
@@ -367,6 +365,8 @@ const { saving, submit, remove, allowedLifecycleDirty } = useContractFormSubmit(
   partyBName: () => partyBName.value,
   assetIDs: () => assetIDs.value,
   deposit: () => Number(deposit.value) || 0,
+  previewState: () => previewState.value,
+  onDiffChange: (banner) => Object.assign(bannerRef, banner),
   terminationExtras,
   confirmEarlyRenewal,
   renewalSource: () => renewalSource.value,
@@ -445,6 +445,9 @@ onBeforeUnmount(() => {
             :renewal="renewal"
             :party-b="partyB"
             :reused-count="reusedCount"
+            :diff-items="bannerRef.items"
+            :source-amount="bannerRef.sourceAmount"
+            :current-amount="bannerRef.currentAmount"
             @open-source="openSource"
           />
 
@@ -589,7 +592,7 @@ onBeforeUnmount(() => {
           >终止合同</button>
           <button type="button" @click="emit('close')">取消</button>
           <button v-if="mode === 'edit'" type="button" class="danger" @click="remove">删除</button>
-          <button v-if="!formLocked || allowedLifecycleDirty" type="button" class="primary" :disabled="saving" @click="submit()">保存</button>
+          <button v-if="!formLocked || allowedLifecycleDirty" type="button" class="primary" :disabled="saving || blockedByPreview" @click="submit()">保存</button>
         </div>
       </div>
     </div>

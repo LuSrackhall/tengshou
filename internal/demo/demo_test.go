@@ -778,3 +778,49 @@ func TestBackupFromApp(t *testing.T) {
 		t.Fatalf("backup missing: %v", err)
 	}
 }
+
+func TestResetDataDirPreservesJournalAndImportedTemplates(t *testing.T) {
+	dir := t.TempDir()
+	a, err := app.Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	now := time.Date(2026, 11, 22, 10, 0, 0, 0, time.UTC)
+	if _, err := demo.Seed(ctx, a, now); err != nil {
+		t.Fatalf("seed: %v", err)
+	}
+	a.Close()
+
+	journal := "## 第 1 轮\n- 场景：旧场景\n"
+	if err := os.WriteFile(filepath.Join(dir, "journal.md"), []byte(journal), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	userTemplate := filepath.Join(dir, "templates", "user-imported.html")
+	if err := os.WriteFile(userTemplate, []byte("<html>user</html>"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := demo.ResetDataDir(dir); err != nil {
+		t.Fatalf("reset: %v", err)
+	}
+	if got, err := os.ReadFile(filepath.Join(dir, "journal.md")); err != nil || string(got) != journal {
+		t.Fatalf("journal after reset = %q, err = %v", got, err)
+	}
+	if _, err := os.Stat(userTemplate); err != nil {
+		t.Fatalf("imported template removed: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "tengshou.db")); !os.IsNotExist(err) {
+		t.Fatalf("database still exists after reset: %v", err)
+	}
+	if err := demo.ResetDataDir(filepath.Join(dir, "nonexistent")); err == nil {
+		t.Fatal("reset on non-demo dir should fail")
+	}
+	a, err = app.Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer a.Close()
+	if _, err := demo.Seed(ctx, a, now); err != nil {
+		t.Fatalf("re-seed after reset: %v", err)
+	}
+}

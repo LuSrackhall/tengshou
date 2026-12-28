@@ -41,6 +41,34 @@ type Result struct {
 	FontPath           string
 }
 
+// ResetDataDir clears an existing demo data directory so a fresh seed can run
+// against the same path. Only files created by the demo layout are removed;
+// journal.md and user-imported templates are preserved.
+func ResetDataDir(dataDir string) error {
+	root, err := filepath.Abs(dataDir)
+	if err != nil {
+		return err
+	}
+	// A database file is the marker of an initialized data dir; fail closed
+	// otherwise so a mistyped path cannot delete arbitrary files.
+	if _, err := os.Stat(filepath.Join(root, "tengshou.db")); err != nil {
+		return fmt.Errorf("未找到示例数据目录的数据库文件 %s: %w", filepath.Join(root, "tengshou.db"), err)
+	}
+	for _, name := range []string{
+		"tengshou.db", "tengshou.db-wal", "tengshou.db-shm", "config.json",
+		"assets", "outputs", "backups", "logs", "fonts",
+	} {
+		if err := os.RemoveAll(filepath.Join(root, filepath.FromSlash(name))); err != nil {
+			return fmt.Errorf("清理示例数据目录 %s: %w", name, err)
+		}
+	}
+	// Templates are recreated by Seed; keep any user-imported templates.
+	if err := os.Remove(filepath.Join(root, "templates", "contract_basic.html")); err != nil && !os.IsNotExist(err) {
+		return fmt.Errorf("清理示例模板: %w", err)
+	}
+	return nil
+}
+
 // Run seeds the demo dataset entirely through the product's own service layer
 // and renders the sample contract PDF. It is idempotent: records are matched
 // by contract number and archive name.

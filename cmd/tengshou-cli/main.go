@@ -64,10 +64,11 @@ func run(args []string) error {
 		return nil
 	case "demo":
 		fs, c := newFlags("demo")
+		reset := fs.Bool("reset", false, "重置已有示例数据目录后重新播种")
 		if err := fs.Parse(args[1:]); err != nil {
 			return err
 		}
-		return runDemo(*c.dataDir, *c.fontPath, *c.fontIndex)
+		return runDemoWithReset(*c.dataDir, *c.fontPath, *c.fontIndex, *reset)
 	case "serve":
 		fs, c := newFlags("serve")
 		port := fs.Int("port", 0, "监听端口（0 表示使用配置）")
@@ -122,7 +123,7 @@ func usage() {
   tengshou-cli [全局参数] <子命令> [参数]
 
 子命令：
-  demo      生成示例合同、签名与 PDF（可重复执行）
+  demo      生成示例合同、签名与 PDF（可重复执行；--reset 清空后重新播种）
   serve     启动本地 HTTP 服务（含局域网测试页）
   render    用模板重新生成一份合同 PDF
   backup    导出完整备份包（数据库快照 + 签名 / 公章 / 模板 / PDF + 配置）
@@ -173,6 +174,15 @@ func openApp(dataDir, fontPath string, fontIndex int) (*app.App, error) {
 }
 
 func runDemo(dataDir, fontPath string, fontIndex int) error {
+	return runDemoWithReset(dataDir, fontPath, fontIndex, false)
+}
+
+func runDemoWithReset(dataDir, fontPath string, fontIndex int, reset bool) error {
+	if reset {
+		if err := demo.ResetDataDir(dataDir); err != nil {
+			return err
+		}
+	}
 	a, err := openApp(dataDir, fontPath, fontIndex)
 	if err != nil {
 		return err

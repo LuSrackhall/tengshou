@@ -28,10 +28,10 @@ gh workflow run user-view-review.yml --repo LuSrackhall/tengshou -f scenario='�
 | --- | --- | --- |
 | `scenario` | 空 | 场景自由文本：角色、背景、想办成的事。**只给场景，不给步骤、选择器、预期答案**；留空时按 `scenario_dimension` 从维度轮换表取一条 |
 | `scenario_dimension` | `none` | 场景维度：`none` / 首次使用 / 日常主流程 / 异常与恢复 / 多角色权限 / 边界场景；`scenario` 非空时原样优先；`scenario` 与 `scenario_dimension` 都为空（默认 `none`）时报错 |
-| `max_steps` | `60` | 单轮最多探索步数，上限 100（超过直接报错） |
+| `max_steps` | `60` | 单轮最多探索步数，上限 100（超过直接报错）；连续 3 步空转时提前结束 |
 | `max_issues` | `5` | 每轮最多提交的 Issue 数 |
 | `model` | 空 | 模型名，留空用仓库变量 `MAGPIE_MODEL` |
-| `seed` | `demo` | `demo` 先用 `tengshou-cli demo` 预置示例数据；`none` 用空数据目录 |
+| `seed` | `demo` | `demo` 用 `tengshou-cli demo` 预置示例数据（复用已有状态目录时自动 `--reset` 重播种）；`none` 用空数据目录 |
 | `user_id` | `default` | 同一用户画像的 ID，跨轮次复用数据目录与 journal 记忆 |
 | `round` | 空 | 轮次编号（可选）；留空按该 user_id 的 journal 自动计数 |
 
@@ -54,6 +54,10 @@ runs-on `windows-latest`，`timeout-minutes: 30`。
    （含固定底栏操作按钮）；非弹窗与弹窗场景的历史步文本分别封顶，避免长背景
    文本把弹窗底部按钮挤出摘要。
    网关 5xx / 网络错误最多 3 次尝试（指数退避），耗尽后跳过该步继续。
+   系统提示加入「不要反复点击同一位置」提示；连续 3 步点击同一位置（±12px）
+   或连续 3 步重复同一动作时判定空转，`report.json` 记 `status=stalled` 与
+   `stall_reason`（`repeated_click` / `repeated_action`）并提前结束，避免用满
+   `max_steps` 却零发现；正常用满上限仍记 `budget_exhausted`。
    系统提示采用「长期使用的用户 + 设计/体验评审者」双重身份，并附 2-4 条评价
    要求（设计是否合理、是否复杂：是否绕路、步骤数是否相称、术语是否易懂、是否有
    冗余确认）——没有步骤列表、选择器、预期答案或源代码。
@@ -97,6 +101,9 @@ runs-on `windows-latest`，`timeout-minutes: 30`。
 `actions/cache@v4`（key `user-view-state-<user_id>`）跨轮保存/恢复：
 
 - 该目录里是上一轮的合同、字段、模板等真实数据状态（首次为空 = 首次使用）；
+  `seed=demo` 复用已有状态目录时由 `tengshou-cli demo --reset` 重播种（清理数据库、
+  配置、资产、输出与示例模板，保留 `journal.md` 与用户导入的模板），避免同
+  `user_id` 续跑时旧状态里的已签合同导致重播种失败；
 - `journal.md` 每轮末尾追加本轮摘要：场景、轮次、findings；
 - 下一轮 `buildSystemPrompt` 读入「你之前来过 N 次」以及之前的 journal。
 

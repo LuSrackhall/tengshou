@@ -79,9 +79,13 @@ pdfcpu 使用 `api.PDFMultiWatermarkForReadSeeker` + `api.AddWatermarks`：套�
     `signed_on`、`lease_start`、`lease_end`、`status`；合同类型等普通字段走
     `contract.data.<字段键>`（例如 `contract.data.type`）；
   - `contract.amount.words` / `contract.data.<金额字段键>.words`：金额中文大写
-    （如「人民币壹仟伍佰元整」）。表单里每个金额字段都可保存一个手填覆盖
-    （`contract.data.__amount_words__` / `__words__<金额字段键>`），覆盖优先
-    于自动换算；这些保留键不进 Excel 台账，也不新增字段定义；
+    （如「人民币壹仟伍佰元整」）。仅当对应金额字段在表单中可编辑时，表单才提供
+    「改」与手填覆盖输入（`contract.data.__amount_words__` /
+    `__words__<金额字段键>`），覆盖优先于自动换算；按资产自动计价
+    （`pricing_mode=assets`）的只读金额字段、已签订合同锁定态等 `readonly=true`
+    场景不提供可用的「改」/「恢复自动」入口，不会写入新的非空覆盖；只读态若已
+    存在历史覆盖值，按只读展示且不自动清除。这些保留键不进 Excel 台账，也不
+    新增字段定义；
   - `contract.assets`：多行**资产清单**（S2），每行形如
     `1. 幸福里 501（幸福路 1 号，房号 501，面积 88.5 ㎡）：月租 3,000.00 元，本期应收 36,000.00 元`；
     旧变量 `contract.asset_name` / `asset_address` / `asset_room_no` /

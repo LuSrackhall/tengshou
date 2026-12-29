@@ -5,6 +5,7 @@
 // 由 Vue 负责，点击入口仍来自合同台账的「导入 Excel」按钮。
 import { onBeforeUnmount, onMounted, ref } from "vue";
 import { OPEN_EXCEL_IMPORT_EVENT } from "../../shell/events";
+import { toast } from "../../bridge/app";
 import ExcelImportDialog from "./ExcelImportDialog.vue";
 
 const inputEl = ref<HTMLInputElement | null>(null);
@@ -13,6 +14,7 @@ const file = ref<File | null>(null);
 function openPicker(): void {
   const input = inputEl.value;
   if (!input) {
+    toast("Excel 导入入口不可用，请刷新页面重试", true);
     return;
   }
   input.value = "";
@@ -25,6 +27,8 @@ function onFileChange(event: Event): void {
   input.value = "";
   if (picked) {
     file.value = picked;
+  } else {
+    toast("未选择 Excel 文件，已取消导入");
   }
 }
 

@@ -181,6 +181,7 @@ watch(search, () => {
 function triggerImport(): void {
   const input = fileInput.value;
   if (!input) {
+    toast("模板导入入口不可用，请刷新页面重试", true);
     return;
   }
   input.value = "";
@@ -190,6 +191,7 @@ function triggerImport(): void {
 async function onImportFile(event: Event): Promise<void> {
   const file = (event.target as HTMLInputElement).files?.[0];
   if (!file) {
+    toast("未选择模板文件，已取消导入");
     return;
   }
   if (file.size > IMPORT_MAX_BYTES) {

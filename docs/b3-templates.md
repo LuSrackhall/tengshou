@@ -144,6 +144,10 @@ pdfcpu 使用 `api.PDFMultiWatermarkForReadSeeker` + `api.AddWatermarks`：套�
   删除时同时清理独占的资产文件。
 - 模板变更影响范围在保存/导入响应中返回（`usage`）：合同数、历史 PDF 数、仍使用
   旧版本的合同数。
+- 顶栏模板计数（`GET /app/api/v1/bootstrap` 的 `pdf_templates`）与模板页列表同口径，
+  只统计 `kind='pdf'` 的模板版本数。`tengshou-cli demo` 种子写入的 HTML 示例模板
+  （`kind='html'`，`demo-template-basic`）只服务 CLI `demo` / `render`，不在模板页
+  展示、不计入顶栏与 `pdf_templates`，也不能套印。
 
 ## 6. 应用接口（仅回环）
 

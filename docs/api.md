@@ -31,6 +31,11 @@ tengshou-cli serve --data-dir ./data --loopback
 自助建档二维码 / 海报入口禁用并提示把 `http.allow_lan` 改为 `true`（或去掉
 `--loopback`）后重启腾手，手机与电脑连接同一 Wi-Fi 后即可扫码。
 
+`GET /app/api/v1/bootstrap` 另返回 `pdf_templates`（`kind='pdf'` 的模板版本数，
+顶栏「模板 N 版」取值，与模板页默认列表 `GET /app/api/v1/templates?kind=pdf`
+的 `total` 同口径）；`stats.templates` 保持 `/api/v1/stats` 的全 kind 模板版本数
+语义不变。
+
 ## 认证
 
 `config.json` 中的 `http.token` 在首次运行时自动生成（48 位十六进制）。

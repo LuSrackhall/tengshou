@@ -39,6 +39,7 @@ import {
   type TemplateEditorAction,
 } from "../../bridge/app";
 import { isJobCancelled, useJob } from "../../composables/useJob";
+import { switchTab } from "../../shell/tabs";
 import TruncationNotice from "../common/TruncationNotice.vue";
 import TemplateEditor from "./TemplateEditor.vue";
 import TemplateImportModal from "./TemplateImportModal.vue";
@@ -82,6 +83,8 @@ const total = ref(0);
 const search = ref("");
 const activeQuery = ref("");
 const loaded = ref(false);
+/** 最近一次列表请求是否成功：失败时不在错误态展示空状态引导。 */
+const fetchOk = ref(false);
 const importPayload = ref<ImportPayload | null>(null);
 const importError = ref<ImportErrorState | null>(null);
 /** 正在保存转换器选择：禁用下拉，避免连点重复写 config。 */
@@ -111,9 +114,24 @@ const summary = computed(() => {
   );
 });
 
+/** 空状态默认单位名引导：仅「共 0 个模板」且无搜索词时展示。 */
+const showEmptyGuide = computed(
+  () =>
+    fetchOk.value &&
+    loaded.value &&
+    templates.value.length === 0 &&
+    activeQuery.value === "" &&
+    search.value.trim() === "",
+);
+
+function goParties(): void {
+  switchTab("parties");
+}
+
 async function fetchData(): Promise<void> {
   const seq = ++loadSeq;
   const query = search.value.trim();
+  let ok = false;
   try {
     const data = await listTemplates({
       limit: 500,
@@ -126,6 +144,7 @@ async function fetchData(): Promise<void> {
     templates.value = data.items ?? [];
     total.value = data.total ?? 0;
     activeQuery.value = query;
+    ok = true;
   } catch (error) {
     if (seq !== loadSeq) {
       return;
@@ -133,6 +152,7 @@ async function fetchData(): Promise<void> {
     toast(errorMessage(error), true);
   } finally {
     if (seq === loadSeq) {
+      fetchOk.value = ok;
       loaded.value = true;
     }
   }
@@ -474,7 +494,36 @@ onBeforeUnmount(() => {
             </div>
           </td>
         </tr>
-        <tr v-if="loaded && !templates.length">
+        <tr v-if="loaded && !templates.length && showEmptyGuide">
+          <td class="empty" colspan="8">
+            <div
+              id="templateEmptyGuide"
+              class="template-empty-guide"
+              data-template-empty-guide
+            >
+              <p>还没有 PDF 模板。点击「导入模板」选择您的 Word 合同模板（或另存好的 PDF）。</p>
+              <p>
+                默认单位名称来自『相对方』里标记为本方的档案（合同甲方自动带出），无需修改模板文字；如需套用本单位合同版式与字体，请导入 Word/PDF 模板。
+              </p>
+              <div class="actions">
+                <button
+                  type="button"
+                  id="templateEmptyGoPartiesBtn"
+                  data-template-empty-action="parties"
+                  @click="goParties"
+                >前往「档案」（相对方）</button>
+                <button
+                  type="button"
+                  id="templateEmptyImportBtn"
+                  class="primary"
+                  data-template-empty-action="import"
+                  @click="triggerImport"
+                >导入模板</button>
+              </div>
+            </div>
+          </td>
+        </tr>
+        <tr v-else-if="loaded && !templates.length">
           <td class="empty" colspan="8">
             还没有 PDF 模板。点击「导入模板」选择您的 Word 合同模板（或另存好的 PDF）。
           </td>
@@ -507,3 +556,14 @@ onBeforeUnmount(() => {
     @close="editor = null"
   />
 </template>
+
+<style scoped>
+.template-empty-guide p {
+  margin: 0 0 8px;
+  line-height: 1.7;
+}
+.template-empty-guide .actions {
+  justify-content: center;
+  margin-top: 12px;
+}
+</style>

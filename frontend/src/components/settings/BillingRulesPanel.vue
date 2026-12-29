@@ -18,6 +18,7 @@ const { view, loading, saving, error, load, save } = useBillingRules();
 const draft = ref<BillingRules | null>(null);
 const rateYuan = ref("");
 const message = ref("");
+const boundaryNotesExpanded = ref(false);
 
 let unsubTabs: (() => void) | null = null;
 let unsubData: (() => void) | null = null;
@@ -110,15 +111,31 @@ onBeforeUnmount(() => {
       />
       <p id="billingRuleBoundaryNotes" class="hint">
         边界说明：起租日当天为计费第一天，计费天数 = 结束日 − 起始日 + 1（含尾）；
-        退租日边界只作用于提前退租：算头不算尾 = 退租当日不计（最后计费日 = 退租日 − 1），
-        算头算尾 = 退租当日计，自然到期永远含尾；月底：合同月从起租日逐月对日、遇月底取月末
-        （1/31 → 2/28）；闰年：按当月实际天数折算时 2 月按 29 天；跨月：不足整月跨自然月时
-        按自然月分段折算。
+        退租日边界只作用于提前退租：算头不算尾 = 退租当日不计，算头算尾 = 退租当日计，自然到期永远含尾；
+        月底：1/31 → 2/28 取月末；闰年 2 月按 29 天；跨月不足整月按自然月分段折算。
       </p>
-      <p class="hint">
-        不自动混用规则：月租按当前月租口径计；日租/间夜默认按实际天数/间夜累计、不自动转月租，
-        只有开启「日租/间夜转月租」才先按每月天数折算整月、余数按日租/间夜计。
-      </p>
+      <button
+        type="button"
+        id="billingRuleBoundaryNotesToggle"
+        class="link-button"
+        :aria-expanded="boundaryNotesExpanded"
+        @click="boundaryNotesExpanded = !boundaryNotesExpanded"
+      >
+        {{ boundaryNotesExpanded ? "收起完整边界说明" : "查看完整边界与折算规则说明" }}
+      </button>
+      <div v-show="boundaryNotesExpanded" id="billingRuleBoundaryDetails">
+        <p class="hint">
+          完整边界说明：起租日当天为计费第一天，计费天数 = 结束日 − 起始日 + 1（含尾）；
+          退租日边界只作用于提前退租：算头不算尾 = 退租当日不计（最后计费日 = 退租日 − 1），
+          算头算尾 = 退租当日计，自然到期永远含尾；月底：合同月从起租日逐月对日、遇月底取月末
+          （1/31 → 2/28）；闰年：按当月实际天数折算时 2 月按 29 天；跨月：不足整月跨自然月时
+          按自然月分段折算。
+        </p>
+        <p class="hint">
+          不自动混用规则：月租按当前月租口径计；日租/间夜默认按实际天数/间夜累计、不自动转月租，
+          只有开启「日租/间夜转月租」才先按每月天数折算整月、余数按日租/间夜计。
+        </p>
+      </div>
       <div class="billing-rules-actions">
         <button
           id="billingRulesSaveBtn"
@@ -157,5 +174,15 @@ onBeforeUnmount(() => {
   align-items: center;
   gap: 12px;
   margin-top: 12px;
+}
+.link-button {
+  border: 0;
+  background: transparent;
+  color: var(--accent);
+  min-height: 0;
+  padding: 0;
+  margin: -6px 0 12px;
+  font-size: 12.5px;
+  text-decoration: underline;
 }
 </style>

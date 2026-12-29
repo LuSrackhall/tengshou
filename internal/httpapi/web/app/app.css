@@ -806,6 +806,18 @@ button.link {
 }
 .mcp-access-head h4 { font-size: 13.5px; margin: 0; }
 .mcp-access-item .hint { margin-bottom: 8px; }
+.settings-group-nav {
+  display: flex; align-items: center; flex-wrap: wrap; gap: 8px;
+  padding: 10px 12px; margin-bottom: 22px;
+  border: 1px solid var(--line); border-radius: 12px; background: var(--card);
+}
+.settings-group-nav button { min-height: 32px; padding: 5px 10px; }
+.settings-group-nav-label { color: var(--muted); font-size: 13px; font-weight: 600; margin-right: 4px; }
+.settings-group-nav button.active {
+  background: var(--accent-soft); border-color: var(--accent); color: var(--accent);
+}
+.settings-group { scroll-margin-top: 200px; }
+.mcp-access-actions { display: flex; gap: 6px; flex-wrap: wrap; }
 
 /* ---------- 合同 PDF 生成、整改重出与批量生成（B4） ---------- */
 

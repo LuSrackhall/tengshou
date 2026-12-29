@@ -15,6 +15,8 @@ export interface Bootstrap {
   current_year: number;
   years: YearCount[];
   stats: Stats;
+  /** 顶栏「模板 N 版」：kind='pdf' 的模板版本数，与模板页默认列表 total 同口径。 */
+  pdf_templates: number;
   allow_lan: boolean;
   mcp_write_enabled: boolean;
   onboarding: Onboarding;

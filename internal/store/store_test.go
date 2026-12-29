@@ -204,10 +204,25 @@ func TestTemplateVersionsAndFilters(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	pdfTpl := model.Template{ID: "tpl_pdf1", Name: "套印模板", Version: 1,
+		Kind: model.TemplateKindPDF, PDFPath: "templates/pdf/tpl_pdf1/template.pdf",
+		PageCount: 1, IsActive: true}
+	if err := st.PutTemplate(ctx, &pdfTpl); err != nil {
+		t.Fatal(err)
+	}
 	reader := mustReader(t, st)
 	list, err := reader.ListTemplates(ctx, model.ListFilter{})
-	if err != nil || list.Total != 2 {
+	if err != nil || list.Total != 3 {
 		t.Fatalf("templates = %+v err=%v", list, err)
+	}
+	pdfList, err := reader.ListTemplates(ctx, model.ListFilter{Kind: model.TemplateKindPDF})
+	if err != nil || pdfList.Total != 1 || len(pdfList.Items) != 1 ||
+		pdfList.Items[0].ID != "tpl_pdf1" || pdfList.Items[0].Kind != model.TemplateKindPDF {
+		t.Fatalf("pdf templates = %+v err=%v", pdfList, err)
+	}
+	htmlList, err := reader.ListTemplates(ctx, model.ListFilter{Kind: model.TemplateKindHTML})
+	if err != nil || htmlList.Total != 2 {
+		t.Fatalf("html templates = %+v err=%v", htmlList, err)
 	}
 	for _, item := range list.Items {
 		if item.HTML != "" {

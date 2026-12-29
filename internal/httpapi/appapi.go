@@ -121,6 +121,10 @@ func (s *Server) handleAppAPIRoot(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+// handleAppBootstrap 返回首屏引导数据。
+// pdf_templates 是顶栏「模板 N 版」的唯一来源：kind='pdf' 的模板版本数，与
+// 模板页 GET /app/api/v1/templates?kind=pdf 的 total 同口径；stats.templates
+// 保持 /api/v1/stats 的全 kind 语义不变。
 func (s *Server) handleAppBootstrap(w http.ResponseWriter, r *http.Request) {
 	svc, ok := s.appService(w)
 	if !ok {
@@ -137,6 +141,11 @@ func (s *Server) handleAppBootstrap(w http.ResponseWriter, r *http.Request) {
 		s.internalError(w, "stats", err)
 		return
 	}
+	pdfTemplates, err := svc.CountTemplates(r.Context(), model.TemplateKindPDF)
+	if err != nil {
+		s.internalError(w, "pdf template count", err)
+		return
+	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"version":           s.version(),
 		"schema_version":    schemaVersion,
@@ -144,6 +153,7 @@ func (s *Server) handleAppBootstrap(w http.ResponseWriter, r *http.Request) {
 		"current_year":      time.Now().Year(),
 		"years":             years,
 		"stats":             stats,
+		"pdf_templates":     pdfTemplates,
 		"allow_lan":         s.opts.Config.HTTP.AllowLAN,
 		"mcp_write_enabled": s.mcpWriteEnabled(),
 		"onboarding":        s.onboardingPayload(r.Context(), svc),

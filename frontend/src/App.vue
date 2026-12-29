@@ -163,7 +163,7 @@ onBeforeUnmount(() => {
       <template v-if="bootstrap">
         <span>操作者：{{ bootstrap.operator || "" }}</span>
         <span>合同 {{ stats?.contracts || 0 }} 份</span>
-        <span>模板 {{ stats?.templates || 0 }} 版</span>
+        <span>模板 {{ bootstrap?.pdf_templates ?? 0 }} 版</span>
         <span>相对方 {{ stats?.parties || 0 }} 个</span>
         <span>公章 {{ stats?.seals || 0 }} 枚</span>
         <span>字段 {{ stats?.fields || 0 }} 个</span>

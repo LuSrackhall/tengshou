@@ -11,11 +11,19 @@ import (
 	"github.com/tdewolff/canvas"
 )
 
+// FontSpec.Source 取值（只读描述字体从哪条解析路径命中）。
+const (
+	FontSourceConfigured = "configured" // config.json 的 pdf.font_path / TENGHSHOU_FONT
+	FontSourceDataDir    = "data_dir"   // <data>/fonts/ 下首个可加载字体
+	FontSourceSystem     = "system"     // 平台系统字体候选
+)
+
 // FontSpec identifies the font file used for a document.
 type FontSpec struct {
-	Path  string
-	Index int
-	Name  string
+	Path   string
+	Index  int
+	Name   string
+	Source string
 }
 
 // FontOptions selects the CJK-capable font used by the PDF pipeline.
@@ -51,10 +59,12 @@ func LoadFont(opts FontOptions) (*canvas.FontFamily, FontSpec, error) {
 		if err != nil {
 			return nil, FontSpec{}, fmt.Errorf("load configured font %s: %w", opts.Path, err)
 		}
+		spec.Source = FontSourceConfigured
 		return family, spec, nil
 	}
 	for _, path := range discoverDataFonts(opts.DataFontsDir) {
 		if family, spec, err := loadCandidate(path, 0); err == nil {
+			spec.Source = FontSourceDataDir
 			return family, spec, nil
 		}
 	}
@@ -65,6 +75,7 @@ func LoadFont(opts FontOptions) (*canvas.FontFamily, FontSpec, error) {
 		}
 		tried = append(tried, path)
 		if family, spec, err := loadCandidate(path, 0); err == nil {
+			spec.Source = FontSourceSystem
 			return family, spec, nil
 		}
 	}

@@ -34,6 +34,8 @@ const props = defineProps<{
   fields: FieldDefinition[];
   /** 档案页当前列表：单位负责人只能从个人档案中选。 */
   parties?: Party[];
+  /** 新建模式预勾选「本方档案」（设置页「选择/修改本单位」未设置本方时使用）。 */
+  initialSelf?: boolean;
 }>();
 
 const emit = defineEmits<{
@@ -43,8 +45,8 @@ const emit = defineEmits<{
 
 const values = reactive<Record<string, string>>({});
 const saving = ref(false);
-// 本方标记（te-piwjf）：新建默认不勾选，编辑回显档案值。
-const isSelf = ref(props.party?.is_self ?? false);
+// 本方标记（te-piwjf）：新建默认不勾选（除非 initialSelf 预勾选），编辑回显档案值。
+const isSelf = ref(props.party ? props.party.is_self === true : props.initialSelf === true);
 // 证件列表（te-x3jvk）：新建给一条默认类型的主证件行。
 const documentRows = ref<PartyDocumentRow[]>(partyDocumentRows(props.party, props.party?.kind ?? "person"));
 const repPartyID = ref(props.party?.rep_party_id ?? "");
@@ -254,7 +256,7 @@ onBeforeUnmount(() => {
                 <input id="f_party_is_self" v-model="isSelf" type="checkbox">
                 本方档案（我方主体，通常作为合同甲方）
               </label>
-              <span class="help">勾选后新建合同时优先作为甲方带出，仍可随时切换。</span>
+              <span class="help">未手动选择过其他甲方时，新建合同优先作为甲方带出；仍可随时切换。</span>
             </div>
           </div>
           <template v-if="party && localParty">

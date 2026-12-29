@@ -14,6 +14,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/LuSrackhall/tengshou/internal/app"
@@ -151,8 +152,9 @@ func Seed(ctx context.Context, a *app.App, now time.Time) (Result, error) {
 	}
 
 	partyA, err := upsertParty(ctx, svc, service.PartyInput{
-		Kind: model.PartyOrganization,
-		Name: "幸福村股份经济合作社",
+		Kind:   model.PartyOrganization,
+		Name:   "幸福村股份经济合作社",
+		IsSelf: true,
 		Data: map[string]any{
 			"address":              "幸福村村民委员会办公楼",
 			"legal_representative": "李国强",
@@ -433,6 +435,20 @@ func upsertParty(ctx context.Context, svc *service.Service, in service.PartyInpu
 	for _, party := range list.Items {
 		if party.Name == in.Name {
 			in.ID = party.ID
+			// 重跑 demo 命中同名档案时保留用户既有证件列表（demo 的甲方
+			// PartyInput 不带 Documents/IDNumber，不然 SaveParty 会清空）。
+			if in.Documents == nil && strings.TrimSpace(in.IDNumber) == "" && len(party.Documents) > 0 {
+				docs := make([]service.PartyDocumentInput, 0, len(party.Documents))
+				for _, doc := range party.Documents {
+					docs = append(docs, service.PartyDocumentInput{
+						ID:      doc.ID,
+						Type:    doc.Type,
+						Number:  doc.Number,
+						Primary: doc.Primary,
+					})
+				}
+				in.Documents = docs
+			}
 			break
 		}
 	}

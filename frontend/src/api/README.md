@@ -17,7 +17,7 @@ frontend/src/api/
     templates.ts       templates / generation / batch / documents / converters
     jobs.ts            长操作后台任务（导入/生成/批量/Excel 的 job 化端点）
     signing.ts         signature-sessions / signature export
-    system.ts          mcp / backup / integrity
+    system.ts          mcp / settings/font / settings/archive-reuse / settings/converter / settings/billing-rules / backup / integrity
   types.ts             契约类型 barrel（统一从 `api/types` 引入）
   types/
     assets.ts          Asset / AssetType / LeaseStatus
@@ -31,7 +31,7 @@ frontend/src/api/
     onboarding.ts      Onboarding / 自检
     records.ts         Party / Contract / FieldDefinition / Seal / Template
     requests.ts        写入请求体与列表查询参数
-    settings.ts        MCP / Backup / Integrity
+    settings.ts        MCP / PDF 字体状态 / Backup / Integrity
     signing.ts         SignatureSession
     templates.ts       TemplateCheck / 预览 / 生成响应 / Converter
 ```
@@ -113,7 +113,7 @@ async function load(): Promise<void> {
 | `types/dashboard.ts` | `internal/model/performance.go`（PerformanceFilter/ContractPerformance/PerformanceSummary/PerformanceAmounts/PerformanceList）、`internal/service/performance.go`（DashboardContracts） |
 | `types/payments.ts` | `internal/model/payments.go`（Payment/PaymentView/PaymentSummary/PaymentFilter）、`internal/service/payments.go`（PaymentInput/PaymentMethods）、`internal/service/contract_lifecycle.go`（TerminationSettlement） |
 | `types/billing.ts` | `internal/service/billing_rules.go`（BillingRules/DayToMonthRules/BillDetailLine/RuleSnapshot）、`internal/service/bills.go`（BillingRulesView/ContractBillingView/BillingRulesInput/GenerateBillsInput/BillView/BillList） |
-| `types/settings.ts` | `internal/httpapi/appapi.go`（MCP）、`internal/service/backup.go`、`internal/backup/backup.go`、`internal/httpapi/backupapi.go` |
+| `types/settings.ts` | `internal/httpapi/appapi.go`（MCP）、`internal/service/backup.go`、`internal/backup/backup.go`、`internal/httpapi/backupapi.go`、`internal/service/font_status.go`（PDFFontStatus） |
 | `types/signing.ts` | `internal/sign/session.go`、`internal/httpapi/signapi.go` |
 | `types/templates.ts` | `internal/service/onboarding.go`（TemplateCheck）、`internal/service/templates.go`、`internal/doctopdf/convert.go`、`internal/httpapi/templateapi.go` |
 | `types/requests.ts` | `internal/service/parties.go`、`assets.go`、`contracts.go`、`contract_pricing.go`、`price_preview.go`、`fields.go`、`seals.go`、`renewal.go`、`internal/httpapi/templateapi.go`、`appapi.go`（filter） |
@@ -146,6 +146,7 @@ async function load(): Promise<void> {
 | 转换程序 | `listConverters`、`getConverterSettings`、`updateConverterSettings` | GET `/converters`、`/settings/converter`；POST `/settings/converter` |
 | 扫码签名 | `createSignatureSession`、`getSignatureSession`、`cancelSignatureSession`、`signatureSessionQrUrl`、`exportSignature` | POST/GET/DELETE `/signature-sessions`、`/signature-sessions/{id}`；GET `/signature-sessions/{id}/qr.png`；POST `/signatures/{id}/export` |
 | MCP | `getMCPStatus`、`updateMCPSettings` | GET `/mcp/status`；PUT/POST `/settings/mcp`（客户端用 POST） |
+| PDF 字体 | `getPdfFontStatus` | GET `/settings/font` |
 | 备份/一致性 | `backupExportUrl`、`downloadBackup`、`getBackupStatus`、`restoreBackup`、`getIntegrityReport` | GET `/backup/export`、`/backup/status`；POST `/backup/restore`；GET `/integrity` |
 
 未封装的两类路由：

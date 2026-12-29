@@ -455,12 +455,93 @@ func TestDemoSeedIdempotent(t *testing.T) {
 		if total != 2 {
 			t.Fatalf("%s contract_assets = %d, want 2", stage, total)
 		}
+		parties, err := a.Service.ListParties(ctx, model.ListFilter{Limit: 50})
+		if err != nil {
+			t.Fatalf("%s list parties: %v", stage, err)
+		}
+		if parties.Total != 2 || len(parties.Items) != 2 {
+			t.Fatalf("%s parties = %d/%d, want 2", stage, parties.Total, len(parties.Items))
+		}
+		seenA, seenB := false, false
+		for _, party := range parties.Items {
+			switch party.Name {
+			case "幸福村股份经济合作社":
+				seenA = true
+				if !party.IsSelf {
+					t.Fatalf("%s partyA IsSelf = false, want true", stage)
+				}
+			case "张三":
+				seenB = true
+				if party.IsSelf {
+					t.Fatalf("%s partyB IsSelf = true, want false", stage)
+				}
+			}
+		}
+		if !seenA || !seenB {
+			t.Fatalf("%s parties missing seed records: %+v", stage, parties.Items)
+		}
 	}
 	for _, stage := range []string{"first", "second"} {
 		if _, err := demo.Seed(ctx, a, now); err != nil {
 			t.Fatalf("%s seed: %v", stage, err)
 		}
 		checkCounts(stage)
+	}
+}
+
+func TestDemoSeedPreservesExistingSameNamePartyDocuments(t *testing.T) {
+	dir := t.TempDir()
+	a, err := app.Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer a.Close()
+	ctx := context.Background()
+	now := time.Date(2026, 11, 22, 10, 0, 0, 0, time.UTC)
+
+	existing, _, err := a.Service.SaveParty(ctx, service.PartyInput{
+		Kind:   model.PartyOrganization,
+		Name:   "幸福村股份经济合作社",
+		IsSelf: false,
+		Documents: []service.PartyDocumentInput{{
+			ID:      "keep-doc-1",
+			Type:    "credit_code",
+			Number:  "91110000KEEP00001X",
+			Primary: true,
+		}},
+	})
+	if err != nil {
+		t.Fatalf("save existing party: %v", err)
+	}
+	if _, err := demo.Seed(ctx, a, now); err != nil {
+		t.Fatalf("seed: %v", err)
+	}
+	parties, err := a.Service.ListParties(ctx, model.ListFilter{Limit: 50})
+	if err != nil {
+		t.Fatalf("list parties: %v", err)
+	}
+	if parties.Total != 2 {
+		t.Fatalf("parties total = %d, want 2", parties.Total)
+	}
+	var updated model.Party
+	matches := 0
+	for _, party := range parties.Items {
+		if party.Name == "幸福村股份经济合作社" {
+			matches++
+			updated = party
+		}
+	}
+	if matches != 1 {
+		t.Fatalf("same-name parties = %d, want 1", matches)
+	}
+	if updated.ID != existing.ID {
+		t.Fatalf("party id = %q, want %q", updated.ID, existing.ID)
+	}
+	if !updated.IsSelf {
+		t.Fatal("seeded party IsSelf = false, want true")
+	}
+	if len(updated.Documents) != 1 || updated.Documents[0].ID != "keep-doc-1" || updated.Documents[0].Number != "91110000KEEP00001X" {
+		t.Fatalf("documents = %+v, want keep-doc-1 preserved", updated.Documents)
 	}
 }
 

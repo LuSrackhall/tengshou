@@ -251,6 +251,7 @@ func (s *Server) routes() {
 	m.HandleFunc("GET /app/api/v1/settings/converter", s.handleAppConverterSettings)
 	m.HandleFunc("PUT /app/api/v1/settings/converter", s.handleAppUpdateConverterSettings)
 	m.HandleFunc("POST /app/api/v1/settings/converter", s.handleAppUpdateConverterSettings)
+	m.HandleFunc("GET /app/api/v1/settings/font", s.handleAppFontStatus)
 	m.HandleFunc("GET /app/api/v1/fields", s.handleAppListFields)
 	m.HandleFunc("POST /app/api/v1/fields", s.handleAppCreateField)
 	m.HandleFunc("PUT /app/api/v1/fields/{id}", s.handleAppUpdateField)

@@ -6,7 +6,7 @@
 // 实时刷新：shell/realtime.ts 持有 SSE/轮询调度，收到变更后派发
 // tengshou:data-changed；本组件据此重取字段与档案（外部写入数秒内可见）。
 import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
-import { deleteParty as deletePartyRequest, listFields, listParties } from "../../api/endpoints";
+import { deleteParty as deletePartyRequest, getParty, listFields, listParties } from "../../api/endpoints";
 import type { Contract, FieldDefinition, Party } from "../../api/types";
 import {
   errorMessage,
@@ -14,7 +14,9 @@ import {
   openContractFormForParty,
   refreshAfterWrite,
   subscribeDataChanged,
+  subscribeOpenPartyForm,
   toast,
+  type OpenPartyFormDetail,
 } from "../../bridge/app";
 import { useListPagination } from "../../composables/useListPagination";
 import {
@@ -45,6 +47,7 @@ const search = ref("");
 const loaded = ref(false);
 const formOpen = ref(false);
 const editingParty = ref<Party | null>(null);
+const formInitialSelf = ref(false);
 const enrollOpen = ref(false);
 const posterOpen = ref(false);
 const formParties = ref<Party[]>([]);
@@ -52,8 +55,10 @@ const { page, totalPages, windowQuery, resetPage, goToPage, normalizeAfterFetch 
 
 let loadSeq = 0;
 let formPartiesSeq = 0;
+let openFormSeq = 0;
 let reloadTimer: ReturnType<typeof setTimeout> | undefined;
 let unsubscribe: (() => void) | null = null;
+let unsubOpenForm: (() => void) | null = null;
 
 const tableFields = computed(() => fields.value.filter((field) => field.in_ledger));
 const summary = computed(
@@ -113,8 +118,9 @@ function onPageChange(p: number): void {
   scheduleFetch(0);
 }
 
-async function openPartyForm(party: Party | null): Promise<void> {
+async function openPartyForm(party: Party | null, initialSelf = false): Promise<void> {
   const seq = ++formPartiesSeq;
+  formInitialSelf.value = initialSelf;
   editingParty.value = party;
   formOpen.value = true;
   try {
@@ -128,11 +134,47 @@ async function openPartyForm(party: Party | null): Promise<void> {
 }
 
 function openCreate(): void {
-  void openPartyForm(null);
+  openFormSeq += 1;
+  void openPartyForm(null, false);
 }
 
 function openEdit(party: Party): void {
-  void openPartyForm(party);
+  openFormSeq += 1;
+  void openPartyForm(party, false);
+}
+
+async function openPartyByID(partyId: string): Promise<void> {
+  const seq = ++openFormSeq;
+  try {
+    const party = await getParty(partyId);
+    if (seq !== openFormSeq) return;
+    await openPartyForm(party, false);
+  } catch (error) {
+    if (seq !== openFormSeq) return;
+    toast(errorMessage(error), true);
+  }
+}
+
+function onOpenPartyForm(detail: OpenPartyFormDetail): void {
+  if (detail.partyId) {
+    void openPartyByID(detail.partyId);
+    return;
+  }
+  openFormSeq += 1;
+  void openPartyForm(null, detail.initialSelf === true);
+}
+
+async function openSelfPartyForm(): Promise<void> {
+  const seq = ++openFormSeq;
+  try {
+    const data = await listParties({ limit: 500 });
+    if (seq !== openFormSeq) return;
+    const self = (data.items ?? []).find((party) => party.is_self === true) ?? null;
+    await openPartyForm(self, self === null);
+  } catch (error) {
+    if (seq !== openFormSeq) return;
+    toast(errorMessage(error), true);
+  }
 }
 
 function closeForm(): void {
@@ -175,11 +217,14 @@ onMounted(() => {
       scheduleFetch(150);
     }
   });
+  unsubOpenForm = subscribeOpenPartyForm(onOpenPartyForm);
 });
 
 onBeforeUnmount(() => {
   unsubscribe?.();
   unsubscribe = null;
+  unsubOpenForm?.();
+  unsubOpenForm = null;
   if (reloadTimer !== undefined) {
     clearTimeout(reloadTimer);
     reloadTimer = undefined;
@@ -211,6 +256,7 @@ onBeforeUnmount(() => {
       :title="loopbackOnly ? lanModeGuide : '生成可打印的长期自助录入海报'"
       @click="posterOpen = true"
     >自助录入海报（可打印）<span v-if="loopbackOnly" class="lan-unavailable">（{{ LAN_MODE_BLOCKED_SHORT }}）</span></button>
+    <button type="button" id="setSelfPartyBtn" @click="openSelfPartyForm">设置本方单位</button>
     <button type="button" id="newPartyBtn" class="primary" @click="openCreate">新建相对方</button>
   </div>
   <div v-if="loopbackOnly" id="lanModeGuide" class="hint lan-mode-guide">
@@ -218,6 +264,9 @@ onBeforeUnmount(() => {
     <button type="button" @click="switchTab('settings')">前往设置查看当前模式</button>
   </div>
   <div id="partySummary" class="summary">{{ loaded ? summary : "" }}</div>
+  <div id="partySelfHint" class="hint">
+    标注「本方」的单位档案将作为新建合同默认甲方（未手动选择过其他甲方时优先带出）；点击任意行可编辑名称与勾选本方。
+  </div>
   <div class="table-wrap">
     <table id="partyTable" class="data-table">
       <template v-if="loaded">
@@ -270,6 +319,7 @@ onBeforeUnmount(() => {
     :party="editingParty"
     :fields="fields"
     :parties="formParties"
+    :initial-self="formInitialSelf"
     @close="closeForm"
     @open-contract="onOpenContract"
   />

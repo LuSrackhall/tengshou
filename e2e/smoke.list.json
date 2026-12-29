@@ -4,8 +4,9 @@
   "entries": [
     { "file": "tests/contract-flow.spec.ts" },
     { "file": "tests/workbench-home.spec.ts" },
-    { "file": "tests/payments-receipts.spec.ts" },
+    { "file": "tests/payments-receipts.spec.ts", "titleRegex": "连续收据号、三联打印、作废与退款、合同状态联动" },
     { "file": "tests/contract-lifecycle.spec.ts" },
-    { "file": "tests/contract-ledger-columns.spec.ts", "titleRegex": "窄视口下操作列按钮不半裁切且删除可点击" }
+    { "file": "tests/contract-ledger-columns.spec.ts", "titleRegex": "窄视口下操作列按钮不半裁切且删除可点击" },
+    { "file": "tests/settings-discovery.spec.ts", "titleRegex": "设置页核心冒烟" }
   ]
 }

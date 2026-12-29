@@ -125,6 +125,6 @@ function onCreated(party: Party): void {
     <span v-if="quickCreatedSelected" id="partyASealHint" class="help">
       如需合同使用甲方公章/签名章，可稍后到「档案」上传。
     </span>
-    <span class="help">本方档案默认带出，可切换；模板里的甲方名称、证件号与甲方公章按此档案取用。</span>
+    <span class="help">新建合同时，本方档案在未手动选择过其他甲方时默认带出，可切换；模板里的甲方名称、证件号与甲方公章按此档案取用。</span>
   </div>
 </template>

@@ -38,7 +38,9 @@ func newTemplateFixture(t *testing.T) *templateFixture {
 	}
 	dataDir := t.TempDir()
 	svc.SetDataDir(dataDir)
-	svc.SetFontLoader(func() (*canvas.FontFamily, error) { return family, nil })
+	svc.SetFontLoader(func() (*canvas.FontFamily, pdfdoc.FontSpec, error) {
+		return family, pdfdoc.FontSpec{}, nil
+	})
 	return &templateFixture{svc: svc, rd: rd, st: st, dataDir: dataDir, font: family}
 }
 

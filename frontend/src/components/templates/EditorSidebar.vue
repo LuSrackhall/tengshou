@@ -341,6 +341,7 @@ function onMaskChange(event: Event): void {
             :value="selected.font_size || 0"
             @change="onFontSize"
           >
+          <span id="tplFontSizeHint" class="help">标定框只调字号；底稿已有文字的字体请在 Word 修改后重新导入底稿。</span>
         </div>
         <div class="field">
           <label for="tplAlign">对齐</label>

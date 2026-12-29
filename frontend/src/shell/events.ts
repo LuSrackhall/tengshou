@@ -5,6 +5,7 @@
 //   tengshou:data-changed 需要重取的实体列表（detail.entities，空数组表示全部）
 //   tengshou:tab-change   主 tab 切换（detail.tab）
 //   tengshou:open-*       跨域打开表单/对话框的最小桥
+//   tengshou:open-party-form 设置页 → 档案表单（选择/修改本单位）
 
 export const DATA_CHANGED_EVENT = "tengshou:data-changed";
 export const CHANGE_EVENT = "tengshou:change";
@@ -15,6 +16,7 @@ export const OPEN_BATCH_GENERATE_EVENT = "tengshou:open-batch-generate";
 export const OPEN_TEMPLATE_EDITOR_EVENT = "tengshou:open-template-editor";
 export const OPEN_TEMPLATE_IMPORT_EVENT = "tengshou:open-template-import";
 export const OPEN_EXCEL_IMPORT_EVENT = "tengshou:open-excel-import";
+export const OPEN_PARTY_FORM_EVENT = "tengshou:open-party-form";
 
 export interface DataChangedDetail {
   entities: string[];

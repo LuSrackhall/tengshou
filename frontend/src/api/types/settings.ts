@@ -1,4 +1,4 @@
-// 运行时设置与数据安全契约：MCP 连接器状态、备份恢复、一致性检查。
+// 运行时设置与数据安全契约：MCP 连接器状态、备份恢复、一致性检查、PDF 字体状态。
 //
 // 来源（与 Go 侧逐字段核对）：
 //   internal/httpapi/appapi.go   MCP status / settings 响应；mcpSettingsInput
@@ -7,6 +7,7 @@
 //   internal/backup/backup.go    Manifest / FileEntry
 //   internal/httpapi/backupapi.go 恢复响应包装
 //   internal/mcpspec             只读/写工具数量与 actor 名称
+//   internal/service/font_status.go PDFFontStatus（GET /settings/font）
 
 import type { ISODateTime } from "./common";
 
@@ -143,4 +144,24 @@ export interface IntegrityReport {
   checked_files: number;
   missing_files: AssetIssue[];
   orphan_files: string[];
+}
+
+// ---------- PDF 字体只读状态（GET /settings/font，issue #230） ----------
+
+export type PdfFontSource = "configured" | "data_dir" | "system" | "unavailable";
+
+/** service.PDFFontStatus：设置页「PDF 字体 / 套印文字」只读卡片数据。 */
+export interface PdfFontStatus {
+  available: boolean;
+  source: PdfFontSource;
+  source_label: string;
+  path: string;
+  index: number;
+  name: string;
+  data_fonts_dir: string;
+  config_file: string;
+  config_key: string;
+  env_var: string;
+  restart_required: boolean;
+  message: string;
 }

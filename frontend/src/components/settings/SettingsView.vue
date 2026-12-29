@@ -36,6 +36,8 @@ import { MCP_ACTOR, fmtDate } from "../../ui/format";
 import BillingRulesPanel from "./BillingRulesPanel.vue";
 import ConverterPanel from "./ConverterPanel.vue";
 import MCPAccessPanel from "./MCPAccessPanel.vue";
+import PdfFontPanel from "./PdfFontPanel.vue";
+import UnitPartyCard from "./UnitPartyCard.vue";
 
 const props = defineProps<{ allowLan: boolean | null; modeReady: boolean }>();
 
@@ -209,6 +211,10 @@ onBeforeUnmount(() => {
     </p>
     <p class="hint">修改监听地址需要重启腾手，本页不提供在线切换开关。</p>
   </div>
+  <div class="mcp-grid settings-guide-grid">
+    <UnitPartyCard />
+    <PdfFontPanel />
+  </div>
   <BillingRulesPanel />
   <div class="toolbar">
     <span id="mcpStatusSummary" class="summary-inline">
@@ -329,6 +335,9 @@ onBeforeUnmount(() => {
 
 <style scoped>
 .lan-mode-panel {
+  margin-bottom: 12px;
+}
+.settings-guide-grid {
   margin-bottom: 12px;
 }
 </style>

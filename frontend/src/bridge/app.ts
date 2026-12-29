@@ -7,6 +7,7 @@
 //   - 模板页/台账 → 批量生成，经 tengshou:open-batch-generate 由台账岛渲染；
 //   - 台账「导入 Excel」→ tengshou:open-excel-import，由外壳的导入宿主弹出
 //     文件选择并渲染 Vue 导入对话框。
+//   - 设置页 → 档案表单：选择/修改本单位 → tengshou:open-party-form。
 //
 // 公共能力：
 //   - toast() 走 ui/toast.ts 的 ToastHost；
@@ -26,6 +27,7 @@ import {
   OPEN_CONTRACT_FORM_EVENT,
   OPEN_EXCEL_IMPORT_EVENT,
   OPEN_NEW_PAYMENT_FORM_EVENT,
+  OPEN_PARTY_FORM_EVENT,
   OPEN_TEMPLATE_EDITOR_EVENT,
   OPEN_TEMPLATE_IMPORT_EVENT,
   TAB_CHANGE_EVENT,
@@ -84,6 +86,13 @@ export type TemplateEditorAction = "sample-preview" | "download-sample";
 export interface OpenTemplateEditorDetail {
   templateId: string;
   action?: TemplateEditorAction;
+}
+
+export interface OpenPartyFormDetail {
+  /** 要编辑的档案 id；缺省/空串表示新建。 */
+  partyId?: string;
+  /** 新建时默认勾选「本方档案」（设置页「选择/修改本单位」在未设置本方时使用）。 */
+  initialSelf?: boolean;
 }
 
 /** 本域关心的变更通知（appEvent 的紧凑子集）。 */
@@ -312,6 +321,38 @@ export function subscribeOpenTemplateImport(handler: () => void): () => void {
   const listener = (): void => handler();
   window.addEventListener(OPEN_TEMPLATE_IMPORT_EVENT, listener);
   return () => window.removeEventListener(OPEN_TEMPLATE_IMPORT_EVENT, listener);
+}
+
+/** 设置页「选择/修改本单位」：跨域打开档案表单（编辑指定档案或新建并预勾选本方）。 */
+export function openPartyFormDialog(detail: OpenPartyFormDetail = {}): void {
+  window.dispatchEvent(
+    new CustomEvent<OpenPartyFormDetail>(OPEN_PARTY_FORM_EVENT, { detail }),
+  );
+}
+
+function normalizeOpenPartyForm(raw: unknown): OpenPartyFormDetail {
+  if (!isRecord(raw)) {
+    return {};
+  }
+  const detail: OpenPartyFormDetail = {};
+  if (typeof raw.partyId === "string" && raw.partyId !== "") {
+    detail.partyId = raw.partyId;
+  }
+  if (raw.initialSelf === true) {
+    detail.initialSelf = true;
+  }
+  return detail;
+}
+
+/** 订阅「打开档案表单」事件；返回取消订阅函数。 */
+export function subscribeOpenPartyForm(
+  handler: (detail: OpenPartyFormDetail) => void,
+): () => void {
+  const listener = (event: Event): void => {
+    handler(normalizeOpenPartyForm((event as CustomEvent<unknown>).detail));
+  };
+  window.addEventListener(OPEN_PARTY_FORM_EVENT, listener);
+  return () => window.removeEventListener(OPEN_PARTY_FORM_EVENT, listener);
 }
 
 function normalizeChange(raw: unknown): AppChangeNotice | null {

@@ -40,10 +40,10 @@ const (
 
 // SetFontLoader injects the CJK font resolver used for overlay text. The app
 // layer shares its generator font so loading happens once per process.
-func (s *Service) SetFontLoader(loader func() (*canvas.FontFamily, error)) {
+func (s *Service) SetFontLoader(loader func() (*canvas.FontFamily, pdfdoc.FontSpec, error)) {
 	s.fontLoader = loader
 	s.fontOnce = sync.Once{}
-	s.font, s.fontErr = nil, nil
+	s.font, s.fontSpec, s.fontErr = nil, pdfdoc.FontSpec{}, nil
 }
 
 // FontFamily returns the CJK font used for overlays, loading it lazily.
@@ -51,14 +51,13 @@ func (s *Service) FontFamily() (*canvas.FontFamily, error) {
 	s.fontOnce.Do(func() {
 		loader := s.fontLoader
 		if loader == nil {
-			loader = func() (*canvas.FontFamily, error) {
-				family, _, err := pdfdoc.LoadFont(pdfdoc.FontOptions{
+			loader = func() (*canvas.FontFamily, pdfdoc.FontSpec, error) {
+				return pdfdoc.LoadFont(pdfdoc.FontOptions{
 					DataFontsDir: filepath.Join(s.dataDir, "fonts"),
 				})
-				return family, err
 			}
 		}
-		s.font, s.fontErr = loader()
+		s.font, s.fontSpec, s.fontErr = loader()
 	})
 	if s.fontErr != nil {
 		return nil, business("font_unavailable", "找不到中文字体，无法生成套印文字：%s", s.fontErr.Error())

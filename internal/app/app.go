@@ -128,12 +128,12 @@ func Open(dataDir string) (*App, error) {
 	}
 	// PDF template overlays share the HTML generator's CJK font, so a single
 	// font resolution serves both pipelines.
-	svc.SetFontLoader(func() (*canvas.FontFamily, error) {
+	svc.SetFontLoader(func() (*canvas.FontFamily, pdfdoc.FontSpec, error) {
 		gen, err := a.Generator()
 		if err != nil {
-			return nil, err
+			return nil, pdfdoc.FontSpec{}, err
 		}
-		return gen.Font, nil
+		return gen.Font, gen.Spec, nil
 	})
 	return a, nil
 }

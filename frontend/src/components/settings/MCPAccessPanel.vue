@@ -5,7 +5,7 @@
 // 路径全部取自后端运行时返回值（exec_path / data_dir），不写死；第三方
 // 字段依据公开文档整理，均标注「未实机验证」。
 
-import { computed } from "vue";
+import { computed, ref } from "vue";
 import type { MCPStatus } from "../../api/types";
 import { toast } from "../../bridge/app";
 import { copyText } from "../../ui/clipboard";
@@ -79,6 +79,16 @@ const snippets = computed<AccessSnippet[]>(() => [
   },
 ]);
 
+const expanded = ref<Record<string, boolean>>({});
+
+function isExpanded(id: string): boolean {
+  return expanded.value[id] === true;
+}
+
+function toggleExpanded(id: string): void {
+  expanded.value[id] = !isExpanded(id);
+}
+
 async function onCopy(snippet: AccessSnippet): Promise<void> {
   const ok = await copyText(snippet.text);
   toast(
@@ -99,14 +109,24 @@ async function onCopy(snippet: AccessSnippet): Promise<void> {
       <dt>统一命令</dt>
       <dd><pre class="mono mcp-command">{{ command }}</pre></dd>
     </dl>
-    <p class="hint">以下片段中的路径按当前运行的客户端自动生成，可直接复制。先启动腾手桌面应用，再让 agent 以 stdio 启动连接器；各家配置字段依据公开文档整理，均未实机验证，以客户端当前界面为准。</p>
-    <div v-for="snippet in snippets" :key="snippet.id" class="mcp-access-item">
+    <p class="hint">以下片段中的路径按当前运行的客户端自动生成，可直接复制。配置片段默认收起，点击『展开查看配置』查看，未展开也可直接复制。先启动腾手桌面应用，再让 agent 以 stdio 启动连接器；各家配置字段依据公开文档整理，均未实机验证，以客户端当前界面为准。</p>
+    <div v-for="snippet in snippets" :key="snippet.id" class="mcp-access-item" :data-snippet-id="snippet.id">
       <div class="mcp-access-head">
         <h4>{{ snippet.title }}</h4>
-        <button type="button" @click="onCopy(snippet)">复制</button>
+        <div class="mcp-access-actions">
+          <button
+            type="button"
+            data-action="toggle"
+            :aria-expanded="isExpanded(snippet.id)"
+            @click="toggleExpanded(snippet.id)"
+          >
+            {{ isExpanded(snippet.id) ? "收起配置" : "展开配置" }}
+          </button>
+          <button type="button" data-action="copy" @click="onCopy(snippet)">复制</button>
+        </div>
       </div>
       <p class="hint">{{ snippet.note }}</p>
-      <pre class="mono mcp-command">{{ snippet.text }}</pre>
+      <pre v-show="isExpanded(snippet.id)" class="mono mcp-command">{{ snippet.text }}</pre>
     </div>
   </div>
 </template>

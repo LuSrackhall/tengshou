@@ -238,6 +238,7 @@ export function useContractListQuery(options: ContractListQueryOptions) {
     page,
     totalPages,
     windowQuery,
+    resetPage,
     reload,
     scheduleReload,
     refreshParties,

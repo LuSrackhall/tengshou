@@ -5,7 +5,7 @@
 //
 // 实时刷新：shell/realtime.ts 持有 SSE/轮询调度，收到变更后派发
 // tengshou:data-changed；本组件据此重取字段与档案（外部写入数秒内可见）。
-import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { deleteParty as deletePartyRequest, getParty, listFields, listParties } from "../../api/endpoints";
 import type { Contract, FieldDefinition, Party } from "../../api/types";
 import {
@@ -23,6 +23,12 @@ import {
   LAN_MODE_BLOCKED_SHORT,
   LAN_MODE_STEPS,
 } from "../../shell/lanMode";
+import {
+  LOCATE_ENTITY_EVENT,
+  TAB_CHANGE_EVENT,
+  type LocateEntityDetail,
+} from "../../shell/events";
+import { consumePendingLocate } from "../../shell/globalSearch";
 import { switchTab } from "../../shell/tabs";
 import ListPagination from "../common/ListPagination.vue";
 import PartyFormModal from "./PartyFormModal.vue";
@@ -51,6 +57,7 @@ const formInitialSelf = ref(false);
 const enrollOpen = ref(false);
 const posterOpen = ref(false);
 const formParties = ref<Party[]>([]);
+const highlightedPartyId = ref<string | null>(null);
 const { page, totalPages, windowQuery, resetPage, goToPage, normalizeAfterFetch } = useListPagination(total);
 
 let loadSeq = 0;
@@ -59,6 +66,9 @@ let openFormSeq = 0;
 let reloadTimer: ReturnType<typeof setTimeout> | undefined;
 let unsubscribe: (() => void) | null = null;
 let unsubOpenForm: (() => void) | null = null;
+let unsubLocate: (() => void) | null = null;
+let unsubTabChange: (() => void) | null = null;
+let locateSeq = 0;
 
 const tableFields = computed(() => fields.value.filter((field) => field.in_ledger));
 const summary = computed(
@@ -109,13 +119,66 @@ function scheduleFetch(delay: number): void {
 
 // 搜索输入与外部变更事件共用同一个防抖计时器：150ms 内相继触发时只取一次数。
 watch(search, () => {
+  highlightedPartyId.value = null;
   if (page.value !== 1) resetPage();
   scheduleFetch(250);
 });
 
 function onPageChange(p: number): void {
+  highlightedPartyId.value = null;
   goToPage(p);
   scheduleFetch(0);
+}
+
+async function highlightPartyRow(partyId: string): Promise<boolean> {
+  await nextTick();
+  const row = document.querySelector<HTMLElement>(
+    `#partyTable tr[data-id="${CSS.escape(partyId)}"]`,
+  );
+  if (!row) {
+    return false;
+  }
+  highlightedPartyId.value = partyId;
+  row.scrollIntoView({ block: "center" });
+  return true;
+}
+
+async function locateParty(partyId: string): Promise<void> {
+  const seq = ++locateSeq;
+  highlightedPartyId.value = null;
+  if (reloadTimer !== undefined) {
+    clearTimeout(reloadTimer);
+    reloadTimer = undefined;
+  }
+  if (search.value !== "" || page.value !== 1) {
+    search.value = "";
+    resetPage();
+    // 等 watch(search) 的 250ms 防抖与紧随其后的单次重取完成。
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    await fetchData();
+  } else {
+    await fetchData();
+  }
+  if (seq !== locateSeq) {
+    return;
+  }
+  if (!(await highlightPartyRow(partyId))) {
+    toast("未找到对应的相对方档案", true);
+  }
+}
+
+function onLocateEntity(event: Event): void {
+  const detail = (event as CustomEvent<LocateEntityDetail>).detail;
+  if (detail.kind === "party") {
+    void locateParty(detail.id);
+  }
+}
+
+function onTabChange(): void {
+  const pending = consumePendingLocate("party");
+  if (pending) {
+    void locateParty(pending.id);
+  }
 }
 
 async function openPartyForm(party: Party | null, initialSelf = false): Promise<void> {
@@ -218,6 +281,10 @@ onMounted(() => {
     }
   });
   unsubOpenForm = subscribeOpenPartyForm(onOpenPartyForm);
+  unsubLocate = () => window.removeEventListener(LOCATE_ENTITY_EVENT, onLocateEntity);
+  unsubTabChange = () => window.removeEventListener(TAB_CHANGE_EVENT, onTabChange);
+  window.addEventListener(LOCATE_ENTITY_EVENT, onLocateEntity);
+  window.addEventListener(TAB_CHANGE_EVENT, onTabChange);
 });
 
 onBeforeUnmount(() => {
@@ -225,6 +292,10 @@ onBeforeUnmount(() => {
   unsubscribe = null;
   unsubOpenForm?.();
   unsubOpenForm = null;
+  unsubLocate?.();
+  unsubLocate = null;
+  unsubTabChange?.();
+  unsubTabChange = null;
   if (reloadTimer !== undefined) {
     clearTimeout(reloadTimer);
     reloadTimer = undefined;
@@ -283,7 +354,13 @@ onBeforeUnmount(() => {
             </tr>
           </thead>
           <tbody>
-            <tr v-for="party in parties" :key="party.id" :data-id="party.id" @click="openEdit(party)">
+            <tr
+              v-for="party in parties"
+              :key="party.id"
+              :data-id="party.id"
+              :class="{ located: highlightedPartyId === party.id }"
+              @click="openEdit(party)"
+            >
               <td
                 v-for="field in tableFields"
                 :key="field.key"

@@ -13,6 +13,7 @@ const props = defineProps<{
   parties: Party[];
   selectedIds: string[];
   loaded: boolean;
+  highlightedContractId?: string | null;
 }>();
 
 const emit = defineEmits<{
@@ -124,6 +125,7 @@ function onToggleSelect(id: string): void {
               v-for="contract in contracts"
               :key="contract.id"
               :data-id="contract.id"
+              :class="{ located: highlightedContractId === contract.id }"
               @click="emit('edit', contract)"
             >
               <td class="select-col">

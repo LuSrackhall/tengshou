@@ -218,6 +218,12 @@ button:disabled { opacity: .55; cursor: not-allowed; }
 .perf-legend .dot.danger { background: var(--danger); }
 .perf-legend .dot.warn, .perf-legend .dot.attention { background: var(--warn); }
 .perf-legend .dot.ok { background: var(--accent); }
+/* 履约看板筛选反馈（issue #222）：预设持久激活态、组合提示/生效摘要与空态换行。 */
+.perf-preset.active { border-color: var(--accent); background: var(--accent-soft); color: var(--accent); }
+.perf-filter-hint { color: var(--muted); font-size: 12.5px; margin: 0 0 10px; }
+.perf-active-filters { color: var(--ink); font-size: 13px; }
+.perf-table td.empty { white-space: normal; }
+.perf-table td.empty button { margin-left: 10px; vertical-align: middle; }
 
 .changelog { display: grid; gap: 10px; }
 .change-card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; }

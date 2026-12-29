@@ -8,88 +8,24 @@
 // （startApp），汇总卡才能精确断言。
 import { startApp } from "./support/app";
 import { expect, test } from "./support/app-fixture";
-import type { Locator, Page } from "@playwright/test";
+import type { Locator } from "@playwright/test";
+import {
+  API_HEADERS,
+  dashboardControls,
+  expectPresetCardsPressed,
+  expectThresholdKept,
+  openDashboard,
+  row,
+  seedAsset,
+  seedContract,
+  seedFilterFixtures,
+  seedPayment,
+  seedTenant,
+  setDashboardThreshold,
+  summaryCard,
+  utcDay,
+} from "./support/dashboard-seed";
 import { trackConsoleErrors } from "./support/ui";
-
-const API_HEADERS = { "X-Tengshou-App": "1" };
-
-/** 本地日期 +offset 天；与后端日期派生口径一致。 */
-function utcDay(offset: number): string {
-  const date = new Date();
-  date.setDate(date.getDate() + offset);
-  const month = String(date.getMonth() + 1).padStart(2, "0");
-  const day = String(date.getDate()).padStart(2, "0");
-  return `${date.getFullYear()}-${month}-${day}`;
-}
-
-async function seedTenant(page: Page, app: { baseURL: string }, name: string): Promise<string> {
-  const response = await page.request.post(`${app.baseURL}/app/api/v1/parties`, {
-    headers: API_HEADERS,
-    data: { kind: "person", name, id_number: `DB${Date.now()}` },
-  });
-  expect(response.ok(), "新建相对方失败").toBeTruthy();
-  const payload = (await response.json()) as { item: { id: string } };
-  return payload.item.id;
-}
-
-async function seedAsset(
-  page: Page,
-  app: { baseURL: string },
-  name: string,
-  monthlyRent: number,
-): Promise<{ id: string }> {
-  const response = await page.request.post(`${app.baseURL}/app/api/v1/assets`, {
-    headers: API_HEADERS,
-    data: {
-      name,
-      address: `E2E 到期路 ${name}`,
-      room_no: "101",
-      rent_scheme: "natural_month",
-      monthly_rent: monthlyRent,
-    },
-  });
-  expect(response.ok(), `新建资产失败：${await response.text()}`).toBeTruthy();
-  const payload = (await response.json()) as { item: { id: string } };
-  return payload.item;
-}
-
-interface SeededContract {
-  id: string;
-  contract_no: string;
-}
-
-async function seedContract(
-  page: Page,
-  app: { baseURL: string },
-  data: Record<string, unknown>,
-): Promise<SeededContract> {
-  const response = await page.request.post(`${app.baseURL}/app/api/v1/contracts`, {
-    headers: API_HEADERS,
-    data,
-  });
-  expect(response.ok(), `新建合同失败：${await response.text()}`).toBeTruthy();
-  const payload = (await response.json()) as { item: SeededContract };
-  return payload.item;
-}
-
-async function seedPayment(
-  page: Page,
-  app: { baseURL: string },
-  contractID: string,
-  amount: number,
-): Promise<void> {
-  const response = await page.request.post(`${app.baseURL}/app/api/v1/payments`, {
-    headers: API_HEADERS,
-    data: {
-      contract_id: contractID,
-      direction: "in",
-      category: "rent",
-      paid_on: utcDay(0),
-      amount,
-    },
-  });
-  expect(response.ok(), `记收款失败：${await response.text()}`).toBeTruthy();
-}
 
 test.describe("履约看板", () => {
   test("三维状态、筛选、阈值与打开合同", async ({ page }) => {
@@ -395,6 +331,262 @@ test.describe("履约看板", () => {
         await expect(summary).toContainText("到期应收 ¥9,000.00");
         await expect(summary).toContainText("已收（租金）¥12,000.00");
         await expect(summary).toContainText("预收 ¥3,000.00");
+      });
+
+      expect(consoleErrors, "页面不应有控制台错误").toEqual([]);
+    } finally {
+      await app.stop();
+    }
+  });
+
+  test("筛选反馈：一键清空、空态区分、预设激活态与组合提示", async ({ page }) => {
+    const app = await startApp();
+    try {
+      const consoleErrors = trackConsoleErrors(page);
+      const { currentYear, previousYear } = await seedFilterFixtures(page, app);
+      await openDashboard(page, app);
+      await setDashboardThreshold(page, "7");
+      await expect(page.locator("#dashboardTotal")).toHaveText("共 4 份合同");
+
+      const { presetButton, resetButton, activeFilters, emptyCell, filterHint, yearSelect, searchInput } =
+        dashboardControls(page);
+      await test.step("组合关系提示与生效条件摘要", async () => {
+        await expect(filterHint).toHaveText("同组多选取并集，跨组条件取交集");
+        await expect(resetButton).toBeDisabled();
+        await expect(activeFilters).toHaveCount(0);
+        await summaryCard(page, "lease", "expired").click();
+        await expect(page.locator("#dashboardTotal")).toHaveText("共 2 份合同");
+        await expect(activeFilters).toHaveText("已筛选：租期=已到期未续签");
+        await expect(resetButton).toBeEnabled();
+        await summaryCard(page, "payment", "partial").click();
+        await expect(page.locator("#dashboardTotal")).toHaveText("共 1 份合同");
+        await expect(activeFilters).toHaveText("已筛选：租期=已到期未续签 × 收款=部分收");
+      });
+
+      await test.step("空态区分：筛选无匹配时显示未匹配数与清除按钮", async () => {
+        await resetButton.click();
+        await expect(page.locator("#dashboardTotal")).toHaveText("共 4 份合同");
+        await expect(activeFilters).toHaveCount(0);
+        await expectThresholdKept(page);
+        await summaryCard(page, "lease", "expired").click();
+        await summaryCard(page, "payment", "unpaid").click();
+        await expect(page.locator("#dashboardTotal")).toHaveText("共 0 份合同");
+        await expect(emptyCell).toContainText("没有符合当前筛选条件的合同（共 4 份合同未匹配）");
+        await expect(emptyCell).not.toContainText("新建合同");
+        await expect(emptyCell.locator("#dashboardEmptyClearFilters")).toHaveText("清除筛选条件");
+        await page.locator("#dashboardEmptyClearFilters").click();
+        await expect(page.locator("#dashboardTotal")).toHaveText("共 4 份合同");
+        await expect(summaryCard(page, "lease", "expired")).toHaveAttribute("aria-pressed", "false");
+        await expect(summaryCard(page, "payment", "unpaid")).toHaveAttribute("aria-pressed", "false");
+        await expect(yearSelect).toHaveValue("");
+        await expect(searchInput).toHaveValue("");
+        await expect(activeFilters).toHaveCount(0);
+        await expect(resetButton).toBeDisabled();
+        await expectThresholdKept(page);
+      });
+
+      await test.step("预设激活态、取消与手动改动清除", async () => {
+        await presetButton.click();
+        await expect(page.locator("#dashboardTotal")).toHaveText("共 2 份合同");
+        await expect(presetButton).toHaveAttribute("aria-pressed", "true");
+        await expect(presetButton).toHaveClass(/active/);
+        await expectPresetCardsPressed(page, true);
+        await presetButton.blur();
+        await page.mouse.move(0, 0);
+        await expect(presetButton).toHaveAttribute("aria-pressed", "true");
+        await expect(presetButton).toHaveClass(/active/);
+        const presetBg = await presetButton.evaluate((el) => getComputedStyle(el).backgroundColor);
+        const activeCardBg = await page
+          .locator(".perf-card.active")
+          .first()
+          .evaluate((el) => getComputedStyle(el).backgroundColor);
+        expect(presetBg).toBe(activeCardBg);
+        expect(presetBg).not.toBe("rgba(0, 0, 0, 0)");
+        expect(presetBg).not.toBe("rgb(255, 255, 255)");
+
+        await presetButton.click();
+        await expect(page.locator("#dashboardTotal")).toHaveText("共 4 份合同");
+        await expect(presetButton).toHaveAttribute("aria-pressed", "false");
+        await expect(presetButton).not.toHaveClass(/active/);
+        await expectPresetCardsPressed(page, false);
+
+        await presetButton.click();
+        await summaryCard(page, "lease", "terminated").click();
+        await expect(presetButton).toHaveAttribute("aria-pressed", "false");
+        await expect(page.locator("#dashboardTotal")).toHaveText("共 1 份合同");
+        await expect(summaryCard(page, "lease", "terminated")).toHaveAttribute("aria-pressed", "false");
+        await resetButton.click();
+        await expect(page.locator("#dashboardTotal")).toHaveText("共 4 份合同");
+        await expect(resetButton).toBeDisabled();
+        await expectThresholdKept(page);
+
+        await presetButton.click();
+        await summaryCard(page, "payment", "unpaid").click();
+        await expect(presetButton).toHaveAttribute("aria-pressed", "false");
+        await expect(page.locator("#dashboardTotal")).toHaveText("共 1 份合同");
+        await expect(summaryCard(page, "payment", "unpaid")).toHaveAttribute("aria-pressed", "false");
+        await resetButton.click();
+        await expect(page.locator("#dashboardTotal")).toHaveText("共 4 份合同");
+        await expect(resetButton).toBeDisabled();
+
+        await presetButton.click();
+        await summaryCard(page, "action", "collect").click();
+        await expect(presetButton).toHaveAttribute("aria-pressed", "false");
+        await expect(page.locator("#dashboardTotal")).toHaveText("共 1 份合同");
+        await expect(activeFilters).toContainText("待办=待收款");
+        await resetButton.click();
+        await expect(page.locator("#dashboardTotal")).toHaveText("共 4 份合同");
+        await expect(resetButton).toBeDisabled();
+
+        await presetButton.click();
+        await searchInput.fill("zzz");
+        await expect(presetButton).toHaveAttribute("aria-pressed", "false");
+        await resetButton.click();
+        await expect(page.locator("#dashboardTotal")).toHaveText("共 4 份合同");
+        await expect(searchInput).toHaveValue("");
+        await expect(resetButton).toBeDisabled();
+      });
+
+      await test.step("年度与预设叠加：保留年度并展示完整生效条件", async () => {
+        await yearSelect.selectOption(String(previousYear));
+        await expect(page.locator("#dashboardTotal")).toHaveText("共 1 份合同");
+        await expect(activeFilters).toHaveText(`已筛选：年度=${previousYear}`);
+        await presetButton.click();
+        await expect(page.locator("#dashboardTotal")).toHaveText("共 0 份合同");
+        await expect(presetButton).toHaveAttribute("aria-pressed", "true");
+        await expect(activeFilters).toContainText("租期=已到期未续签、已终止");
+        await expect(activeFilters).toContainText("收款=未收、部分收");
+        await expect(activeFilters).toContainText(`年度=${previousYear}`);
+        await expect(emptyCell).toContainText("没有符合当前筛选条件的合同（共 1 份合同未匹配）");
+        await expect(emptyCell).not.toContainText("新建合同");
+        await expect(emptyCell.locator("#dashboardEmptyClearFilters")).toBeVisible();
+        await yearSelect.selectOption(String(currentYear));
+        await expect(presetButton).toHaveAttribute("aria-pressed", "false");
+        await expect(page.locator("#dashboardTotal")).toHaveText("共 2 份合同");
+        await expect(activeFilters).toContainText(`年度=${currentYear}`);
+        await resetButton.click();
+        await expect(page.locator("#dashboardTotal")).toHaveText("共 4 份合同");
+        await expect(yearSelect).toHaveValue("");
+        await expect(presetButton).toHaveAttribute("aria-pressed", "false");
+        await expect(activeFilters).toHaveCount(0);
+        await expectThresholdKept(page);
+      });
+
+      await test.step("年度 + 无匹配关键词：省略数量括号与搜索摘要", async () => {
+        await yearSelect.selectOption(String(previousYear));
+        await expect(page.locator("#dashboardTotal")).toHaveText("共 1 份合同");
+        await searchInput.fill("zzz");
+        await expect(page.locator("#dashboardTotal")).toHaveText("共 0 份合同");
+        await expect(emptyCell).toContainText("没有符合当前筛选条件的合同");
+        await expect(emptyCell).not.toContainText("共 0 份合同未匹配");
+        await expect(emptyCell).not.toContainText("新建合同");
+        await expect(emptyCell.locator("#dashboardEmptyClearFilters")).toBeVisible();
+        await expect(activeFilters).toContainText(`年度=${previousYear}`);
+        await expect(activeFilters).toContainText("搜索「zzz」");
+        await page.locator("#dashboardEmptyClearFilters").click();
+        await expect(page.locator("#dashboardTotal")).toHaveText("共 4 份合同");
+        await expect(searchInput).toHaveValue("");
+        await expect(yearSelect).toHaveValue("");
+        await expect(presetButton).toHaveAttribute("aria-pressed", "false");
+        await expectPresetCardsPressed(page, false);
+        await expect(activeFilters).toHaveCount(0);
+        await expect(resetButton).toBeDisabled();
+        await expectThresholdKept(page);
+      });
+
+      await test.step("切换页签往返保留筛选，工具栏一键清空", async () => {
+        await summaryCard(page, "lease", "expired").click();
+        await expect(page.locator("#dashboardTotal")).toHaveText("共 2 份合同");
+        await page.locator('#tabs button[data-tab="contracts"]').click();
+        await expect(page.locator("#view-contracts")).toHaveClass(/active/);
+        await page.locator('#tabs button[data-tab="dashboard"]').click();
+        await expect(page.locator("#view-dashboard")).toHaveClass(/active/);
+        await expect(summaryCard(page, "lease", "expired")).toHaveAttribute("aria-pressed", "true");
+        await expect(page.locator("#dashboardTotal")).toHaveText("共 2 份合同");
+        await resetButton.click();
+        await expect(page.locator("#dashboardTotal")).toHaveText("共 4 份合同");
+        await expect(summaryCard(page, "lease", "expired")).toHaveAttribute("aria-pressed", "false");
+        await expect(resetButton).toBeDisabled();
+        await expectThresholdKept(page);
+      });
+
+      expect(consoleErrors, "页面不应有控制台错误").toEqual([]);
+    } finally {
+      await app.stop();
+    }
+  });
+
+  test("履约看板空态：无筛选且无合同时提示新建合同", async ({ page }) => {
+    const app = await startApp();
+    try {
+      const consoleErrors = trackConsoleErrors(page);
+      await openDashboard(page, app);
+      const { resetButton, activeFilters, emptyCell, filterHint } = dashboardControls(page);
+      await expect(emptyCell).toHaveText("还没有合同。请先在「合同台账」新建合同。");
+      await expect(page.locator("#dashboardEmptyClearFilters")).toHaveCount(0);
+      await expect(resetButton).toBeDisabled();
+      await expect(filterHint).toBeVisible();
+      await expect(filterHint).toHaveText("同组多选取并集，跨组条件取交集");
+      await expect(activeFilters).toHaveCount(0);
+      expect(consoleErrors, "页面不应有控制台错误").toEqual([]);
+    } finally {
+      await app.stop();
+    }
+  });
+});
+
+test.describe("履约看板核心冒烟", { tag: "@smoke" }, () => {
+  test("预设开关、空态清除与一键重置", async ({ page }) => {
+    const app = await startApp();
+    try {
+      const consoleErrors = trackConsoleErrors(page);
+      await seedFilterFixtures(page, app);
+      await openDashboard(page, app);
+      const { presetButton, resetButton, activeFilters, emptyCell } = dashboardControls(page);
+
+      await test.step("初始全量、无筛选", async () => {
+        await expect(page.locator("#dashboardTotal")).toHaveText("共 4 份合同");
+        await expect(resetButton).toBeDisabled();
+        await expect(activeFilters).toHaveCount(0);
+      });
+
+      await test.step("预设激活：持久激活态与四卡选中", async () => {
+        await presetButton.click();
+        await expect(page.locator("#dashboardTotal")).toHaveText("共 2 份合同");
+        await expect(presetButton).toHaveAttribute("aria-pressed", "true");
+        await expect(presetButton).toHaveClass(/active/);
+        await expectPresetCardsPressed(page, true);
+        await expect(activeFilters).toHaveText("已筛选：租期=已到期未续签、已终止 × 收款=未收、部分收");
+      });
+
+      await test.step("再次点击预设取消", async () => {
+        await presetButton.click();
+        await expect(page.locator("#dashboardTotal")).toHaveText("共 4 份合同");
+        await expect(presetButton).toHaveAttribute("aria-pressed", "false");
+        await expect(presetButton).not.toHaveClass(/active/);
+        await expect(activeFilters).toHaveCount(0);
+      });
+
+      await test.step("叠加筛选无匹配：空态区分", async () => {
+        await summaryCard(page, "lease", "expired").click();
+        await summaryCard(page, "payment", "unpaid").click();
+        await expect(page.locator("#dashboardTotal")).toHaveText("共 0 份合同");
+        await expect(emptyCell).toContainText("没有符合当前筛选条件的合同");
+        await expect(emptyCell).toContainText("（共 4 份合同未匹配）");
+        await expect(emptyCell).not.toContainText("新建合同");
+        await expect(emptyCell.locator("#dashboardEmptyClearFilters")).toHaveText("清除筛选条件");
+        await expect(emptyCell.locator("#dashboardEmptyClearFilters")).toBeVisible();
+      });
+
+      await test.step("空态清除筛选恢复全量", async () => {
+        await page.locator("#dashboardEmptyClearFilters").click();
+        await expect(page.locator("#dashboardTotal")).toHaveText("共 4 份合同");
+        await expect(summaryCard(page, "lease", "expired")).toHaveAttribute("aria-pressed", "false");
+        await expect(summaryCard(page, "payment", "unpaid")).toHaveAttribute("aria-pressed", "false");
+        await expect(page.locator("#dashboardYear")).toHaveValue("");
+        await expect(page.locator("#dashboardSearch")).toHaveValue("");
+        await expect(activeFilters).toHaveCount(0);
+        await expect(resetButton).toBeDisabled();
       });
 
       expect(consoleErrors, "页面不应有控制台错误").toEqual([]);

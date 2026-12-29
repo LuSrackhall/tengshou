@@ -13,9 +13,10 @@ E2E 分两层（治理规则、48 spec 分类与 flake 台账见 `docs/e2e-relia
 
 - **核心冒烟（blocking）**：CI 的 `E2E 界面测试（Windows · Chromium / Linux · Chromium）`
   job 只跑 `npm run test:smoke`。白名单 `e2e/smoke.list.json`（≤11 条，当前
-  6 个文件 11 条：contract-flow / workbench-home / payments-receipts（收窄为
-  「连续收据号、三联打印、作废与退款、合同状态联动」）/ contract-lifecycle /
-  contract-ledger-columns / settings-discovery 的「设置页核心冒烟」）由
+  7 个文件 11 条：contract-flow / workbench-home（收窄为「默认落地工作台」）/
+  payments-receipts（收窄为「连续收据号、三联打印、作废与退款、合同状态联动」）/
+  contract-lifecycle / contract-ledger-columns / settings-discovery（「设置页核心冒烟」）/
+  performance-dashboard（「履约看板核心冒烟」））由
   `e2e/tests/support/smoke-selection.ts` 读取并应用 `e2e/quarantine.txt` 排除；
   whitelist spec 的 describe 带 `@smoke` 标记。
 - **扩展全量（非阻塞）**：`.github/workflows/e2e-full.yml`（每日 UTC 18:00

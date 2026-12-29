@@ -1,6 +1,7 @@
 <script setup lang="ts">
 // 履约看板明细表（S5 / DASH-6）：每个维度一列，状态用短徽标，剩余天数一直
 // 可见并按其紧急度着色（阈值来自看板设置）；整行可点击打开对应合同。
+import { computed } from "vue";
 import type { ContractPerformance } from "../../api/types";
 import { money } from "../../ui/format";
 import {
@@ -20,11 +21,18 @@ const props = defineProps<{
   items: ContractPerformance[];
   loaded: boolean;
   threshold: number;
+  hasActiveFilter: boolean;
+  scopeTotal: number;
 }>();
 
 const emit = defineEmits<{
   open: [item: ContractPerformance];
+  "clear-filters": [];
 }>();
+
+const unmatchedSuffix = computed(() =>
+  props.scopeTotal > 0 ? `（共 ${props.scopeTotal} 份合同未匹配）` : "",
+);
 </script>
 
 <template>
@@ -99,7 +107,15 @@ const emit = defineEmits<{
             </td>
           </tr>
           <tr v-if="!props.items.length">
-            <td class="empty" colspan="12">没有符合条件的合同。可调整筛选，或先在「合同台账」新建合同。</td>
+            <td class="empty" colspan="12">
+              <template v-if="props.hasActiveFilter">
+                <span>没有符合当前筛选条件的合同{{ unmatchedSuffix }}</span>
+                <button type="button" id="dashboardEmptyClearFilters" @click="emit('clear-filters')">
+                  清除筛选条件
+                </button>
+              </template>
+              <template v-else>还没有合同。请先在「合同台账」新建合同。</template>
+            </td>
           </tr>
         </tbody>
       </template>

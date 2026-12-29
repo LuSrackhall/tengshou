@@ -8,7 +8,7 @@
 E2E 不再用 48 个 spec 全量当 blocking 主门禁，改为两层，并把 flake 变成可观测、
 可治理的账：
 
-- **核心冒烟（blocking）**：`e2e/smoke.list.json` 白名单（≤11 条，当前 6 个文件
+- **核心冒烟（blocking）**：`e2e/smoke.list.json` 白名单（≤11 条，当前 7 个文件
   11 条用例），CI 的 `E2E 界面测试（Windows · Chromium / Linux · Chromium）` job
   只跑 `npm run test:smoke`。job 名与 required 语义不变。
 - **扩展全量（非阻塞）**：`.github/workflows/e2e-full.yml`（每日 UTC 18:00
@@ -22,12 +22,13 @@ E2E 不再用 48 个 spec 全量当 blocking 主门禁，改为两层，并把 f
 - `e2e/smoke.list.json` 是核心冒烟的唯一事实源：`entries[].file` 相对 `e2e/`
   根，`entries[].titleRegex` 可选（匹配 Playwright 完整标题的标题段：describe
   标题 + test 标题）。
-  当前条目：`tests/contract-flow.spec.ts`、`tests/workbench-home.spec.ts`、
-  `tests/payments-receipts.spec.ts`（`titleRegex`：连续收据号、三联打印、作废与退款、合同状态联动）、
+  当前条目：`tests/contract-flow.spec.ts`、`tests/workbench-home.spec.ts`
+  （`titleRegex`：默认落地工作台）、`tests/payments-receipts.spec.ts`（`titleRegex`：连续收据号、三联打印、作废与退款、合同状态联动）、
   `tests/contract-lifecycle.spec.ts`、`tests/contract-ledger-columns.spec.ts`
-  （窄视口操作列用例）、`tests/settings-discovery.spec.ts`（`titleRegex`：设置页核心冒烟）
-  （6 个文件 11 条 test，符合 ≤11 条预算；覆盖合同主流程、工作台首页、收款收据、
-  合同生命周期、窄视口操作列、设置页核心冒烟六条发布形态关键路径）。按实际耗时优先级：
+  （窄视口操作列用例）、`tests/settings-discovery.spec.ts`（`titleRegex`：设置页核心冒烟）、
+  `tests/performance-dashboard.spec.ts`（`titleRegex`：履约看板核心冒烟）
+  （7 个文件 11 条 test，符合 ≤11 条预算；覆盖合同主流程、工作台首页、收款收据、
+  合同生命周期、窄视口操作列、设置页核心冒烟、履约看板核心冒烟七条发布形态关键路径）。按实际耗时优先级：
   contract-flow > workbench-home > payments-receipts > contract-lifecycle。
 - `e2e/tests/support/smoke-selection.ts` 读取白名单并应用 `e2e/quarantine.txt`
   的排除（`selectSmokeTests`）；`e2e/playwright.smoke.config.ts` 把它变成
@@ -36,7 +37,7 @@ E2E 不再用 48 个 spec 全量当 blocking 主门禁，改为两层，并把 f
   条目的 `titleRegex` 折叠进按文件限定的组合正则：无 `titleRegex` 的条目匹配该
   文件全部 `@smoke` 用例，有 `titleRegex` 的条目用 lookahead 先限定标题段。
   白名单 spec 的 describe 加 `@smoke` 标记（只加标记，不改断言）：
-  `npx playwright test --list --grep @smoke` 只列白名单。
+  白名单由 `smoke.list.json` + `titleRegex` 选择（`--list --grep @smoke` 只列出白名单）。
   `e2e/tools/smoke-selection.test.mjs` 用 Playwright `--list --reporter=json`
   实际列出的用例数断言 ≤ `MAX_SMOKE_TESTS`（11，当前 11 条）。
 - `npm run test:full` = `playwright test`（原命令原样可用），跑全量 48 spec。
@@ -124,7 +125,7 @@ E2E 不再用 48 个 spec 全量当 blocking 主门禁，改为两层，并把 f
 | 29 | e2e/tests/party-enroll.spec.ts | extended | 主体登记 |
 | 30 | e2e/tests/party-self-flag.spec.ts | extended | 主体自助标记 |
 | 31 | e2e/tests/payments-receipts.spec.ts | smoke | 场景 S4 收款与收据 |
-| 32 | e2e/tests/performance-dashboard.spec.ts | extended | 履约看板 |
+| 32 | e2e/tests/performance-dashboard.spec.ts | smoke | 履约看板核心冒烟（@smoke 1 条）+ 履约看板完整用例 |
 | 33 | e2e/tests/realtime-fallback.spec.ts | extended | 实时事件降级 |
 | 34 | e2e/tests/receipt-pdf.spec.ts | extended | 收据三联 PDF；top flake 治理 |
 | 35 | e2e/tests/signature-reuse.spec.ts | extended | 签名复用 |
@@ -191,7 +192,7 @@ tests/contract-quick-party-a.spec.ts --repeat-each=3` → 9 passed、3 skipped
 - `cd e2e && npm run test:tools`：通过（41 tests，0 fail）。
 - 按约定不在本地跑全量 E2E。
 
-当前白名单见 `e2e/smoke.list.json`（6 文件 11 条，含 `settings-discovery.spec.ts` 的「设置页核心冒烟」，`payments-receipts.spec.ts` 条目已收窄为「连续收据号、三联打印、作废与退款、合同状态联动」）；上条 2026-12-21 的「7 tests in 4 files」为历史验证记录。
+当前白名单见 `e2e/smoke.list.json`（7 文件 11 条，含 `settings-discovery.spec.ts` 的「设置页核心冒烟」与 `performance-dashboard.spec.ts` 的「履约看板核心冒烟」；`workbench-home.spec.ts` 收窄为「默认落地工作台」，`payments-receipts.spec.ts` 条目已收窄为「连续收据号、三联打印、作废与退款、合同状态联动」）；上条 2026-12-21 的「7 tests in 4 files」为历史验证记录。
 
 ## 同一 spec 连续 3 次复跑记录（2026-12-21）
 

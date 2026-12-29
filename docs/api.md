@@ -256,6 +256,42 @@ rented_monthly_rent），计数在轴过滤之前按 year/q 范围计算，勾�
 未来租金不计入欠款；预收单独汇总，不并入应收。到期与欠款只影响看板展示，
 不会改变合同状态或释放资产。
 
+## 应用设置只读契约（/app/api/v1/settings/*）
+
+`/app/api/v1/settings/*` 是设置页使用的本机只读接口：**仅回环 GET、不需要
+Bearer token，也不需要 `X-Tengshou-App`**（只有写请求才要求
+`X-Tengshou-App: 1`）。
+
+### GET /app/api/v1/settings/font
+
+返回当前进程内生效的中文 PDF 字体只读状态（复用 `Service.FontFamily()` 的
+`sync.Once` 缓存，不触发热更新）：
+
+| 字段 | 类型 | 说明 |
+| --- | --- | --- |
+| `available` | boolean | 当前是否有可用的中文字体 |
+| `source` | string | 来源：`configured`（`config.json` 的 `pdf.font_path` / `TENGHSHOU_FONT`）、`data_dir`（数据目录 `fonts/`）、`system`（系统字体）、`unavailable` |
+| `source_label` | string | 中文来源标签：显式配置 / 数据目录 fonts/ / 系统字体 / 不可用 |
+| `path` | string | 生效字体文件路径；不可用为空串 |
+| `index` | integer | `.ttc` / `.otc` 集合内的字体索引；不可用为 0 |
+| `name` | string | 字体面名称；不可用为空串 |
+| `data_fonts_dir` | string | 数据目录下的 `fonts/` 路径（放置 `.ttf/.ttc/.otf` 优先于系统字体） |
+| `config_file` | string | 数据目录下的 `config.json` 路径 |
+| `config_key` | string | 固定为 `pdf.font_path` |
+| `env_var` | string | 固定为 `TENGHSHOU_FONT` |
+| `restart_required` | boolean | 固定为 `true`（改配置或放置字体后需重启腾手生效） |
+| `message` | string | 当前生效字体路径或不可用原因（中文） |
+
+字体不可用时仍返回 HTTP 200，且 `available=false`、`source=unavailable`、
+`source_label=不可用`，设置页其余区块与其它 `/settings/*` 接口不受影响。
+字体解析结果在进程内缓存（`sync.Once`）：修改 `config.json` 的
+`pdf.font_path`、设置 `TENGHSHOU_FONT` 或向数据目录 `fonts/` 放入
+`.ttf/.ttc/.otf` 后需重启腾手生效。
+
+其余既有 `/settings/*` 端点语义不变：`/settings/mcp`（MCP 开关写入）、
+`/settings/archive-reuse`（档案复用告知开关）、`/settings/converter`（转换器
+选择）、`/settings/billing-rules`（计费规则），各自说明见对应章节。
+
 ## 稳定性
 
 - 字段只增不改名；删除或改名会提升 `schema` 版本。

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -11,8 +12,11 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/tdewolff/canvas"
+
 	"github.com/LuSrackhall/tengshou/internal/config"
 	"github.com/LuSrackhall/tengshou/internal/model"
+	"github.com/LuSrackhall/tengshou/internal/pdfdoc"
 )
 
 type onboardingStepView struct {
@@ -341,6 +345,48 @@ func TestOnboardingSelfCheck(t *testing.T) {
 		if item := checkItem(t, view, "data_dir"); item.Status != "error" || item.Action == "" {
 			t.Fatalf("read-only data_dir = %+v", item)
 		}
+	}
+}
+
+// TestOnboardingSelfCheckSampleFontHint locks the sample self-check copy:
+// when a CJK font is available the OK detail points at the settings font
+// section and pdf.font_path; when loading fails the error branch keeps its
+// existing actionable wording.
+func TestOnboardingSelfCheckSampleFontHint(t *testing.T) {
+	f := newFixture(t)
+	templateID := importTestTemplate(t, f, "自检字体提示模板")
+	saveTestMapping(t, f, templateID, []map[string]any{
+		{"id": "title", "page": 1, "x": 60, "y": 130, "w": 260, "h": 20, "type": "field", "field": "contract.title"},
+	})
+	family, spec, err := pdfdoc.LoadFont(pdfdoc.FontOptions{})
+	if err != nil {
+		t.Skipf("no CJK font available: %v", err)
+	}
+	f.service.SetFontLoader(func() (*canvas.FontFamily, pdfdoc.FontSpec, error) {
+		return family, spec, nil
+	})
+	resp, body := f.appRequest(t, http.MethodGet, "/app/api/v1/onboarding/check", nil, nil)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("check status=%d body=%s", resp.StatusCode, body)
+	}
+	item := checkItem(t, decodeCheck(t, body), "sample")
+	if item.Status != "ok" {
+		t.Fatalf("sample = %+v", item)
+	}
+	if !strings.Contains(item.Detail, "pdf.font_path") || !strings.Contains(item.Detail, "数据目录 fonts/") {
+		t.Fatalf("ok detail missing font hint: %+v", item)
+	}
+
+	f.service.SetFontLoader(func() (*canvas.FontFamily, pdfdoc.FontSpec, error) {
+		return nil, pdfdoc.FontSpec{}, errors.New("no font installed")
+	})
+	resp, body = f.appRequest(t, http.MethodGet, "/app/api/v1/onboarding/check", nil, nil)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("check status=%d body=%s", resp.StatusCode, body)
+	}
+	item = checkItem(t, decodeCheck(t, body), "sample")
+	if item.Status != "error" || !strings.Contains(item.Detail, "中文字体不可用") || !strings.Contains(item.Action, "pdf.font_path") {
+		t.Fatalf("error sample = %+v", item)
 	}
 }
 

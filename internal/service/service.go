@@ -25,6 +25,7 @@ import (
 	"github.com/LuSrackhall/tengshou/internal/backup"
 	"github.com/LuSrackhall/tengshou/internal/doctopdf"
 	"github.com/LuSrackhall/tengshou/internal/model"
+	"github.com/LuSrackhall/tengshou/internal/pdfdoc"
 	"github.com/LuSrackhall/tengshou/internal/store"
 	"github.com/tdewolff/canvas"
 )
@@ -49,9 +50,10 @@ type Service struct {
 	// fontLoader lazily resolves the CJK font used for template overlays.
 	// It is injected by the app layer so the font is shared with the HTML
 	// generator.
-	fontLoader func() (*canvas.FontFamily, error)
+	fontLoader func() (*canvas.FontFamily, pdfdoc.FontSpec, error)
 	fontOnce   sync.Once
 	font       *canvas.FontFamily
+	fontSpec   pdfdoc.FontSpec
 	fontErr    error
 }
 

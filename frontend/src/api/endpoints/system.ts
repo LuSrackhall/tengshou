@@ -2,6 +2,7 @@
 //
 //   GET  /mcp/status、POST /settings/mcp
 //   GET/POST /settings/converter（转换器跟随系统默认 + 手动切换）
+//   GET  /settings/font（当前生效 PDF 字体只读状态）
 //   GET  /backup/export、/backup/status、POST /backup/restore
 //   GET  /integrity
 
@@ -26,6 +27,7 @@ import type {
   MCPSettingsInput,
   MCPSettingsResponse,
   MCPStatus,
+  PdfFontStatus,
 } from "../types";
 
 /** GET /mcp/status：连接器只读状态与最近 agent 动作。 */
@@ -69,6 +71,13 @@ export function updateConverterSettings(
   options: RequestOptions = {},
 ): Promise<ConverterSelection> {
   return post("/settings/converter", input, options);
+}
+
+/** GET /settings/font：当前生效的中文 PDF 字体只读状态（不触发热更新）。 */
+export function getPdfFontStatus(
+  options: RequestOptions = {},
+): Promise<PdfFontStatus> {
+  return get("/settings/font", options);
 }
 
 /** GET /backup/export：完整备份包的下载地址。 */

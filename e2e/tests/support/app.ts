@@ -7,7 +7,7 @@
 //      tengshou-cli serve，测试结束回收进程与临时目录。
 //
 // 测试只驱动 release 形态（go:embed 的同一份界面资源），不连 Vite dev server。
-import { spawn, type ChildProcess } from "node:child_process";
+import { spawn, spawnSync, type ChildProcess } from "node:child_process";
 import { existsSync } from "node:fs";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { createServer } from "node:net";
@@ -158,6 +158,34 @@ export interface StartAppOptions {
    * 对接 /sign/<token> 手机签名页。CI 与本地仍以 127.0.0.1 访问。
    */
   allowLan?: boolean;
+  /**
+   * 在 serve 启动前对同一 dataDir 连续两次执行不带 --reset 的 demo 播种：
+   * 第 1 次建库播种，第 2 次走 upsertParty 命中同名档案的重复播种幂等路径。
+   */
+  seedDemo?: boolean;
+}
+
+/** 连续两次不带 --reset 的 demo 播种（重复播种幂等），失败时清理临时目录。 */
+async function seedDemoDataDir(
+  cli: string,
+  dataDir: string,
+): Promise<void> {
+  for (let attempt = 1; attempt <= 2; attempt += 1) {
+    const result = spawnSync(cli, ["demo", "--data-dir", dataDir], {
+      encoding: "utf8",
+      timeout: 60_000,
+      env: process.env,
+      windowsHide: true,
+    });
+    if (result.error || result.status !== 0) {
+      await rm(dataDir, { recursive: true, force: true });
+      throw new Error(
+        `tengshou-cli demo 第 ${attempt} 次播种失败（status=${result.status ?? "null"}）：` +
+          `${result.error ? result.error.message : ""}\n` +
+          `stdout:\n${result.stdout ?? ""}\nstderr:\n${result.stderr ?? ""}`,
+      );
+    }
+  }
 }
 
 export async function startApp(options: StartAppOptions = {}): Promise<AppHandle> {
@@ -180,6 +208,9 @@ export async function startApp(options: StartAppOptions = {}): Promise<AppHandle
 
   const cli = locateCLI();
   const dataDir = await mkdtemp(join(tmpdir(), "tengshou-e2e-"));
+  if (options.seedDemo) {
+    await seedDemoDataDir(cli, dataDir);
+  }
   const port = await freePort();
   const baseURL = `http://127.0.0.1:${port}`;
   const args = ["serve", "--data-dir", dataDir, "--port", String(port)];

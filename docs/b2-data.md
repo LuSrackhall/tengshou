@@ -16,7 +16,7 @@
 | --- | --- |
 | `field_definitions` | 字段定义：实体（contract/party/asset）、键、名称、类型、必填、默认值、选项、台账/模板开关、内置标记、归档、排序 |
 | `contracts` | 合同内核列：`contract_no`（唯一、不可变）、`year`、`amount`、`asset_id`（租赁房产）、`lease_start`/`lease_end`（租期）；合同类型等普通字段的值在 `data_json` |
-| `parties` | 档案内核列：`kind`、`name`、`id_number`（主证件号的派生列）、`rep_party_id`（单位负责人 → 个人档案）；电话、地址、备注等普通字段的值在 `data_json` |
+| `parties` | 档案内核列：`kind`、`name`、`id_number`（主证件号的派生列）、`rep_party_id`（单位负责人 → 个人档案）、`is_self`（本方档案：我方主体，通常作为合同甲方；新建合同默认甲方优先带出，`frontend/src/components/contracts/lease.ts` 的 `defaultPartyAID` 顺序为最近使用 → 本方档案 → 第一个单位档案）；电话、地址、备注等普通字段的值在 `data_json` |
 | `party_documents` | 档案的带类型证件：`party_id`、`doc_type`（内置枚举）、`doc_number`、`is_primary`；每主体至多一条主证件，删除主体时级联删除 |
 | `change_log` | 追加式变更记录：实体、实体 id、动作、操作者、摘要、字段级 diff |
 

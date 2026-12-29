@@ -60,7 +60,9 @@ func requireGenerationFont(t *testing.T, svc *service.Service) {
 	if err != nil {
 		t.Skipf("no CJK font available for PDF generation: %v", err)
 	}
-	svc.SetFontLoader(func() (*canvas.FontFamily, error) { return family, nil })
+	svc.SetFontLoader(func() (*canvas.FontFamily, pdfdoc.FontSpec, error) {
+		return family, pdfdoc.FontSpec{}, nil
+	})
 }
 
 func TestPreflightAndGenerateContractTool(t *testing.T) {

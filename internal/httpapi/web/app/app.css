@@ -159,6 +159,10 @@ button:disabled { opacity: .55; cursor: not-allowed; }
 .data-table td.wrap { white-space: normal; min-width: 220px; }
 .data-table .actions { display: flex; gap: 6px; }
 .data-table .actions button { min-height: 30px; padding: 3px 9px; font-size: 13px; }
+/* 档案表（issue #230）：1440 宽屏下操作列固定在右侧，始终可见可点。 */
+#partyTable tbody td:has(> .actions) { position: sticky; right: 0; background: var(--card); z-index: 1; }
+#partyTable thead th:last-child { position: sticky; right: 0; z-index: 2; }
+#partyTable tbody tr:hover td:has(> .actions) { background: color-mix(in srgb, var(--accent) 6%, var(--card)); }
 .empty { padding: 40px 16px; text-align: center; color: var(--muted); }
 .row-num { color: var(--muted); font-variant-numeric: tabular-nums; }
 .mono { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; font-size: 12.5px; }

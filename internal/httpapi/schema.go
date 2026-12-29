@@ -91,6 +91,7 @@ func (s *Server) handleSchema(w http.ResponseWriter, r *http.Request) {
 					{"id_number", "string", "主证件号码（由 documents 中的主证件派生，兼容旧调用方）"},
 					{"documents", "array", "带类型证件列表：每项 {type, number, primary}；类型为 id_card / credit_code / passport / hk_mo_permit / tw_permit / residence_permit / military_id / other"},
 					{"rep_party_id", "string", "单位负责人档案 id（kind=person），可空"},
+					{"is_self", "boolean", "是否本方档案（我方主体，通常作为合同甲方）；新建合同默认甲方优先取本方档案"},
 					{"data", "object", "扩展字段：电话、地址、备注等均为普通字段，键由字段定义（/api/v1/fields?entity=party）决定"},
 					{"created_at", "string", "RFC3339 创建时间"},
 					{"updated_at", "string", "RFC3339 更新时间"},

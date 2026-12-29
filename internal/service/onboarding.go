@@ -304,7 +304,7 @@ func (s *Service) checkSample(facts OnboardingFacts, factsErr error) OnboardingC
 		return item
 	}
 	item.Status = CheckStatusOK
-	item.Detail = "样例预览与试生成可用；样例数据不写入台账"
+	item.Detail = "样例预览与试生成可用；样例数据不写入台账。字体配置见设置页「PDF 字体 / 套印文字」，或在 config.json 的 pdf.font_path / 数据目录 fonts/ 更换后重启腾手。"
 	return item
 }
 

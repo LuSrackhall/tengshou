@@ -37,9 +37,9 @@ function focusInput(): void {
       ref="inputRef"
       v-model="keyword"
       type="search"
-      placeholder="搜索编号 / 名称 / 相对方 / 资产"
+      placeholder="搜索编号 / 名称 / 租户/相对方 / 资产"
       autocomplete="off"
-      aria-label="搜索合同编号 / 名称 / 相对方 / 资产"
+      aria-label="搜索合同编号 / 名称 / 租户/相对方 / 资产"
     >
   </div>
 </template>

@@ -204,9 +204,10 @@ async function submit(): Promise<void> {
     } else {
       await createField(input);
     }
+    // 广播先排定顶栏刷新，不等待异步 /bootstrap 往返；toast 出现时统计刷新已排队。
+    await refreshAfterWrite();
     emit("close");
     toast("字段已保存");
-    await refreshAfterWrite();
   } catch (error) {
     saving.value = false;
     showError(error);

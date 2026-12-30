@@ -163,7 +163,7 @@ async function locateParty(partyId: string): Promise<void> {
     return;
   }
   if (!(await highlightPartyRow(partyId))) {
-    toast("未找到对应的相对方档案", true);
+    toast("未找到对应的档案", true);
   }
 }
 

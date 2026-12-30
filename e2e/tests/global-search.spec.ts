@@ -10,6 +10,8 @@ interface SeededData {
   keyword: string;
   partyId: string;
   partyName: string;
+  orphanPartyId: string;
+  orphanPartyName: string;
   assetId: string;
   assetName: string;
   contracts: { id: string; no: string; year: number }[];
@@ -25,14 +27,23 @@ async function seedGlobalSearchData(page: Page, baseURL: string): Promise<Seeded
     return body.item?.id ?? "";
   }
   const partyName = `${keyword} 相对方`;
+  // 仅用于档案定位失败断言的孤立档案：无合同引用，命名不含旧名子串，
+  // 且与 partyName 不互含子串，避免被 new RegExp(data.partyName) 误匹配。
+  const orphanPartyName = `${keyword} 孤立档案`;
   const assetName = `${keyword} 资产`;
   const partyId = await post("/parties", {
     kind: "person",
     name: partyName,
     id_number: `${keyword}-ID`,
   });
+  const orphanPartyId = await post("/parties", {
+    kind: "person",
+    name: orphanPartyName,
+    id_number: `${keyword}-ORPHAN-ID`,
+  });
   const assetId = await post("/assets", { name: assetName, enabled: true });
   expect(partyId).not.toBe("");
+  expect(orphanPartyId).not.toBe("");
   expect(assetId).not.toBe("");
 
   const contracts: SeededData["contracts"] = [];
@@ -52,7 +63,16 @@ async function seedGlobalSearchData(page: Page, baseURL: string): Promise<Seeded
     expect(id).not.toBe("");
     contracts.push({ id, no, year });
   }
-  return { keyword, partyId, partyName, assetId, assetName, contracts };
+  return {
+    keyword,
+    partyId,
+    partyName,
+    orphanPartyId,
+    orphanPartyName,
+    assetId,
+    assetName,
+    contracts,
+  };
 }
 
 const externalMode = () => Boolean(process.env.PLAYWRIGHT_BASE_URL?.trim());
@@ -236,7 +256,28 @@ test.describe("全局搜索", () => {
     await page.locator("#globalSearchBtn").click();
     await page.locator("#globalSearchInput").fill(data.keyword);
     const dialog = page.locator(".global-search-dialog");
+    const toast = page.locator("#toast");
     await expect(dialog.getByRole("button", { name: new RegExp(data.partyName) })).toBeVisible();
+    await expect(
+      dialog.getByRole("button", { name: new RegExp(data.orphanPartyName) }),
+    ).toBeVisible();
+    // 档案定位失败：点击结果前删除无合同引用的孤立档案，令 locateParty() 无法高亮该档案。
+    const delOrphan = await page.request.delete(
+      `${app.baseURL}/app/api/v1/parties/${data.orphanPartyId}`,
+      { headers: API_HEADERS },
+    );
+    expect(delOrphan.ok()).toBeTruthy();
+    await dialog.getByRole("button", { name: new RegExp(data.orphanPartyName) }).click();
+    await expect(page.locator("#view-parties")).toHaveClass(/active/);
+    await expect(toast).toHaveClass(/show/);
+    await expect(toast).toHaveText("未找到对应的档案");
+    await expect(toast).not.toContainText("相对方档案");
+    // 错误 toast 6 秒后只隐藏、保留文案；等它退出后再触发合同定位失败。
+    await expect(toast).not.toHaveClass(/show/);
+
+    await page.locator("#globalSearchBtn").click();
+    await page.locator("#globalSearchInput").fill(data.keyword);
+    await expect(dialog.getByRole("button", { name: new RegExp(data.contracts[0].no) })).toBeVisible();
     // 点击结果前删除目标合同，令定位失败（相对方被合同引用，故以合同为目标）。
     const del = await page.request.delete(`${app.baseURL}/app/api/v1/contracts/${data.contracts[0].id}`, {
       headers: API_HEADERS,
@@ -244,7 +285,8 @@ test.describe("全局搜索", () => {
     expect(del.ok()).toBeTruthy();
     await dialog.getByRole("button", { name: new RegExp(data.contracts[0].no) }).click();
     await expect(page.locator("#view-contracts")).toHaveClass(/active/);
-    await expect(page.getByText("未找到对应的合同")).toBeVisible();
+    await expect(toast).toHaveClass(/show/);
+    await expect(toast).toHaveText("未找到对应的合同");
   });
 
   test("Escape 关闭与弹层互斥", async ({ page, app }) => {

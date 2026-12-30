@@ -5,108 +5,26 @@
 // 每个用例独占 startApp()（全新临时数据目录 + 空闲端口，不播种 demo），在
 // finally 中回收，避免 worker 共享 app 夹具的数据漂移；数据一律经真实
 // /app/api/v1 接口预置，年份取自 bootstrap.current_year（不硬编码 2026）。
-import type { Locator, Page, Request } from "@playwright/test";
+import type { Request } from "@playwright/test";
 import { expect, test } from "./support/app-fixture";
-import { startApp, type AppHandle } from "./support/app";
+import { startApp } from "./support/app";
+import { makeStamp, matchesListGet, seedParty } from "./support/pagination-seed";
 import {
-  gotoApp,
-  makeStamp,
-  matchesListGet,
-  seedParty,
-  switchToTab,
-} from "./support/pagination-seed";
-
-const API_HEADERS = { "X-Tengshou-App": "1" };
-const CONTRACTS_PATH = "/app/api/v1/contracts";
-const ROUTE_GLOB = "**/app/api/v1/contracts?*";
-
-async function fetchCurrentYear(page: Page, app: AppHandle): Promise<number> {
-  const response = await page.request.get(`${app.baseURL}/app/api/v1/bootstrap`);
-  expect(response.ok(), "读取 bootstrap 失败").toBeTruthy();
-  const payload = (await response.json()) as { current_year?: number };
-  expect(typeof payload.current_year, "bootstrap 缺少 current_year").toBe("number");
-  return payload.current_year as number;
-}
-
-interface SeedContractInput {
-  contractNo: string;
-  partyBID: string;
-  year: number;
-  title?: string;
-  status?: string;
-}
-
-async function seedContractWithYear(
-  page: Page,
-  app: AppHandle,
-  input: SeedContractInput,
-): Promise<string> {
-  const response = await page.request.post(`${app.baseURL}${CONTRACTS_PATH}`, {
-    headers: API_HEADERS,
-    data: {
-      contract_no: input.contractNo, party_b_id: input.partyBID, year: input.year,
-      title: input.title ?? `搜索测试合同 ${input.contractNo}`, status: input.status ?? "active",
-      signed_on: `${input.year}-01-10`, lease_start: `${input.year}-01-15`,
-      lease_end: `${input.year + 1}-01-14`, amount: 1200,
-    },
-  });
-  expect(response.ok(), `POST /contracts 失败：${await response.text()}`).toBeTruthy();
-  const id = ((await response.json()) as { item?: { id?: string } }).item?.id ?? "";
-  expect(id, "POST /contracts 未返回合同 id").not.toBe("");
-  return id;
-}
-
-async function openSeededLedger(page: Page, app: AppHandle, anchor: Locator): Promise<void> {
-  await gotoApp(page, app);
-  await switchToTab(page, "contracts");
-  await expect(anchor).toBeVisible();
-}
-
-/** 预置一份当年度合同（相对方名含唯一 stamp）并打开台账等锚点行可见。 */
-async function seedAnchorAndOpen(
-  page: Page,
-  app: AppHandle,
-  prefix: string,
-): Promise<{ Y: number; stamp: string; contractId: string; anchor: Locator }> {
-  const Y = await fetchCurrentYear(page, app);
-  const stamp = makeStamp(prefix);
-  const partyId = await seedParty(page, app, `E2E 搜索租户 ${stamp}`, `${prefix}-${stamp}`);
-  const contractId = await seedContractWithYear(page, app, {
-    contractNo: `${prefix}-${stamp}-${Y}`, partyBID: partyId, year: Y, title: `E2E 搜索合同 ${stamp}`,
-  });
-  const anchor = page.locator(`#contractTable tr[data-id="${contractId}"]`);
-  await openSeededLedger(page, app, anchor);
-  return { Y, stamp, contractId, anchor };
-}
-
-async function blurActiveElement(page: Page): Promise<void> {
-  await page.evaluate(() => {
-    const el = document.activeElement;
-    if (el instanceof HTMLElement) el.blur();
-  });
-}
-
-// SSE 连接成功后 realtime.ts 的追赶刷新经 scheduleReload(150) 发出无 q 的
-// reload(true)；先等它落定再装请求计数器，避免误计入用例的请求数。
-async function waitRealtimeCatchUp(page: Page): Promise<void> {
-  await expect(page.locator(".live-status")).toHaveClass(/sse|poll/, { timeout: 20_000 });
-  await page.waitForTimeout(600);
-}
-
-async function twoFrames(page: Page): Promise<void> {
-  await page.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
-}
-
-interface Deferred {
-  promise: Promise<void>;
-  resolve: () => void;
-}
-
-function deferred(): Deferred {
-  let resolve!: () => void;
-  const promise = new Promise<void>((res) => { resolve = res; });
-  return { promise, resolve };
-}
+  CONTRACTS_PATH,
+  ROUTE_GLOB,
+  blurActiveElement,
+  clickCrossYearShowAllYearsAndWait,
+  deferred,
+  fetchCurrentYear,
+  fillSearchAndWait,
+  openSeededLedger,
+  searchFromEntryAndWait,
+  seedAnchorAndOpen,
+  seedContractWithYear,
+  seedHitAndPastTenant,
+  twoFrames,
+  waitRealtimeCatchUp,
+} from "./support/contract-ledger-helpers";
 
 test.describe("合同台账局部搜索（issue #239）", () => {
   test("点击入口/包装层/键盘可达 → 聚焦 → 真实键盘输入 → 命中", async ({ page }) => {
@@ -227,18 +145,20 @@ test.describe("合同台账局部搜索（issue #239）", () => {
       const kw1Response = page.waitForResponse((resp) =>
         matchesListGet(resp.url(), resp.request().method(), CONTRACTS_PATH, { q: kw1 }),
       );
-      const summaryText = await page.evaluate(async (keyword) => {
+      const { summaryText, noticeShown } = await page.evaluate(async (keyword) => {
         const el = document.querySelector<HTMLInputElement>("#contractSearch");
         if (!el) throw new Error("missing #contractSearch");
         el.value = keyword;
         el.dispatchEvent(new Event("input", { bubbles: true }));
         await Promise.resolve();
         await Promise.resolve();
+        const noticeShown = document.querySelector("#contractCrossYearNotice") !== null;
         await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
-        return document.querySelector("#contractSummary")?.textContent ?? "";
+        return { summaryText: document.querySelector("#contractSummary")?.textContent ?? "", noticeShown };
       }, kw1);
       expect(summaryText).toContain(`正在搜索：${kw1}…`);
       expect(summaryText).not.toContain(`搜索「${kw1}」`);
+      expect(noticeShown, "防抖 pending 期间不应提前显示跨年提示").toBe(false);
       await expect(input).toHaveValue(kw1);
       await kw1Response;
       await expect(summary).toContainText(`搜索「${kw1}」`);
@@ -396,6 +316,7 @@ test.describe("合同台账局部搜索（issue #239）", () => {
       await expect(emptySearch).toContainText(`当前筛选：${Y} 年度`);
       await expect(page.locator("#contractEmptyShowAllYearsBtn")).toBeVisible();
       await expect(page.locator("#contractEmptyClearSearchBtn")).toBeVisible();
+      await expect(page.locator("#contractCrossYearNotice")).toHaveCount(0);
 
       // 禁止写 { year: "" }：matchesListGet 只对 q 特判缺省，year 缺失为 null。
       const allYearsResponse = page.waitForResponse(
@@ -463,6 +384,16 @@ test.describe("合同台账局部搜索（issue #239）", () => {
       await expect(page.locator('[data-contract-empty="filter"]')).toHaveCount(0);
       await expect(page.locator("#contractSummary")).toContainText("全部年度");
       await expect(page.locator("#contractSummary")).toContainText("共 0 份");
+      const Y = await fetchCurrentYear(page, app);
+      const summary = page.locator("#contractSummary");
+      await page.locator("#yearSelect").selectOption(String(Y));
+      await expect(summary).toContainText(`${Y} 年度`);
+      await expect(summary).toContainText("共 0 份");
+      await expect(summary).not.toContainText("全部年度共");
+      await page.locator("#yearSelect").selectOption("");
+      await expect(summary).toContainText("全部年度");
+      await expect(summary).toContainText("共 0 份");
+      await expect(summary).not.toContainText("全部年度共");
     } finally {
       await app.stop();
     }
@@ -592,6 +523,67 @@ test.describe("合同台账局部搜索（issue #239）", () => {
       await expect(page.locator(".global-search-dialog")).toBeVisible();
       await page.keyboard.press("Escape");
       await expect(page.locator(".global-search-dialog")).toBeHidden();
+    } finally {
+      await app.stop();
+    }
+  });
+
+  test("当年命中时的跨年提示与「全部年度」出口", async ({ page }) => {
+    const app = await startApp();
+    try {
+      const { Y, tenantName, hitRow, pastRow } = await seedHitAndPastTenant(page, app);
+      await openSeededLedger(page, app, hitRow);
+      await expect(page.locator("#yearSelect")).toHaveValue(String(Y));
+      await waitRealtimeCatchUp(page);
+
+      const meta = page.locator("#meta");
+      const summary = page.locator("#contractSummary");
+      const notice = page.locator("#contractCrossYearNotice");
+      const showAllBtn = page.locator("#contractCrossYearShowAllYearsBtn");
+      await expect(meta).toContainText("合同 2 份（全部年度）");
+      await expect(summary).toContainText(`${Y} 年度`);
+      await expect(summary).toContainText("共 1 份");
+      await expect(summary).toContainText("全部年度共 2 份");
+      await expect(notice).toHaveCount(0);
+
+      await searchFromEntryAndWait(page, tenantName, { q: tenantName, year: String(Y) });
+      await expect(summary).toContainText(`搜索「${tenantName}」`);
+      await expect(summary).toContainText("共 1 份");
+      await expect(summary).toContainText("全部年度共 2 份");
+      await expect(hitRow).toBeVisible();
+      await expect(pastRow).toHaveCount(0);
+      await expect(notice).toBeVisible();
+      await expect(notice).toContainText(`当前仅显示 ${Y} 年度`);
+      await expect(notice).toContainText("其他年度的合同未参与本次搜索");
+      await expect(showAllBtn).toBeVisible();
+      await expect(page.locator("#contractEmptyShowAllYearsBtn")).toHaveCount(0);
+      await page.setViewportSize({ width: 900, height: 960 });
+      await expect(notice).toBeVisible();
+      expect(
+        await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth),
+        "900px 视口不应出现页面级横向溢出",
+      ).toBeLessThanOrEqual(0);
+      await page.setViewportSize({ width: 1440, height: 960 });
+
+      await fillSearchAndWait(page, "", { q: "", year: String(Y) });
+      await expect(summary).not.toContainText("搜索");
+      await expect(notice).toHaveCount(0);
+      await expect(hitRow).toBeVisible();
+      await expect(pastRow).toHaveCount(0);
+
+      await fillSearchAndWait(page, tenantName, { q: tenantName, year: String(Y) });
+      await expect(notice).toBeVisible();
+      await expect(showAllBtn).toBeVisible();
+
+      await clickCrossYearShowAllYearsAndWait(page, tenantName);
+      await expect(page.locator("#yearSelect")).toHaveValue("");
+      await expect(summary).toContainText("全部年度");
+      await expect(summary).toContainText(`搜索「${tenantName}」`);
+      await expect(summary).toContainText("共 2 份");
+      await expect(summary).not.toContainText("全部年度共");
+      await expect(notice).toHaveCount(0);
+      await expect(hitRow).toBeVisible();
+      await expect(pastRow).toBeVisible();
     } finally {
       await app.stop();
     }

@@ -30,6 +30,8 @@ export interface ContractListQueryOptions {
   assets: Ref<Asset[]>;
 }
 
+// 合同台账首次加载默认当年是刻意策略：顶栏合同计数为全部年度口径，搜索态靠
+// 跨年提示与「全部年度」出口避免漏查，不自动放宽年度。
 function defaultYear(boot: Bootstrap): string {
   const list = boot.years ?? [];
   const hasCurrent = list.some((item) => item.year === boot.current_year);
@@ -60,6 +62,9 @@ export function useContractListQuery(options: ContractListQueryOptions) {
   );
   // 库里是否真的存在合同（任意年度 count > 0），供空态分支②使用。
   const hasAnyContracts = computed(() => years.value.some((item) => item.count > 0));
+  // 全部年度合同总数（由 bootstrap.years 聚合）；> 0 是台账摘要追加「全部年度共
+  // N 份」的守卫，空库手动选年度时 allYearsTotal 为 0，不显示「全部年度共 0 份」。
+  const allYearsTotal = computed(() => years.value.reduce((sum, item) => sum + item.count, 0));
 
   const {
     page,
@@ -266,6 +271,7 @@ export function useContractListQuery(options: ContractListQueryOptions) {
     pendingQuery,
     searchPending,
     hasAnyContracts,
+    allYearsTotal,
     loaded,
     selectedIds,
     yearOptions,

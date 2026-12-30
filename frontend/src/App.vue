@@ -44,15 +44,46 @@ let unsubData: (() => void) | null = null;
 let unsubGlobalSearch: (() => void) | null = null;
 let metaTimer: ReturnType<typeof setTimeout> | undefined;
 let bootRetryTimer: ReturnType<typeof setTimeout> | undefined;
+let metaRetryTimer: ReturnType<typeof setTimeout> | undefined;
+let metaInFlight = 0;
+let metaRetryIndex = 0;
+const META_REFRESH_DEBOUNCE_MS = 120;
+const META_RETRY_DELAYS_MS = [200, 600];
 
-async function refreshMeta(): Promise<void> {
+function cancelMetaRetry(): void {
+  if (metaRetryTimer !== undefined) {
+    clearTimeout(metaRetryTimer);
+    metaRetryTimer = undefined;
+  }
+  metaRetryIndex = 0;
+}
+
+async function refreshMeta(allowRetry = false): Promise<void> {
+  const seq = ++metaInFlight;
   try {
     const data = await getBootstrap();
+    // 丢弃过期响应，避免慢的初始/旧请求覆盖写入后的新统计。
+    if (seq !== metaInFlight) {
+      return;
+    }
     bootstrap.value = data;
     allowLan.value = data.allow_lan;
     modeReady.value = true;
+    cancelMetaRetry();
   } catch {
     /* transient: 保留上一份统计与模式，未知态不固化为 false */
+    if (
+      allowRetry &&
+      seq === metaInFlight &&
+      metaRetryIndex < META_RETRY_DELAYS_MS.length
+    ) {
+      const delay = META_RETRY_DELAYS_MS[metaRetryIndex];
+      metaRetryIndex += 1;
+      metaRetryTimer = setTimeout(() => {
+        metaRetryTimer = undefined;
+        void refreshMeta(false);
+      }, delay);
+    }
   }
 }
 
@@ -61,28 +92,36 @@ function retryBootstrap(): void {
     clearTimeout(bootRetryTimer);
     bootRetryTimer = undefined;
   }
+  cancelMetaRetry();
   void refreshMeta();
 }
 
-/** 与迁移前 flushRealtimeRefresh 一致：合同/字段变化后 350ms 重取统计。 */
+/** 与迁移前 flushRealtimeRefresh 一致：实体变化后合并重取统计。 */
 function scheduleMetaRefresh(): void {
   if (metaTimer !== undefined) {
     clearTimeout(metaTimer);
   }
+  // 新变更取消挂起的重试链，避免并发产生多次 /bootstrap。
+  cancelMetaRetry();
   metaTimer = setTimeout(() => {
     metaTimer = undefined;
-    void refreshMeta();
-  }, 350);
+    void refreshMeta(true);
+  }, META_REFRESH_DEBOUNCE_MS);
 }
 
 onMounted(() => {
   unsubGlobalSearch = installGlobalSearchShortcuts();
   void (async () => {
     try {
+      const seq = ++metaInFlight;
       const data = await getBootstrap();
+      if (seq !== metaInFlight) {
+        return;
+      }
       bootstrap.value = data;
       allowLan.value = data.allow_lan;
       modeReady.value = true;
+      cancelMetaRetry();
     } catch (error) {
       toast(errorMessage(error), true);
       bootRetryTimer = setTimeout(() => {
@@ -127,6 +166,7 @@ onBeforeUnmount(() => {
     clearTimeout(bootRetryTimer);
     bootRetryTimer = undefined;
   }
+  cancelMetaRetry();
 });
 </script>
 
@@ -175,7 +215,7 @@ onBeforeUnmount(() => {
         <span>模板 {{ bootstrap?.pdf_templates ?? 0 }} 版</span>
         <span>相对方 {{ stats?.parties || 0 }} 个</span>
         <span>公章 {{ stats?.seals || 0 }} 枚</span>
-        <span>字段 {{ stats?.fields || 0 }} 个</span>
+        <span title="全部实体未归档字段总数（合同/相对方/资产）">字段 {{ stats?.fields || 0 }} 个</span>
         <span v-if="stats?.expiring_contracts" class="meta-warn">
           即将到期 {{ stats.expiring_contracts }} 份
         </span>

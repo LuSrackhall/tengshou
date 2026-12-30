@@ -14,6 +14,18 @@ import { expect, test } from "./support/app-fixture";
 import { startApp } from "./support/app";
 import { trackConsoleErrors } from "./support/ui";
 
+/** 从顶栏读取「字段 N 个」计数；bootstrap 未落定时等待其出现。 */
+async function readFieldCount(page: Page): Promise<number> {
+  const meta = page.locator("#meta");
+  await expect(meta).toContainText("字段", { timeout: 15_000 });
+  const text = (await meta.textContent()) ?? "";
+  const match = /字段\s*(\d+)\s*个/.exec(text);
+  if (!match) {
+    throw new Error(`顶栏未找到「字段 N 个」计数：${text}`);
+  }
+  return Number(match[1]);
+}
+
 async function runScenario(baseURL: string, page: Page): Promise<void> {
   const consoleErrors = trackConsoleErrors(page);
   const stamp = Date.now().toString(36);
@@ -22,6 +34,7 @@ async function runScenario(baseURL: string, page: Page): Promise<void> {
   const directionKey = `direction_${stamp}`;
   const decorKey = `decor_${stamp}`;
   const assetName = `动态字段房产-${stamp}`;
+  let fieldsBefore = 0;
 
   await page.goto(`${baseURL}/app/`, { waitUntil: "domcontentloaded" });
   await expect(page.locator("#tabs")).toBeVisible();
@@ -87,6 +100,7 @@ async function runScenario(baseURL: string, page: Page): Promise<void> {
   }
 
   await test.step("新建资产字段：必填 + 房产专属", async () => {
+    fieldsBefore = await readFieldCount(page);
     const dialog = await openCreateField();
     await dialog.locator("#fieldLabel").fill(directionLabel);
     await dialog.locator("#fieldRequired").check();
@@ -97,6 +111,17 @@ async function runScenario(baseURL: string, page: Page): Promise<void> {
     const row = await fieldRow(directionLabel);
     await expect(row.locator("td").nth(2)).toHaveText("房产");
     await expect(row.locator("td").nth(3)).toContainText("是");
+    await expect(page.locator("#view-fields .summary")).toContainText("资产字段 6 个");
+    await expect(page.locator("#toast")).toContainText("字段已保存");
+    await expect(page.locator("#meta")).toContainText(`字段 ${fieldsBefore + 1} 个`, {
+      timeout: 8_000,
+    });
+    await expect(
+      page.locator("#meta > span", { hasText: /字段\s*\d+\s*个/ }),
+    ).toHaveAttribute("title", /全部实体未归档字段总数/);
+    if (fieldsBefore + 1 !== 6) {
+      await expect(page.locator("#meta")).not.toContainText("资产字段");
+    }
   });
 
   await test.step("新建资产字段：全部类型 + 单选选项", async () => {
@@ -112,6 +137,9 @@ async function runScenario(baseURL: string, page: Page): Promise<void> {
     const row = await fieldRow(decorLabel);
     await expect(row.locator("td").nth(2)).toHaveText("全部类型");
     await expect(row.locator("td").nth(3)).toContainText("否");
+    await expect(page.locator("#meta")).toContainText(`字段 ${fieldsBefore + 2} 个`, {
+      timeout: 8_000,
+    });
   });
 
   await page.locator('#tabs button[data-tab="assets"]').click();

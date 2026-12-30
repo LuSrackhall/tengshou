@@ -82,6 +82,18 @@ a { color: var(--accent); }
 }
 .help-entry:hover { color: var(--ink); }
 .help-entry.active { background: var(--ink); color: var(--card); border-color: var(--ink); }
+.search-entry {
+  display: inline-flex; align-items: center; gap: 6px; flex: 0 0 auto;
+  border: 1px solid var(--line); background: var(--card); color: var(--muted);
+  padding: 6px 10px; border-radius: 8px; cursor: pointer;
+  font-weight: 600; font-size: 13px; line-height: 1.2; white-space: nowrap;
+}
+.search-entry:hover { color: var(--ink); border-color: var(--accent); }
+.search-entry kbd {
+  font: 600 11px/1.2 inherit; padding: 2px 5px; border-radius: 5px;
+  border: 1px solid var(--line); background: color-mix(in srgb, var(--ink) 5%, transparent);
+  color: var(--muted); white-space: nowrap;
+}
 .meta { margin-left: auto; color: var(--muted); font-size: 13px; display: flex; gap: 12px; flex-wrap: wrap; }
 .meta-warn { color: var(--warn); font-weight: 600; }
 
@@ -250,6 +262,28 @@ button:disabled { opacity: .55; cursor: not-allowed; }
 .modal-body { padding: 18px 22px; overflow: auto; }
 .modal-foot { padding: 14px 22px; border-top: 1px solid var(--line); display: flex; gap: 10px; justify-content: flex-end; flex-wrap: wrap; }
 .modal-foot .spacer { flex: 1; }
+
+/* 全局搜索结果定位高亮（与弹层作用域解耦，供三视图表格行共用）。 */
+tr.located { background: var(--warn-soft, #fff4d6); outline: 2px solid var(--warn, #d49a2a); outline-offset: -2px; }
+
+.global-search-dialog { z-index: 80; }
+.global-search-modal { width: min(620px, 100%); }
+.global-search-modal .modal-body { padding: 14px 20px 20px; }
+.global-search-modal #globalSearchInput { width: 100%; box-sizing: border-box; }
+.global-search-hint, .global-search-status { padding: 22px 4px; color: var(--muted); font-size: 13px; }
+.global-search-error { color: var(--danger, #b4342c); }
+.global-search-group { margin-top: 12px; }
+.global-search-group h3 { font-size: 13px; color: var(--muted); margin: 0 0 6px; }
+.global-search-item {
+  display: flex; flex-direction: column; align-items: flex-start; gap: 2px;
+  width: 100%; text-align: left; padding: 8px 10px; margin-bottom: 4px;
+  border: 1px solid var(--line); border-radius: 8px; background: var(--card);
+  cursor: pointer; font-size: 13px;
+}
+.global-search-item:hover { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 7%, var(--card)); }
+.global-search-item strong { font-weight: 600; }
+.global-search-item span { color: var(--muted); font-size: 12px; }
+.global-search-truncate { padding: 4px 6px; color: var(--muted); font-size: 12px; }
 
 .form-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px 18px; }
 .form-grid .full { grid-column: 1 / -1; }

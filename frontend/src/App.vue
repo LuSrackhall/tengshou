@@ -28,6 +28,11 @@ import AgentActivityOverlay from "./components/shell/AgentActivityOverlay.vue";
 import TemplatesView from "./components/templates/TemplatesView.vue";
 import { startRealtime } from "./shell/realtime";
 import { NAV_GROUPS, currentTab, switchTab } from "./shell/tabs";
+import GlobalSearchDialog from "./shell/GlobalSearchDialog.vue";
+import {
+  installGlobalSearchShortcuts,
+  openGlobalSearch,
+} from "./shell/globalSearch";
 import ToastHost from "./ui/ToastHost.vue";
 
 const bootstrap = ref<Bootstrap | null>(null);
@@ -36,6 +41,7 @@ const allowLan = ref<boolean | null>(null);
 const stats = computed(() => bootstrap.value?.stats ?? null);
 
 let unsubData: (() => void) | null = null;
+let unsubGlobalSearch: (() => void) | null = null;
 let metaTimer: ReturnType<typeof setTimeout> | undefined;
 let bootRetryTimer: ReturnType<typeof setTimeout> | undefined;
 
@@ -70,6 +76,7 @@ function scheduleMetaRefresh(): void {
 }
 
 onMounted(() => {
+  unsubGlobalSearch = installGlobalSearchShortcuts();
   void (async () => {
     try {
       const data = await getBootstrap();
@@ -108,6 +115,8 @@ onMounted(() => {
 });
 
 onBeforeUnmount(() => {
+  unsubGlobalSearch?.();
+  unsubGlobalSearch = null;
   unsubData?.();
   unsubData = null;
   if (metaTimer !== undefined) {
@@ -179,6 +188,22 @@ onBeforeUnmount(() => {
     <LiveStatusBadge />
     <button v-if="!bootstrap" type="button" class="help-entry" @click="retryBootstrap">刷新启动信息</button>
     <button
+      id="globalSearchBtn"
+      type="button"
+      class="search-entry"
+      aria-label="全局搜索"
+      title="全局搜索 (Ctrl+K)"
+      data-testid="global-search-trigger"
+      @click="openGlobalSearch()"
+    >
+      <svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true" focusable="false">
+        <circle cx="7" cy="7" r="4.8" fill="none" stroke="currentColor" stroke-width="1.5" />
+        <path d="M10.6 10.6 L14 14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" />
+      </svg>
+      <span>全局搜索</span>
+      <kbd>Ctrl K</kbd>
+    </button>
+    <button
       type="button"
       class="help-entry"
       data-tab="onboarding"
@@ -246,4 +271,5 @@ onBeforeUnmount(() => {
   <ExcelImportHost />
   <ToastHost />
   <AgentActivityOverlay />
+  <GlobalSearchDialog />
 </template>

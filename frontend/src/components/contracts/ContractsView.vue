@@ -13,7 +13,7 @@
 // 合同表单内渲染。合同详情里的生成面板与批量生成对话框由本域 Vue 组件渲染
 // （模板页的「批量生成 / 整改重出」也经 tengshou:open-batch-generate 落到
 // 这里）；外部写入经 shell/realtime.ts 派发的 tengshou:data-changed 到达后重取。
-import { computed, onBeforeUnmount, onMounted, ref } from "vue";
+import { computed, nextTick, onBeforeUnmount, onMounted, ref } from "vue";
 import {
   deleteContract as deleteContractRequest,
   downloadExcelLedger,
@@ -53,6 +53,12 @@ import ContractLedgerTable from "./ContractLedgerTable.vue";
 import LedgerColumnsDialog from "./LedgerColumnsDialog.vue";
 import TerminateContractDialog from "./TerminateContractDialog.vue";
 import { saveDownloadedFile } from "./download";
+import {
+  LOCATE_ENTITY_EVENT,
+  TAB_CHANGE_EVENT,
+  type LocateEntityDetail,
+} from "../../shell/events";
+import { consumePendingLocate } from "../../shell/globalSearch";
 import { statusLabel } from "./format";
 import { useContractListQuery } from "./useContractListQuery";
 import { useLedgerColumns } from "./useLedgerColumns";
@@ -95,9 +101,12 @@ const {
 let formSeq = 0;
 let batchSeq = 0;
 let terminateSeq = 0;
+let locateSeq = 0;
 let unsubData: (() => void) | null = null;
 let unsubOpenForm: (() => void) | null = null;
 let unsubBatch: (() => void) | null = null;
+let unsubLocate: (() => void) | null = null;
+let unsubTabChange: (() => void) | null = null;
 
 const {
   ledgerFields,
@@ -121,6 +130,7 @@ const {
   yearOptions,
   page,
   totalPages,
+  resetPage,
   reload,
   scheduleReload,
   refreshParties,
@@ -129,6 +139,8 @@ const {
   fetchFilteredContracts,
   dispose,
 } = useContractListQuery({ bootstrap, fields, partyFields, assetFields, parties, assets });
+
+const highlightedContractId = ref<string | null>(null);
 
 const reminders = computed(() => {
   let soon = 0;
@@ -339,6 +351,59 @@ async function exportLedger(): Promise<void> {
   }
 }
 
+async function highlightContractRow(contractId: string): Promise<boolean> {
+  await nextTick();
+  const row = document.querySelector<HTMLElement>(
+    `#contractTable tr[data-id="${CSS.escape(contractId)}"]`,
+  );
+  if (!row) {
+    return false;
+  }
+  highlightedContractId.value = contractId;
+  row.scrollIntoView({ block: "center" });
+  return true;
+}
+
+async function locateContract(contractId: string): Promise<void> {
+  const seq = ++locateSeq;
+  highlightedContractId.value = null;
+  const hadFilters =
+    year.value !== "" || statusFilter.value !== "" || search.value !== "" || page.value !== 1;
+  if (hadFilters) {
+    year.value = "";
+    statusFilter.value = "";
+    search.value = "";
+    resetPage();
+    // 等 watch(search) 的 250ms 防抖与 scheduleReload(150) 的旧计时器自然过期。
+    await new Promise((resolve) => setTimeout(resolve, 280));
+    await reload(false);
+  } else {
+    await reload(false);
+  }
+  if (seq !== locateSeq) {
+    return;
+  }
+  if (!(await highlightContractRow(contractId))) {
+    toast("未找到对应的合同", true);
+  }
+}
+
+function onLocateEntity(event: Event): void {
+  const detail = (event as CustomEvent<LocateEntityDetail>).detail;
+  if (detail.kind === "contract") {
+    void locateContract(detail.id);
+  }
+}
+
+function onTabChangeClear(): void {
+  const pending = consumePendingLocate("contract");
+  if (pending) {
+    void locateContract(pending.id);
+    return;
+  }
+  highlightedContractId.value = null;
+}
+
 onMounted(() => {
   window.__tengshouContracts = ledgerBridge;
   void reload(true);
@@ -360,6 +425,10 @@ onMounted(() => {
     openFromBridge(detail.contract, detail.options ?? {});
   });
   unsubBatch = subscribeOpenBatchGenerate(openBatchFromBridge);
+  unsubLocate = () => window.removeEventListener(LOCATE_ENTITY_EVENT, onLocateEntity);
+  unsubTabChange = () => window.removeEventListener(TAB_CHANGE_EVENT, onTabChangeClear);
+  window.addEventListener(LOCATE_ENTITY_EVENT, onLocateEntity);
+  window.addEventListener(TAB_CHANGE_EVENT, onTabChangeClear);
 });
 
 onBeforeUnmount(() => {
@@ -372,6 +441,10 @@ onBeforeUnmount(() => {
   unsubOpenForm = null;
   unsubBatch?.();
   unsubBatch = null;
+  unsubLocate?.();
+  unsubLocate = null;
+  unsubTabChange?.();
+  unsubTabChange = null;
   dispose();
 });
 </script>
@@ -418,6 +491,7 @@ onBeforeUnmount(() => {
     :parties="parties"
     :selected-ids="selectedIds"
     :loaded="loaded"
+    :highlighted-contract-id="highlightedContractId"
     @toggle-select="toggleSelect"
     @toggle-all="toggleAll"
     @edit="openEdit"

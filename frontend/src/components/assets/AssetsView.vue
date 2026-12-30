@@ -30,6 +30,12 @@ import {
 } from "../../bridge/app";
 import { daysUrgency } from "../../ui/format";
 import { useListPagination } from "../../composables/useListPagination";
+import {
+  LOCATE_ENTITY_EVENT,
+  TAB_CHANGE_EVENT,
+  type LocateEntityDetail,
+} from "../../shell/events";
+import { consumePendingLocate } from "../../shell/globalSearch";
 import ListPagination from "../common/ListPagination.vue";
 import AssetFormModal from "./AssetFormModal.vue";
 import AssetRevenuePanel from "./AssetRevenuePanel.vue";
@@ -65,6 +71,8 @@ const { page, totalPages, windowQuery, resetPage, goToPage, normalizeAfterFetch 
 let loadSeq = 0;
 let reloadTimer: ReturnType<typeof setTimeout> | undefined;
 let unsubscribe: (() => void) | null = null;
+let unsubLocate: (() => void) | null = null;
+let unsubTabChange: (() => void) | null = null;
 
 const tableFields = computed(() => fields.value.filter((field) => field.in_ledger));
 
@@ -148,11 +156,13 @@ function scheduleFetch(delay: number): void {
 }
 
 watch([search, status, leaseStatus], () => {
+  highlightedAssetId.value = null;
   if (page.value !== 1) resetPage();
   scheduleFetch(250);
 });
 
 function onPageChange(p: number): void {
+  highlightedAssetId.value = null;
   goToPage(p);
   scheduleFetch(0);
 }
@@ -176,6 +186,20 @@ async function highlightAssetRow(assetId: string): Promise<boolean> {
   highlightedAssetId.value = assetId;
   row.scrollIntoView({ block: "center", behavior: "smooth" });
   return true;
+}
+
+function onLocateEntity(event: Event): void {
+  const detail = (event as CustomEvent<LocateEntityDetail>).detail;
+  if (detail.kind === "asset") {
+    void locateAsset(detail.id);
+  }
+}
+
+function onTabChange(): void {
+  const pending = consumePendingLocate("asset");
+  if (pending) {
+    void locateAsset(pending.id);
+  }
 }
 
 async function findAssetPosition(assetId: string): Promise<{ index: number; total: number } | null> {
@@ -276,11 +300,19 @@ onMounted(() => {
       scheduleFetch(150);
     }
   });
+  unsubLocate = () => window.removeEventListener(LOCATE_ENTITY_EVENT, onLocateEntity);
+  unsubTabChange = () => window.removeEventListener(TAB_CHANGE_EVENT, onTabChange);
+  window.addEventListener(LOCATE_ENTITY_EVENT, onLocateEntity);
+  window.addEventListener(TAB_CHANGE_EVENT, onTabChange);
 });
 
 onBeforeUnmount(() => {
   unsubscribe?.();
   unsubscribe = null;
+  unsubLocate?.();
+  unsubLocate = null;
+  unsubTabChange?.();
+  unsubTabChange = null;
   if (reloadTimer !== undefined) {
     clearTimeout(reloadTimer);
     reloadTimer = undefined;
@@ -340,7 +372,7 @@ onBeforeUnmount(() => {
               :key="asset.id"
               :data-id="asset.id"
               :data-asset-id="asset.id"
-              :class="{ highlighted: highlightedAssetId === asset.id }"
+              :class="{ highlighted: highlightedAssetId === asset.id, located: highlightedAssetId === asset.id }"
               @click="openEdit(asset)"
             >
               <td

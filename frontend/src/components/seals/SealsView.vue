@@ -277,7 +277,11 @@ onBeforeUnmount(() => {
     <span class="spacer"></span>
     <button type="button" id="importSealBtn" class="primary" @click="triggerImport">导入公章图片</button>
   </div>
-  <p class="hint">公章以图片文件保存：记录文件路径与 SHA-256 摘要，不塞进数据库单元格。可关联到单位与多份合同；模板中的盖章占位决定它在 PDF 中的位置与大小。</p>
+  <p id="sealHint" class="hint">上传公章图片 → 填写名称并关联单位 → 在模板中标记盖章位置，生成合同时按模板自动落位到对应位置。可关联到单位与多份合同。</p>
+  <details id="sealAdvanced" class="advanced-options">
+    <summary>高级说明：公章图片如何保存</summary>
+    <p class="hint">公章图片以图片文件保存：记录文件路径与 SHA-256 摘要，不塞进数据库单元格；模板中的盖章位置决定图片在 PDF 中的位置与大小。</p>
+  </details>
   <div id="sealSummary" class="summary">{{ loaded ? summary : "" }}</div>
   <TruncationNotice v-if="loaded" :total="total" :loaded="seals.length" />
   <div id="sealGrid" class="seal-grid">

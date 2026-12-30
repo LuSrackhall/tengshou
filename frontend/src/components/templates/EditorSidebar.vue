@@ -62,6 +62,7 @@ const emit = defineEmits<{
   generate: [];
   "open-result": [];
   "download-result": [];
+  "go-seals": [];
 }>();
 
 const kind = ref<Placement["type"]>("field");
@@ -231,6 +232,12 @@ function onMaskChange(event: Event): void {
             {{ sealOptionLabel(seal) }}
           </option>
         </select>
+        <button
+          v-if="!seals.length"
+          type="button"
+          id="tplGoUploadSealBtn"
+          @click="emit('go-seals')"
+        >去上传公章图片</button>
       </div>
       <button type="button" id="tplAddPlace" @click="submitAdd">添加位置</button>
       <span class="help">添加后拖动框到目标位置，右下角可缩放大小。每次保存都会生成新版本。</span>

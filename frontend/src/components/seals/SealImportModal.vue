@@ -66,7 +66,7 @@ async function submit(): Promise<void> {
       file_base64: props.base64,
     });
     emit("close");
-    toast("公章图片已导入");
+    toast("公章图片已导入，下一步可到「模板」标定盖章位置");
     await refreshAfterWrite();
   } catch (error) {
     saving.value = false;

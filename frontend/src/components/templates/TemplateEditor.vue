@@ -58,6 +58,7 @@ const {
   requestSave,
   requestClose,
   closeDirect,
+  gotoSeals,
   previewTemplate,
   generate,
   openGenerated,
@@ -149,6 +150,7 @@ const {
                 @generate="generate"
                 @open-result="openGenerated"
                 @download-result="downloadGenerated"
+                @go-seals="gotoSeals"
               />
             </div>
             <TemplatePreviewOverlay

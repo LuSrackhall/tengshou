@@ -1,11 +1,20 @@
-// 校验公章页首屏说明与高级说明已同步进前端构建产物（issue #245）。
-// 由 CI frontend job 在 `npm run build` 之后执行；只使用 Node 内置模块。
+// 校验公章页首屏说明、高级说明与公章↔模板引导新入口文案已同步进前端
+// 构建产物（issue #245 / #246）。由 CI frontend job 在 `npm run build`
+// 之后执行；只使用 Node 内置模块。
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const sourcePath = join(here, "..", "src", "components", "seals", "SealsView.vue");
+const templatesSourcePath = join(
+  here,
+  "..",
+  "src",
+  "components",
+  "templates",
+  "TemplatesView.vue",
+);
 const distPath = join(
   here,
   "..",
@@ -31,7 +40,24 @@ function normalizeWhitespace(raw) {
   return String(raw ?? "").replace(/\s+/g, " ").trim();
 }
 
+/** 提取 id 指定按钮的内部文本；必须恰好命中 1 次且非空。 */
+function extractButtonText(fileLabel, raw, id) {
+  const pattern = new RegExp(`<button[^>]*id="${id}"[^>]*>([\\s\\S]*?)</button>`, "g");
+  const matches = [...raw.matchAll(pattern)];
+  if (matches.length !== 1) {
+    fail(
+      `${fileLabel} 中 id="${id}" 的 <button> 应恰好命中 1 次，实际 ${matches.length} 次`,
+    );
+  }
+  const text = normalizeWhitespace(matches[0][1]);
+  if (!text) {
+    fail(`从 ${fileLabel} 提取的 #${id} 按钮文案为空，无法做构建产物同步断言`);
+  }
+  return text;
+}
+
 const source = readFileSync(sourcePath, "utf8");
+const templatesSource = readFileSync(templatesSourcePath, "utf8");
 const hintMatches = [
   ...source.matchAll(/<p[^>]*id="sealHint"[^>]*>([\s\S]*?)<\/p>/g),
 ];
@@ -44,6 +70,12 @@ const hintText = normalizeWhitespace(hintMatches[0][1]);
 if (!hintText) {
   fail("从 SealsView.vue 提取的 #sealHint 文本为空，无法做构建产物同步断言");
 }
+const nextText = extractButtonText("SealsView.vue", source, "sealNextTemplatesBtn");
+const goSealsText = extractButtonText(
+  "TemplatesView.vue",
+  templatesSource,
+  "templateEmptyGoSealsBtn",
+);
 
 let dist;
 try {
@@ -64,7 +96,17 @@ if (!normalizedDist.includes(hintText)) {
 if (!dist.includes("SHA-256 摘要")) {
   fail("构建产物未包含高级说明中的「SHA-256 摘要」，高级存储信息可能丢失");
 }
+if (!normalizedDist.includes(nextText)) {
+  fail(
+    `构建产物未包含公章页下一步入口文案，请重新执行 npm run build：${nextText}`,
+  );
+}
+if (!normalizedDist.includes(goSealsText)) {
+  fail(
+    `构建产物未包含模板页空态公章入口文案，请重新执行 npm run build：${goSealsText}`,
+  );
+}
 
 console.log(
-  "公章页说明构建产物检查通过：旧句已移除，新业务化文案与高级说明均已进入 bundle。",
+  "公章页说明构建产物检查通过：旧句已移除，新业务化文案、高级说明与新入口文案均已进入 bundle。",
 );

@@ -172,6 +172,9 @@ jobs:
       - name: 构建 Vue 岛产物
         working-directory: frontend
         run: npm run build
+      - name: 校验公章页说明已同步进构建产物
+        working-directory: frontend
+        run: node scripts/check-seal-dist-copy.mjs
       - name: 校验 dist 产物
         run: |
           test -f internal/httpapi/web/app/dist/tengshou-ui.js

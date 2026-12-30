@@ -128,6 +128,10 @@ function goParties(): void {
   switchTab("parties");
 }
 
+function goSeals(): void {
+  switchTab("seals");
+}
+
 async function fetchData(): Promise<void> {
   const seq = ++loadSeq;
   const query = search.value.trim();
@@ -507,7 +511,14 @@ onBeforeUnmount(() => {
               <p>
                 默认单位名称来自『相对方』里标记为本方的档案（合同甲方自动带出），无需修改模板文字；如需套用本单位合同版式与字体，请导入 Word/PDF 模板。
               </p>
+              <p>首次使用建议先上传公章图片，再导入模板并标定盖章位置。</p>
               <div class="actions">
+                <button
+                  type="button"
+                  id="templateEmptyGoSealsBtn"
+                  data-template-empty-action="seals"
+                  @click="goSeals"
+                >前往「公章」</button>
                 <button
                   type="button"
                   id="templateEmptyGoPartiesBtn"

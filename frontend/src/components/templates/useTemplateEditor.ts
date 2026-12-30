@@ -19,6 +19,7 @@ import {
   toast,
   type TemplateEditorAction,
 } from "../../bridge/app";
+import { switchTab } from "../../shell/tabs";
 import { useEditorData } from "./editorData";
 import { mappingPlacements } from "./placements";
 import { usePlacementEditing } from "./usePlacementEditing";
@@ -200,6 +201,14 @@ export function useTemplateEditor(
     callbacks.onClose();
   }
 
+  function gotoSeals(): void {
+    if (dirty.value && !window.confirm("还有未保存的标定，确定关闭并去上传公章图片吗？")) {
+      return;
+    }
+    callbacks.onClose();
+    switchTab("seals");
+  }
+
   function onKeydown(event: KeyboardEvent): void {
     if (event.key === "Escape") {
       closeDirect();
@@ -269,6 +278,7 @@ export function useTemplateEditor(
     requestSave,
     requestClose,
     closeDirect,
+    gotoSeals,
     previewTemplate: actions.previewTemplate,
     generate: actions.generate,
     openGenerated: actions.openGenerated,

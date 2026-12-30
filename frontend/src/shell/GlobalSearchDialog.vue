@@ -195,8 +195,8 @@ onBeforeUnmount(() => {
             ref="inputEl"
             v-model="keyword"
             type="search"
-            aria-label="搜索合同、相对方、资产"
-            placeholder="搜索合同号、相对方名称或资产名"
+            aria-label="搜索合同、租户/相对方、资产"
+            placeholder="搜索合同号、租户/相对方名称或资产名"
             autocomplete="off"
           >
           <div v-if="!keyword.trim()" class="global-search-hint">

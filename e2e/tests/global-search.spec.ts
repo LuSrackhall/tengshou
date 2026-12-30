@@ -120,6 +120,12 @@ test.describe("全局搜索", () => {
     await page.locator("#globalSearchBtn").click();
     await expect(page.locator(".global-search-dialog")).toBeVisible();
     await expect(page.locator("#globalSearchInput")).toBeFocused();
+    const searchInput = page.locator("#globalSearchInput");
+    await expect(searchInput).toHaveAttribute(
+      "placeholder",
+      "搜索合同号、租户/相对方名称或资产名",
+    );
+    await expect(searchInput).toHaveAttribute("aria-label", "搜索合同、租户/相对方、资产");
     await expect(page.locator(".global-search-dialog")).toContainText(
       "输入租户/相对方名称、合同号或资产名",
     );

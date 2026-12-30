@@ -40,7 +40,8 @@ test.describe("合同台账局部搜索（issue #239）", () => {
       await expect(entry).toContainText("搜索");
       await expect(input).toHaveAttribute("id", "contractSearch");
       await expect(input).toHaveAttribute("type", "search");
-      await expect(input).toHaveAttribute("placeholder", "搜索编号 / 名称 / 相对方 / 资产");
+      await expect(input).toHaveAttribute("placeholder", "搜索编号 / 名称 / 租户/相对方 / 资产");
+      await expect(input).toHaveAttribute("aria-label", "搜索合同编号 / 名称 / 租户/相对方 / 资产");
 
       await blurActiveElement(page);
       await expect(input).not.toBeFocused();

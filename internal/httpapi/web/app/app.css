@@ -145,6 +145,28 @@ button:disabled { opacity: .55; cursor: not-allowed; }
 .ledger-meta { display: flex; align-items: center; gap: 12px; margin: 2px 0 12px; }
 .ledger-meta .summary { margin: 0; flex: 1; }
 
+/* 合同台账局部搜索（issue #239）：可见可点入口按钮 + 包装层/输入框聚焦态；
+   与顶栏 .search-entry 视觉语言一致，但不复用其类名。 */
+.contract-search {
+  display: inline-flex; align-items: center; gap: 6px; padding: 2px;
+}
+.contract-search-entry {
+  display: inline-flex; align-items: center; gap: 6px; flex: 0 0 auto;
+  border: 1px solid var(--line); background: var(--card); color: var(--muted);
+  padding: 6px 10px; border-radius: 8px; cursor: pointer;
+  font-weight: 600; font-size: 13px; line-height: 1.2; white-space: nowrap;
+}
+.contract-search-entry:hover { color: var(--ink); border-color: var(--accent); }
+.contract-search-entry svg { display: block; width: 14px; height: 14px; }
+.contract-search #contractSearch { border-radius: 9px; }
+.contract-search:focus-within .contract-search-entry {
+  color: var(--ink); border-color: var(--accent);
+}
+.contract-search #contractSearch:focus {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 25%, transparent);
+}
+
 /* 合同台账（te-iuns4）：默认 10 个关键列 + 行操作在 1440 宽屏内放下；动态列
    由列设置按需开启。表格略紧凑但保留全部关键信息，相对方名称允许换行，
    避免长名字把「状态/操作」挤出屏幕。 */
@@ -566,6 +588,8 @@ button.link {
   main { padding: 16px 16px 48px; }
   .form-grid { grid-template-columns: 1fr; }
   input[type="search"] { min-width: 0; flex: 1; }
+  .contract-search { flex: 1; min-width: 0; }
+  .contract-search #contractSearch { min-width: 0; flex: 1; }
   .meta { display: none; }
   .live-status { display: none; }
 }

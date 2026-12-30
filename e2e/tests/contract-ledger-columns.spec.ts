@@ -8,6 +8,7 @@ import type { Locator, Page } from "@playwright/test";
 import { expect, test } from "./support/app-fixture";
 import type { AppHandle } from "./support/app";
 import { shot, trackConsoleErrors } from "./support/ui";
+import { matchesListGet } from "./support/pagination-seed";
 import {
   assertActionButtonsVisible,
   assertGearInsideThead,
@@ -222,8 +223,14 @@ test.describe("合同台账列设置", () => {
       await test.step("默认台账与页面均无横向溢出", async () => {
         // worker 与其它 spec 共享服务与数据目录：先收窄到本用例自己的两份
         // 合同，列宽只由本用例的数据决定（其它 spec 的合同标题/租户名更长，
-        // 会把默认列撑宽，与本断言的目标无关）。
+        // 会把默认列撑宽，与本断言的目标无关）。pending 文案不含「搜索「」，
+        // 故先显式等过滤响应并等结果收窄为 2 行再测横向溢出。
+        const filterResponse = page.waitForResponse((resp) =>
+          matchesListGet(resp.url(), resp.request().method(), "/app/api/v1/contracts", { q: stamp }),
+        );
         await page.locator("#contractSearch").fill(stamp);
+        await filterResponse;
+        await expect(page.locator("#contractTable tr[data-id]")).toHaveCount(2);
         await expect(page.locator("#contractSummary")).toContainText(
           `搜索「${stamp}」`,
         );
@@ -290,7 +297,12 @@ test.describe("合同台账列设置", () => {
         );
         expect(stored).toBeNull();
         // 与首个溢出断言同口径：刷新已清空搜索，重新收窄到本用例数据再测。
+        const filterResponse = page.waitForResponse((resp) =>
+          matchesListGet(resp.url(), resp.request().method(), "/app/api/v1/contracts", { q: stamp }),
+        );
         await page.locator("#contractSearch").fill(stamp);
+        await filterResponse;
+        await expect(page.locator("#contractTable tr[data-id]")).toHaveCount(2);
         await expect(page.locator("#contractSummary")).toContainText(
           `搜索「${stamp}」`,
         );

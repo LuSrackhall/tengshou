@@ -50,6 +50,7 @@ import { useSignatureDialog } from "../signatures/useSignatureDialog";
 import BatchGenerateDialog from "./BatchGenerateDialog.vue";
 import ContractFormModal from "./ContractFormModal.vue";
 import ContractLedgerTable from "./ContractLedgerTable.vue";
+import ContractSearchBar from "./ContractSearchBar.vue";
 import LedgerColumnsDialog from "./LedgerColumnsDialog.vue";
 import TerminateContractDialog from "./TerminateContractDialog.vue";
 import { saveDownloadedFile } from "./download";
@@ -125,6 +126,9 @@ const {
   statusFilter,
   search,
   activeQuery,
+  pendingQuery,
+  searchPending,
+  hasAnyContracts,
   loaded,
   selectedIds,
   yearOptions,
@@ -161,7 +165,14 @@ const summary = computed(
     (statusFilter.value ? ` · 状态：${statusLabel(statusFilter.value)}` : "") +
     (reminders.value.soon ? ` · 即将到期 ${reminders.value.soon} 份` : "") +
     (reminders.value.expired ? ` · 已到期未续签 ${reminders.value.expired} 份` : "") +
-    (activeQuery.value ? ` · 搜索「${activeQuery.value}」` : ""),
+    (activeQuery.value ? ` · 搜索「${activeQuery.value}」` : "") +
+    // 防抖中 pending 文案刻意不含字面「搜索「」，避免命中既有摘要等待。
+    (searchPending.value && pendingQuery.value !== "" && pendingQuery.value !== activeQuery.value
+      ? ` · 正在搜索：${pendingQuery.value}…`
+      : "") +
+    (searchPending.value && pendingQuery.value !== "" && pendingQuery.value === activeQuery.value
+      ? " · 搜索中…"
+      : ""),
 );
 
 const visibleIds = computed(() => contracts.value.map((contract) => contract.id));
@@ -374,7 +385,12 @@ async function locateContract(contractId: string): Promise<void> {
     statusFilter.value = "";
     search.value = "";
     resetPage();
-    // 等 watch(search) 的 250ms 防抖与 scheduleReload(150) 的旧计时器自然过期。
+    // 清空 search 由 watch(search) 在微任务内立即置 activeQuery="" 并触发
+    // 一次 reload(false)：原 activeQuery 非空时共 2 次请求（微任务内 1 次 +
+    // 280ms 后 1 次）；原 activeQuery 为空（仅防抖未生效的 next === activeQuery
+    // 早退子情形）时仅 280ms 后 1 次。loadSeq 仅在首次请求晚于 280ms 的第二次
+    // reload(false) 返回时才丢弃它（首次若在 280ms 内返回会被正常应用，随后被
+    // 第二次 reload 覆盖）。280ms 等待仍用于覆盖 scheduleReload(150) 旧计时器。
     await new Promise((resolve) => setTimeout(resolve, 280));
     await reload(false);
   } else {
@@ -402,6 +418,21 @@ function onTabChangeClear(): void {
     return;
   }
   highlightedContractId.value = null;
+}
+
+/** 空态出口：只置空 search，由 watch(search) 立即清空 activeQuery 并重取。 */
+function clearContractSearch(): void {
+  search.value = "";
+}
+
+function showAllContractYears(): void {
+  year.value = "";
+  onFilterChange();
+}
+
+function clearContractStatusFilter(): void {
+  statusFilter.value = "";
+  onFilterChange();
 }
 
 onMounted(() => {
@@ -459,13 +490,7 @@ onBeforeUnmount(() => {
         </option>
       </select>
     </label>
-    <input
-      id="contractSearch"
-      v-model="search"
-      type="search"
-      placeholder="搜索编号 / 名称 / 相对方 / 资产"
-      autocomplete="off"
-    >
+    <ContractSearchBar v-model="search" />
     <select id="statusFilter" v-model="statusFilter" aria-label="合同状态" @change="onFilterChange">
       <option value="">全部状态</option>
       <option value="draft">草稿</option>
@@ -483,7 +508,7 @@ onBeforeUnmount(() => {
     <button type="button" id="exportLedgerBtn" :title="exportTitle" @click="exportLedger">导出台账</button>
   </div>
   <div class="ledger-meta">
-    <div id="contractSummary" class="summary">{{ loaded ? summary : "" }}</div>
+    <div id="contractSummary" class="summary" aria-live="polite">{{ loaded ? summary : "" }}</div>
   </div>
   <ContractLedgerTable
     :contracts="contracts"
@@ -492,6 +517,10 @@ onBeforeUnmount(() => {
     :selected-ids="selectedIds"
     :loaded="loaded"
     :highlighted-contract-id="highlightedContractId"
+    :search-term="activeQuery"
+    :year-filter="year"
+    :status-filter-label="statusFilter ? statusLabel(statusFilter) : ''"
+    :has-any-contracts="hasAnyContracts"
     @toggle-select="toggleSelect"
     @toggle-all="toggleAll"
     @edit="openEdit"
@@ -500,6 +529,9 @@ onBeforeUnmount(() => {
     @generate="openEdit($event, true)"
     @terminate="openTerminate"
     @column-settings="openLedgerColumns"
+    @clear-search="clearContractSearch"
+    @show-all-years="showAllContractYears"
+    @clear-status-filter="clearContractStatusFilter"
   />
   <ListPagination :page="page" :total-pages="totalPages" :total="total" @update:page="onPageChange" />
   <ContractFormModal

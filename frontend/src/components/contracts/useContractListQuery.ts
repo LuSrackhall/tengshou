@@ -49,6 +49,17 @@ export function useContractListQuery(options: ContractListQueryOptions) {
   const activeQuery = ref("");
   const loaded = ref(false);
   const selectedIds = ref<string[]>([]);
+  // 最近一次 reload()（seq === loadSeq 的请求）是否仍在途：仅在最新响应
+  // 成功应用或进入 catch 时清零，过期响应与递归 reload 不清它。
+  const requestInFlight = ref(false);
+
+  // 输入值 trim 后的当前词：摘要 pending 文案与测试统一使用它作标识符。
+  const pendingQuery = computed(() => search.value.trim());
+  const searchPending = computed(
+    () => pendingQuery.value !== activeQuery.value || requestInFlight.value,
+  );
+  // 库里是否真的存在合同（任意年度 count > 0），供空态分支②使用。
+  const hasAnyContracts = computed(() => years.value.some((item) => item.count > 0));
 
   const {
     page,
@@ -92,6 +103,7 @@ export function useContractListQuery(options: ContractListQueryOptions) {
 
   async function reload(includeMeta: boolean): Promise<void> {
     const seq = ++loadSeq;
+    requestInFlight.value = true;
     try {
       if (includeMeta) {
         const [boot, fieldData, partyData, assetData] = await Promise.all([
@@ -134,14 +146,17 @@ export function useContractListQuery(options: ContractListQueryOptions) {
       selectedIds.value = selectedIds.value.filter((id) => visible.has(id));
       loaded.value = true;
       if (normalizeAfterFetch(query.limit)) {
+        // 递归 reload(false) 会继续维持 requestInFlight=true，这里不清。
         void reload(false);
         return;
       }
+      requestInFlight.value = false;
     } catch (error) {
       if (seq !== loadSeq) {
         return;
       }
       loaded.value = true;
+      requestInFlight.value = false;
       toast(errorMessage(error), true);
     }
   }
@@ -203,10 +218,26 @@ export function useContractListQuery(options: ContractListQueryOptions) {
   watch(search, () => {
     if (searchTimer !== undefined) {
       clearTimeout(searchTimer);
+      searchTimer = undefined;
+    }
+    const next = search.value.trim();
+    // 防抖中编辑回原值或仅增删尾随空格：只取消定时器，不发请求，也不触碰
+    // requestInFlight（在途「搜索中…」保持）。
+    if (next === activeQuery.value) {
+      return;
+    }
+    // 清空立即生效（无 250ms 防抖）；能走到这里说明 activeQuery 必非空。
+    if (next === "") {
+      activeQuery.value = "";
+      if (page.value !== 1) {
+        resetPage();
+      }
+      void reload(false);
+      return;
     }
     searchTimer = setTimeout(() => {
       searchTimer = undefined;
-      activeQuery.value = search.value.trim();
+      activeQuery.value = next;
       if (page.value !== 1) {
         resetPage();
       }
@@ -232,6 +263,9 @@ export function useContractListQuery(options: ContractListQueryOptions) {
     statusFilter,
     search,
     activeQuery,
+    pendingQuery,
+    searchPending,
+    hasAnyContracts,
     loaded,
     selectedIds,
     yearOptions,

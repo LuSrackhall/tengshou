@@ -14,6 +14,10 @@ const props = defineProps<{
   selectedIds: string[];
   loaded: boolean;
   highlightedContractId?: string | null;
+  searchTerm: string;
+  yearFilter: string;
+  statusFilterLabel: string;
+  hasAnyContracts: boolean;
 }>();
 
 const emit = defineEmits<{
@@ -25,7 +29,22 @@ const emit = defineEmits<{
   generate: [contract: Contract];
   terminate: [contract: Contract];
   "column-settings": [];
+  "clear-search": [];
+  "show-all-years": [];
+  "clear-status-filter": [];
 }>();
+
+// 「当前筛选」行只渲染存在的条件，绝不出现「状态：」空值。
+const filterSummary = computed(() => {
+  const parts: string[] = [];
+  if (props.yearFilter) {
+    parts.push(`${props.yearFilter} 年度`);
+  }
+  if (props.statusFilterLabel) {
+    parts.push(`状态：${props.statusFilterLabel}`);
+  }
+  return parts.join(" · ");
+});
 
 const visibleIds = computed(() => props.contracts.map((contract) => contract.id));
 const selectedVisible = computed(
@@ -171,7 +190,57 @@ function onToggleSelect(id: string): void {
               </td>
             </tr>
             <tr v-if="!contracts.length">
-              <td class="empty" :colspan="fields.length + 3">还没有合同。可以新建，或下载 Excel 模板填写后导入。</td>
+              <td
+                v-if="searchTerm"
+                class="empty"
+                data-contract-empty="search"
+                :colspan="fields.length + 3"
+              >
+                <div class="contract-empty-guide">
+                  <p>没有找到与「{{ searchTerm }}」匹配的合同。</p>
+                  <p v-if="filterSummary">当前筛选：{{ filterSummary }}</p>
+                  <p v-if="yearFilter">当前仅显示 {{ yearFilter }} 年度；其他年度的合同未参与本次搜索，可切换到「全部年度」后再查。</p>
+                  <div class="actions">
+                    <button
+                      v-if="yearFilter"
+                      type="button"
+                      id="contractEmptyShowAllYearsBtn"
+                      @click.stop="emit('show-all-years')"
+                    >切换到「全部年度」</button>
+                    <button
+                      type="button"
+                      id="contractEmptyClearSearchBtn"
+                      @click.stop="emit('clear-search')"
+                    >清空搜索</button>
+                  </div>
+                </div>
+              </td>
+              <td
+                v-else-if="hasAnyContracts && (yearFilter || statusFilterLabel)"
+                class="empty"
+                data-contract-empty="filter"
+                :colspan="fields.length + 3"
+              >
+                <div class="contract-empty-guide">
+                  <p>没有符合当前筛选条件的合同。</p>
+                  <p v-if="filterSummary">当前筛选：{{ filterSummary }}</p>
+                  <div class="actions">
+                    <button
+                      v-if="yearFilter"
+                      type="button"
+                      id="contractEmptyShowAllYearsBtn"
+                      @click.stop="emit('show-all-years')"
+                    >切换到「全部年度」</button>
+                    <button
+                      v-if="statusFilterLabel"
+                      type="button"
+                      id="contractEmptyClearStatusBtn"
+                      @click.stop="emit('clear-status-filter')"
+                    >清空状态筛选</button>
+                  </div>
+                </div>
+              </td>
+              <td v-else class="empty" :colspan="fields.length + 3">还没有合同。可以新建，或下载 Excel 模板填写后导入。</td>
             </tr>
           </tbody>
         </template>
@@ -179,3 +248,17 @@ function onToggleSelect(id: string): void {
     </table>
   </div>
 </template>
+
+<style scoped>
+/* .data-table td 继承 white-space: nowrap，空态引导必须显式重置才能换行
+   （参照 app.css 的 .perf-table td.empty 先例）。 */
+.contract-empty-guide { white-space: normal; }
+.contract-empty-guide p { margin: 0 0 8px; line-height: 1.7; }
+.contract-empty-guide .actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+  margin-top: 12px;
+}
+</style>

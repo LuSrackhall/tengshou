@@ -27,6 +27,7 @@ import {
 import TruncationNotice from "../common/TruncationNotice.vue";
 import SealAttachModal from "./SealAttachModal.vue";
 import SealImportModal from "./SealImportModal.vue";
+import SealPickerDialog from "./SealPickerDialog.vue";
 import SealPreviewModal from "./SealPreviewModal.vue";
 import { readFileBase64, sealOwner } from "./format";
 
@@ -54,10 +55,10 @@ const search = ref("");
 const loaded = ref(false);
 
 const importPayload = ref<ImportPayload | null>(null);
+const pickerOpen = ref(false);
 const previewSeal = ref<Seal | null>(null);
 const attachPayload = ref<AttachPayload | null>(null);
 
-const importInput = ref<HTMLInputElement | null>(null);
 const replaceInput = ref<HTMLInputElement | null>(null);
 let pendingReplace: Seal | null = null;
 
@@ -124,17 +125,25 @@ watch(search, () => {
 });
 
 function triggerImport(): void {
-  const input = importInput.value;
-  if (!input) {
-    return;
-  }
-  input.value = "";
-  input.click();
+  pickerOpen.value = true;
 }
 
-async function onImportFile(event: Event): Promise<void> {
-  const file = (event.target as HTMLInputElement).files?.[0];
+function isSupportedImage(file: File): boolean {
+  const type = file.type.toLowerCase();
+  if (type === "image/png" || type === "image/jpeg") {
+    return true;
+  }
+  const name = file.name.toLowerCase();
+  return name.endsWith(".png") || name.endsWith(".jpg") || name.endsWith(".jpeg");
+}
+
+async function handleImportFile(file: File | undefined): Promise<void> {
   if (!file) {
+    toast("未选择图片，请重新选择 PNG / JPG 公章图片");
+    return;
+  }
+  if (!isSupportedImage(file)) {
+    toast("仅支持 PNG / JPG 公章图片", true);
     return;
   }
   if (file.size > IMPORT_MAX_BYTES) {
@@ -148,6 +157,8 @@ async function onImportFile(event: Event): Promise<void> {
     toast(errorMessage(error), true);
     return;
   }
+  // 与 SealImportModal 严格串行：同一同步栈内关旧开新，不插入任何 await。
+  pickerOpen.value = false;
   importPayload.value = { file, base64 };
 }
 
@@ -183,6 +194,7 @@ function replaceImage(seal: Seal): void {
   }
   const input = replaceInput.value;
   if (!input) {
+    toast("替换入口不可用，请刷新页面重试", true);
     return;
   }
   pendingReplace = seal;
@@ -195,6 +207,7 @@ async function onReplaceFile(event: Event): Promise<void> {
   const seal = pendingReplace;
   pendingReplace = null;
   if (!file || !seal) {
+    toast("未选择图片，已取消替换");
     return;
   }
   let base64: string;
@@ -294,21 +307,20 @@ onBeforeUnmount(() => {
     <div v-if="loaded && !seals.length" class="empty">还没有公章图片。点击「导入公章图片」上传 PNG / JPG。</div>
   </div>
   <input
-    ref="importInput"
-    type="file"
-    accept="image/png,image/jpeg"
-    hidden
-    @change="onImportFile"
-  >
-  <input
     ref="replaceInput"
     type="file"
     accept="image/png,image/jpeg"
     hidden
     @change="onReplaceFile"
   >
+  <SealPickerDialog
+    v-if="pickerOpen && !importPayload"
+    accept="image/png,image/jpeg"
+    @select="handleImportFile"
+    @close="pickerOpen = false"
+  />
   <SealImportModal
-    v-if="importPayload"
+    v-else-if="importPayload"
     :file="importPayload.file"
     :base64="importPayload.base64"
     :parties="parties"

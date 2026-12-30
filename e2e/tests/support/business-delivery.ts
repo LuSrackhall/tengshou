@@ -194,10 +194,9 @@ export async function importAndAttachSeal(
   await frames?.capture("① 打开『公章』页，选择白底公章图片", {
     targets: [page.locator("#importSealBtn")],
   });
-  await page
-    .locator('#view-seals input[type="file"][accept="image/png,image/jpeg"]')
-    .first()
-    .setInputFiles(sealPath);
+  await page.locator("#importSealBtn").click();
+  await expect(page.locator("#sealPickerDialog")).toBeVisible();
+  await page.locator("#sealImportFileInput").setInputFiles(sealPath);
   const dialog = page
     .getByRole("dialog")
     .filter({ has: page.getByRole("heading", { name: /导入公章图片/ }) });

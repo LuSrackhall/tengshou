@@ -245,3 +245,13 @@ test("业务步骤与教程文案一一对应，测试步骤不进教程", () =>
     expect(copy.note.length, `${key} 缺少「注意什么」`).toBeGreaterThan(0);
   }
 });
+
+test("教程 HTML：列设置注意文案明确「导出台账」导出全部字段", () => {
+  const copy = tutorialCopyFor("新建合同：选择出租方、承租方与房产，填写租期与租金");
+  expect(copy, "缺少新建合同步骤教程文案").toBeDefined();
+  const note = copy!.note.join("\n");
+  expect(note).toContain("仅影响台账页面显示");
+  expect(note).toContain("导出台账");
+  expect(note).toContain("导出全部字段");
+  expect(note).toContain("恢复默认");
+});

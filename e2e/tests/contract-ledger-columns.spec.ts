@@ -2,7 +2,7 @@
 // 关键列（合同编号/年度/合同名称/合同类型/相对方/金额/签订日期/租赁起租日/
 // 租赁到期日/剩余天数/状态），1440 宽屏无横向溢出；「列设置」勾选动态列即时出现、
 // 刷新后保持；「恢复默认」清掉本机偏好后动态列消失。未勾选的字段仍在合同
-// 编辑表单中（模板与 Excel 导出同理由服务端字段定义驱动）。
+// 编辑表单中（模板与「导出台账」同理由服务端字段定义驱动，导出全部字段）。
 // 只驱动发布形态 tengshou-cli serve；数据经页面接口准备，断言走界面。
 import type { Locator, Page } from "@playwright/test";
 import { expect, test } from "./support/app-fixture";
@@ -135,6 +135,11 @@ async function openColumnSettings(page: Page): Promise<Locator> {
     .getByRole("dialog")
     .filter({ has: page.getByRole("heading", { name: "台账列设置" }) });
   await expect(dialog).toBeVisible();
+  // issue #164：弹窗说明必须点明「导出台账」导出全部字段，不能只说「不影响」。
+  const hint = dialog.locator("#ledgerColumnsHint");
+  await expect(hint).toContainText("仅影响台账页面显示");
+  await expect(hint).toContainText("导出台账");
+  await expect(hint).toContainText("导出全部字段");
   return dialog;
 }
 
@@ -306,6 +311,19 @@ test.describe("合同台账列设置", () => {
         await expect(page.locator("#contractSummary")).toContainText(
           `搜索「${stamp}」`,
         );
+        // 隐藏列后点「导出台账」：请求只带筛选参数、不带列参数（导出全部字段）。
+        const exportReqPromise = page.waitForRequest((req) =>
+          req.url().includes("/app/api/v1/excel/ledger"),
+        );
+        const exportDownloadPromise = page.waitForEvent("download");
+        await page.locator("#exportLedgerBtn").click();
+        const exportReq = await exportReqPromise;
+        await exportDownloadPromise;
+        const exportParams = new URL(exportReq.url()).searchParams;
+        for (const key of exportParams.keys()) {
+          expect(["year", "status", "q"]).toContain(key);
+        }
+        expect(exportParams.get("q")).toBe(stamp);
         expect(await tableOverflow(page), "恢复默认后台账仍应无横向溢出").toBeLessThanOrEqual(1);
       });
 

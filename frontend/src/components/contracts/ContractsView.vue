@@ -129,6 +129,7 @@ const {
   pendingQuery,
   searchPending,
   hasAnyContracts,
+  allYearsTotal,
   loaded,
   selectedIds,
   yearOptions,
@@ -162,6 +163,7 @@ const reminders = computed(() => {
 const summary = computed(
   () =>
     `${year.value ? `${year.value} 年度` : "全部年度"} · 共 ${total.value} 份` +
+    (year.value && allYearsTotal.value > 0 ? ` · 全部年度共 ${allYearsTotal.value} 份` : "") +
     (statusFilter.value ? ` · 状态：${statusLabel(statusFilter.value)}` : "") +
     (reminders.value.soon ? ` · 即将到期 ${reminders.value.soon} 份` : "") +
     (reminders.value.expired ? ` · 已到期未续签 ${reminders.value.expired} 份` : "") +

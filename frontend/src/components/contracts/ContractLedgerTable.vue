@@ -4,6 +4,7 @@
 // 以及批量勾选。数据与操作全部由父组件传入/承接。
 import { computed } from "vue";
 import type { Contract, FieldDefinition, Party } from "../../api/types";
+import ContractCrossYearNotice from "./ContractCrossYearNotice.vue";
 import { contractFieldValue } from "./format";
 import { contractAmountSource } from "./sourceHints";
 
@@ -100,6 +101,11 @@ function onToggleSelect(id: string): void {
 </script>
 
 <template>
+  <ContractCrossYearNotice
+    v-if="loaded && contracts.length > 0 && searchTerm && yearFilter"
+    :year-filter="yearFilter"
+    @show-all-years="emit('show-all-years')"
+  />
   <div class="table-wrap">
     <table id="contractTable" class="data-table">
       <template v-if="loaded">

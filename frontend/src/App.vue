@@ -171,7 +171,7 @@ onBeforeUnmount(() => {
     <div class="meta" id="meta">
       <template v-if="bootstrap">
         <span>操作者：{{ bootstrap.operator || "" }}</span>
-        <span>合同 {{ stats?.contracts || 0 }} 份</span>
+        <span title="全部年度合同总数（不受合同台账年度筛选影响）">合同 {{ stats?.contracts || 0 }} 份（全部年度）</span>
         <span>模板 {{ bootstrap?.pdf_templates ?? 0 }} 版</span>
         <span>相对方 {{ stats?.parties || 0 }} 个</span>
         <span>公章 {{ stats?.seals || 0 }} 枚</span>
@@ -273,3 +273,14 @@ onBeforeUnmount(() => {
   <AgentActivityOverlay />
   <GlobalSearchDialog />
 </template>
+
+<style scoped>
+/* 顶栏统计在 1280 宽、数据较多时本来就贴近换行边缘：「合同 N 份（全部年度）」
+   口径后缀比原文宽约 78px，会挤得「帮助」按钮单独折行（global-search 两档视
+   顶栏布局用例守护 meta 与帮助同行）。窄桌面宽度下收紧 topbar / meta 间距，
+   宽度 >1400px 保持原样式；≤760px 由 app.css 的移动端规则接管。 */
+@media (min-width: 761px) and (max-width: 1400px) {
+  .topbar { gap: 10px; padding: 14px 20px; }
+  .meta { gap: 6px; }
+}
+</style>

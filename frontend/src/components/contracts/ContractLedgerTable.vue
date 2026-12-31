@@ -25,6 +25,7 @@ const emit = defineEmits<{
   "toggle-select": [id: string];
   "toggle-all": [checked: boolean];
   edit: [contract: Contract];
+  view: [contract: Contract];
   remove: [contract: Contract];
   sign: [contract: Contract];
   generate: [contract: Contract];
@@ -164,7 +165,15 @@ function onToggleSelect(id: string): void {
                 >
               </td>
               <td v-for="field in fields" :key="field.key" :class="cellClass(contract, field)">
-                <span v-if="cellValue(contract, field).badge" class="badge" :class="cellValue(contract, field).badge">
+                <button
+                  v-if="field.key === 'contract_no'"
+                  type="button"
+                  class="contract-no-link"
+                  data-action="view"
+                  :aria-label="`查看合同 ${contract.contract_no}`"
+                  @click.stop="emit('view', contract)"
+                >{{ cellValue(contract, field).text }}</button>
+                <span v-else-if="cellValue(contract, field).badge" class="badge" :class="cellValue(contract, field).badge">
                   {{ cellValue(contract, field).text }}
                 </span>
                 <template v-else>{{ cellValue(contract, field).text }}</template>
@@ -256,6 +265,27 @@ function onToggleSelect(id: string): void {
 </template>
 
 <style scoped>
+/* 合同编号详情入口：与整行编辑解耦，保留 mono 视觉且不增加单元格宽度
+   （不得触发 contract-action-layout.ts 的 scrollWidth 裁切断言）。 */
+.contract-no-link {
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-weight: 600;
+  padding: 0;
+  min-height: 0;
+  border-radius: 0;
+  white-space: inherit;
+  text-decoration: underline;
+  text-decoration-color: color-mix(in srgb, var(--accent) 45%, transparent);
+  text-underline-offset: 3px;
+}
+.contract-no-link:hover {
+  color: var(--accent);
+  border-color: transparent;
+  background: transparent;
+}
 /* .data-table td 继承 white-space: nowrap，空态引导必须显式重置才能换行
    （参照 app.css 的 .perf-table td.empty 先例）。 */
 .contract-empty-guide { white-space: normal; }

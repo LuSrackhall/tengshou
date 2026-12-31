@@ -3,6 +3,7 @@
 // 不渲染任何表单控件与写入/管理操作；底部仅「关闭」与「编辑合同」。
 import { computed, onBeforeUnmount, onMounted } from "vue";
 import type { Contract, ContractDetail, FieldDefinition, Party } from "../../api/types";
+import { terminationReasonLabel } from "../../ui/format";
 import { buildDetailSummary } from "./detailSummary";
 import { contractFieldValue } from "./format";
 
@@ -82,7 +83,7 @@ onBeforeUnmount(() => {
             </dl>
             <div v-if="summary.display.status === 'terminated'" class="detail-termination">
               <span>终止日期：{{ summary.display.terminated_on || "—" }}</span>
-              <span v-if="summary.display.termination_reason">终止原因：{{ summary.display.termination_reason }}</span>
+              <span v-if="summary.display.termination_reason">终止原因：{{ terminationReasonLabel(summary.display.termination_reason) }}</span>
               <span v-if="summary.display.termination_note">备注：{{ summary.display.termination_note }}</span>
             </div>
           </section>

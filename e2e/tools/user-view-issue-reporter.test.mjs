@@ -213,3 +213,76 @@ test("issue reporter：design_questions 与 findings 共用 max_issues 预算与
   }
 });
 
+
+test("issue reporter：需求范围外场景的发现只留痕不自动开 Issue，交人判断", async () => {
+  const dir = await mkdtemp(path.join(tmpdir(), "uvr-oos-"));
+  const finding = { title: "扫描件导入格式不清", severity: "medium", area: "模板", description: "看说明", expected: "支持图片", actual: "只支持 Word/PDF", evidence: "step-1.png" };
+  const question = { title: "应准备 PDF 还是图片？", why: "场景说扫描件", steps: "打开模板页", repro: "看说明" };
+  const reportPath = path.join(dir, "report.json");
+  const issuesPath = path.join(dir, "issues.json");
+  await writeFile(reportPath, JSON.stringify({ scenario: "你手上只有纸合同的扫描件，想把它当模板导入并在上面标位置。", findings: [finding], design_questions: [question] }));
+  let called = 0;
+  const result = await reportFindings({
+    reportPath,
+    issuesPath,
+    token: "t",
+    repo: "LuSrackhall/tengshou",
+    runUrl: "https://github.com/LuSrackhall/tengshou/actions/runs/1",
+    scenarioId: "UV-14",
+    fetchImpl: () => { called++; throw new Error("不应访问 GitHub"); },
+  });
+  assert.equal(called, 0);
+  assert.equal(result.created, 0);
+  assert.equal(result.deferred, 2);
+  assert.equal(result.outOfScope, true);
+  assert.ok(result.items.every((i) => i.status === "deferred_for_human_judgment"));
+  const saved = JSON.parse(await readFile(issuesPath, "utf8"));
+  assert.equal(saved.outOfScope, true);
+  await rm(dir, { recursive: true, force: true });
+});
+
+test("issue reporter：常态场景的 Issue 正文带场景 ID 与 fix/新功能口径判定提示", async () => {
+  const dir = await mkdtemp(path.join(tmpdir(), "uvr-hint-"));
+  const finding = { title: "找不到入口", severity: "low", area: "合同", description: "点很久", expected: "能直接新建", actual: "没找到", evidence: "step-1.png" };
+  const reportPath = path.join(dir, "report.json");
+  const issuesPath = path.join(dir, "issues.json");
+  await writeFile(reportPath, JSON.stringify({ scenario: "你想给资产单独配几个字段。", findings: [finding], design_questions: [] }));
+  const seen = [];
+  const server = createServer(async (req, res) => {
+    const body = await readBody(req);
+    seen.push({ method: req.method, url: req.url, body });
+    if (req.method === "POST" && req.url.endsWith("/labels")) {
+      res.writeHead(422, { "content-type": "application/json" });
+      res.end(JSON.stringify({ message: "already exists" }));
+      return;
+    }
+    if (req.method === "GET" && req.url.startsWith("/search/issues")) {
+      res.writeHead(200, { "content-type": "application/json" });
+      res.end(JSON.stringify({ items: [] }));
+      return;
+    }
+    res.writeHead(201, { "content-type": "application/json" });
+    res.end(JSON.stringify({ number: 999, title: "[用户视角] 找不到入口", html_url: "https://github.com/LuSrackhall/tengshou/issues/999" }));
+  });
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const { port } = server.address();
+  try {
+    const result = await reportFindings({
+      reportPath,
+      issuesPath,
+      token: "t",
+      repo: "LuSrackhall/tengshou",
+      runUrl: "https://github.com/LuSrackhall/tengshou/actions/runs/1",
+      scenarioId: "UV-17",
+      apiBase: `http://127.0.0.1:${port}`,
+    });
+    assert.equal(result.created, 1);
+    const created = seen.find((s) => s.method === "POST" && s.url.endsWith("/issues"));
+    assert.ok(created.body.body.includes("**场景 ID**：UV-17"));
+    assert.ok(created.body.body.includes("**口径判定提示**"));
+    assert.ok(created.body.body.includes("疑似新功能，须由人判断"));
+  } finally {
+    await new Promise((resolve) => server.close(resolve));
+    await rm(dir, { recursive: true, force: true });
+  }
+});

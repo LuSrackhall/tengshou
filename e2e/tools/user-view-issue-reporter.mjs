@@ -10,6 +10,41 @@ import { pathToFileURL } from "node:url";
 export const LABEL = "user-view-review";
 export const FINGERPRINT_PREFIX = "user-view-review";
 export const DESIGN_QUESTION_FINGERPRINT_PREFIX = "user-view-review-design-question";
+export const NEW_FEATURE_LABEL = "new-feature-proposal";
+
+// 需求范围外场景（假设产品尚未提供的能力）：其发现只作为新功能建议记录，不自动开 Issue。
+export const OUT_OF_SCOPE_SCENARIO_IDS = ["UV-14", "UV-21", "UV-40"];
+
+export function isOutOfScopeScenario(scenario, excludedIds = OUT_OF_SCOPE_SCENARIO_IDS, entries = []) {
+  const text = String(scenario ?? "").trim();
+  if (excludedIds.some((id) => text.includes(id))) return true;
+  const normalize = (value) => String(value ?? "")
+    .replace(/（[^（）]*）/g, "")
+    .replace(/走完后请回答.*$/s, "")
+    .replace(/[。.\s]+$/g, "")
+    .trim();
+  const normalizedText = normalize(text);
+  for (const entry of entries) {
+    const phrase = normalize(entry?.text);
+    if (phrase.length >= 8 && normalizedText && (normalizedText.includes(phrase) || phrase.includes(normalizedText))) return true;
+  }
+  return false;
+}
+
+export function parseOutOfScopeScenarios(markdown) {
+  const lines = String(markdown ?? "").split("\n");
+  const start = lines.findIndex((line) => line.startsWith("## 需求范围外场景"));
+  if (start < 0) return [];
+  const end = lines.findIndex((line, i) => i > start && line.startsWith("## "));
+  const section = lines.slice(start + 1, end < 0 ? undefined : end);
+  const entries = [];
+  for (const line of section) {
+    const id = line.match(/UV-\d+/)?.[0];
+    const text = line.split("—")[1]?.trim();
+    if (id && text) entries.push({ id, text });
+  }
+  return entries;
+}
 
 export function fingerprintFinding(finding) {
   const basis = [
@@ -49,9 +84,11 @@ export function buildDesignQuestionIssueTitle(question) {
   return `[用户视角] ${title}`;
 }
 
-export function buildIssueBody({ finding, scenario, runUrl }) {
+export function buildIssueBody({ finding, scenario, runUrl, scenarioId = "", triageHint = "" }) {
   const fingerprint = fingerprintFinding(finding);
   return [
+    ...(scenarioId ? [`**场景 ID**：${scenarioId}`, ""] : []),
+    ...(triageHint ? [`**口径判定提示**：${triageHint}`, ""] : []),
     "## 场景",
     "",
     String(scenario ?? "").trim() || "（未提供）",
@@ -87,10 +124,12 @@ export function buildIssueBody({ finding, scenario, runUrl }) {
   ].join("\n");
 }
 
-export function buildDesignQuestionIssueBody({ question, scenario, runUrl }) {
+export function buildDesignQuestionIssueBody({ question, scenario, runUrl, scenarioId = "", triageHint = "" }) {
   const fingerprint = fingerprintDesignQuestion(question);
   const text = (value, fallback) => String(value ?? "").trim() || fallback;
   return [
+    ...(scenarioId ? [`**场景 ID**：${scenarioId}`, ""] : []),
+    ...(triageHint ? [`**口径判定提示**：${triageHint}`, ""] : []),
     "## 场景",
     "",
     text(scenario, "（未提供）"),
@@ -176,6 +215,9 @@ export async function reportFindings({
   maxIssues = 5,
   apiBase = "https://api.github.com",
   fetchImpl = fetch,
+  scenarioId = "",
+  excludedScenarioIds = OUT_OF_SCOPE_SCENARIO_IDS,
+  excludedScenarioEntries = [],
 }) {
   const report = JSON.parse(await readFile(reportPath, "utf8"));
   const findings = Array.isArray(report.findings) ? report.findings : [];
@@ -184,9 +226,42 @@ export async function reportFindings({
     ...findings.map((finding) => ({ kind: "finding", value: finding })),
     ...designQuestions.map((question) => ({ kind: "design_question", value: question })),
   ];
+  const outOfScope = isOutOfScopeScenario(scenarioId || report.scenario, excludedScenarioIds, excludedScenarioEntries);
+  const triageHint = "先判口径再分诊：现有已交付能力内的断点/文案与实现不符 → fix；产品尚未支持的能力/入口/格式/流程 → 疑似新功能，须由人判断，不自动进 fix 队列。";
+  const items = [];
+  if (outOfScope) {
+    // 疑似新功能建议必须由人判断：只写入 issues.json 留痕，不自动开 Issue、不进 triage/fix 队列。
+    for (let i = 0; i < candidates.length; i++) {
+      const candidate = candidates[i];
+      const title = candidate.kind === "design_question"
+        ? buildDesignQuestionIssueTitle(candidate.value)
+        : buildIssueTitle(candidate.value);
+      items.push({
+        index: i,
+        kind: candidate.kind,
+        title,
+        status: "deferred_for_human_judgment",
+        reason: "out_of_scope_scenario: 疑似新功能，须由人判断，不自动开 Issue",
+        scenarioId: scenarioId || "（未提供）",
+      });
+    }
+    const deferred = {
+      schema: "user-view-review-issues.v1",
+      total: candidates.length,
+      created: 0,
+      duplicates: 0,
+      deferred: items.length,
+      skipped: 0,
+      outOfScope: true,
+      scenarioId: scenarioId || "（未提供）",
+      items,
+    };
+    await mkdir(path.dirname(path.resolve(issuesPath)), { recursive: true });
+    await writeFile(issuesPath, `${JSON.stringify(deferred, null, 2)}\n`, "utf8");
+    return deferred;
+  }
   const limited = candidates.slice(0, maxIssues);
   await ensureLabel({ apiBase, repo, token, fetchImpl });
-  const items = [];
   for (let i = 0; i < limited.length; i++) {
     const candidate = limited[i];
     if (candidate.kind === "design_question") {
@@ -218,7 +293,7 @@ export async function reportFindings({
         token,
         issue: {
           title: buildDesignQuestionIssueTitle(question),
-          body: buildDesignQuestionIssueBody({ question, scenario: report.scenario, runUrl }),
+          body: buildDesignQuestionIssueBody({ question, scenario: report.scenario, runUrl, scenarioId, triageHint }),
           labels: [LABEL],
         },
         fetchImpl,
@@ -252,7 +327,7 @@ export async function reportFindings({
       apiBase,
       repo,
       token,
-      issue: { title: buildIssueTitle(finding), body: buildIssueBody({ finding, scenario: report.scenario, runUrl }), labels: [LABEL] },
+      issue: { title: buildIssueTitle(finding), body: buildIssueBody({ finding, scenario: report.scenario, runUrl, scenarioId, triageHint }), labels: [LABEL] },
       fetchImpl,
     });
     items.push({
@@ -292,6 +367,10 @@ export async function main(env = process.env, fetchImpl = fetch) {
   const server = String(env.GITHUB_SERVER_URL ?? "https://github.com").replace(/\/+$/, "");
   const runUrl = String(env.GITHUB_RUN_URL ?? "").trim() || `${server}/${repo}/actions/runs/${env.GITHUB_RUN_ID ?? ""}`;
   const issuesPath = String(env.ISSUES_PATH ?? "").trim() || path.join(path.dirname(path.resolve(reportPath)), "issues.json");
+  const excludedIds = String(env.UVR_EXCLUDED_SCENARIOS ?? "")
+    .split(",")
+    .map((s) => s.trim())
+    .filter(Boolean);
   const result = await reportFindings({
     reportPath,
     issuesPath,
@@ -299,14 +378,17 @@ export async function main(env = process.env, fetchImpl = fetch) {
     repo,
     runUrl,
     maxIssues: parseMaxIssues(env.MAX_ISSUES),
+    scenarioId: String(env.UVR_SCENARIO_ID ?? "").trim(),
+    excludedScenarioIds: excludedIds.length > 0 ? excludedIds : OUT_OF_SCOPE_SCENARIO_IDS,
+    excludedScenarioEntries: parseOutOfScopeScenarios(await readFile("docs/user-view-scenarios.md", "utf8").catch(() => "")),
     apiBase: String(env.GITHUB_API_URL ?? "https://api.github.com").replace(/\/+$/, ""),
     fetchImpl,
   });
-  console.log(`用户视角体验评审：发现 ${result.total} 条，创建 ${result.created} 条，重复 ${result.duplicates} 条`);
+  console.log(`用户视角体验评审：发现 ${result.total} 条，创建 ${result.created} 条，重复 ${result.duplicates} 条${result.deferred ? `，待人工判断 ${result.deferred} 条（疑似新功能）` : ""}`);
   if (env.GITHUB_STEP_SUMMARY) {
     await appendFile(
       env.GITHUB_STEP_SUMMARY,
-      `用户视角体验评审发现数：${result.total}（新建 issue ${result.created} 条，重复 ${result.duplicates} 条）\n`,
+      `用户视角体验评审发现数：${result.total}（新建 issue ${result.created} 条，重复 ${result.duplicates} 条${result.deferred ? `，待人工判断 ${result.deferred} 条` : ""}）\n`,
       "utf8",
     );
   }

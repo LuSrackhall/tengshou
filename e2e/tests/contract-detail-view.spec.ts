@@ -173,6 +173,7 @@ test.describe("合同只读详情视图", () => {
       await expect(summary).toContainText("¥3,200.00");
       await expect(summary).toContainText(party.name);
       await expect(summary).toContainText(asset.name);
+      await expect(detail.locator(".detail-termination"), "生效合同不渲染终止信息块").toHaveCount(0);
       await expect(page.getByRole("dialog").filter({ hasText: "编辑合同 ·" })).toHaveCount(0);
 
       await expect(detail.getByRole("button", { name: "保存" })).toHaveCount(0);
@@ -269,7 +270,11 @@ test.describe("合同只读详情视图", () => {
       await viewButton(page, terminated.id, terminated.contract_no).click();
       const termSummary = detail.locator(".contract-detail-summary");
       await expect(termSummary).toContainText(terminated.contract_no);
-      await expect(detail.locator(".detail-termination")).toContainText("E2E 只读详情终止兜底");
+      const termBlock = detail.locator(".detail-termination");
+      await expect(termBlock).toContainText("E2E 只读详情终止兜底");
+      // issue #273（PR-272-M1）：终止原因显示中文标签，不透出后端存储枚举值。
+      await expect(termBlock).toContainText("终止原因：提前退租");
+      await expect(termBlock).not.toContainText("early");
       await expect(termSummary.locator("dd").filter({ hasText: "—" }).first()).toBeVisible();
       await expect(termSummary).not.toContainText("undefined");
       await expect(termSummary).not.toContainText("¥0.00");

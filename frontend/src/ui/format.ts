@@ -144,3 +144,22 @@ export function daysUrgency(days: number | undefined): DaysUrgency {
 export function daysRemainingText(days: number | undefined): string {
   return days === undefined ? "—" : String(days);
 }
+
+/**
+ * 字节大小的可读文案（与 Go internal/service/backup.go 的 humanSize 口径一致）：
+ * 小于 1024 显示「N B」，否则按 1024 递进用 "KMGTPE" 序列保留 1 位小数。
+ */
+export function humanSize(bytes: number): string {
+  const unit = 1024;
+  if (bytes < unit) {
+    return `${bytes} B`;
+  }
+  let div = unit;
+  let exp = 0;
+  for (let m = Math.floor(bytes / unit); m >= unit; m = Math.floor(m / unit)) {
+    div *= unit;
+    exp += 1;
+  }
+  exp = Math.min(exp, "KMGTPE".length - 1);
+  return `${(bytes / div).toFixed(1)} ${"KMGTPE"[exp]}B`;
+}

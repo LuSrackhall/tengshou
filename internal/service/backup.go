@@ -29,8 +29,8 @@ func (s *Service) CreateBackupFile(ctx context.Context) (string, backup.Manifest
 		return "", backup.Manifest{}, err
 	}
 	s.logChange(ctx, model.ChangeEntityBackup, manifest.ID, model.ChangeActionExport,
-		fmt.Sprintf("导出完整备份包：%d 个文件，%s，数据库 schema v%d",
-			len(manifest.Files), humanSize(manifest.TotalSize()), manifest.SchemaVersion), nil)
+		fmt.Sprintf("导出完整备份包（%s）：%d 个文件，%s，数据库 schema v%d",
+			manifest.ID, len(manifest.Files), humanSize(manifest.TotalSize()), manifest.SchemaVersion), nil)
 	return path, manifest, nil
 }
 

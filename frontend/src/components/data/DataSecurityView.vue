@@ -19,9 +19,16 @@ import type {
 import { errorMessage, subscribeTabChanged, toast } from "../../bridge/app";
 import { currentTab } from "../../shell/tabs";
 import { saveDownloadedFile } from "../../ui/download";
-import { fmtDate } from "../../ui/format";
+import { fmtDate, humanSize } from "../../ui/format";
+
+interface LastBackupExport {
+  filename: string;
+  exportedAt: string;
+  size: number;
+}
 
 const status = ref<BackupStatus | null>(null);
+const lastExport = ref<LastBackupExport | null>(null);
 const exporting = ref(false);
 const restoring = ref(false);
 const checking = ref(false);
@@ -56,10 +63,16 @@ async function exportBackup(): Promise<void> {
   exporting.value = true;
   try {
     const file = await downloadBackup();
-    saveDownloadedFile(file, "tengshou-backup.zip");
-    toast("完整备份包已开始下载；导出记录已写入变更记录");
+    const filename = saveDownloadedFile(file, "tengshou-backup.zip");
+    toast(`已下载 ${filename}；导出记录已写入变更记录`);
+    lastExport.value = {
+      filename,
+      exportedAt: new Date().toISOString(),
+      size: file.blob.size,
+    };
     await loadStatus(true);
   } catch (error) {
+    lastExport.value = null;
     toast(errorMessage(error), true);
   } finally {
     exporting.value = false;
@@ -166,6 +179,12 @@ onBeforeUnmount(() => {
         <span class="badge active">已就绪</span> 恢复包会在校验通过后暂存，重启腾手才生效
       </span>
     </template>
+  </div>
+  <div v-if="lastExport" id="lastBackupExport" class="summary">
+    <span>最近导出：<code>{{ lastExport.filename }}</code></span>
+    <span>导出时间：{{ fmtDate(lastExport.exportedAt) }}</span>
+    <span>大小：{{ humanSize(lastExport.size) }}</span>
+    <p class="hint">已保存到浏览器默认下载目录；恢复时请选择该 .zip 文件</p>
   </div>
   <div id="integrityReport">
     <p v-if="integrityLoading" class="hint">正在检查数据库与资产文件…</p>

@@ -13,7 +13,7 @@ export function saveDownloadedFile(
   file: DownloadedFile,
   fallbackName: string,
   forceFallback = false,
-): void {
+): string {
   const filename = forceFallback ? fallbackName : file.filename || fallbackName;
   const url = URL.createObjectURL(file.blob);
   const link = document.createElement("a");
@@ -23,4 +23,5 @@ export function saveDownloadedFile(
   link.click();
   link.remove();
   setTimeout(() => URL.revokeObjectURL(url), 2000);
+  return filename;
 }

@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"mime/multipart"
 	"net/http"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -65,6 +66,15 @@ func TestBackupExportAndRestoreEndpoints(t *testing.T) {
 		t.Fatalf("export status=%d ct=%q body=%s", resp.StatusCode,
 			resp.Header.Get("Content-Type"), body)
 	}
+	// 导出文件名须可定位（issue #265）：优先取 Content-Disposition 的 filename="..."。
+	disposition := resp.Header.Get("Content-Disposition")
+	nameMatch := regexp.MustCompile(`filename="([^"]+)"`).FindStringSubmatch(disposition)
+	if len(nameMatch) != 2 {
+		t.Fatalf("导出响应缺少 filename=\"...\" 的 Content-Disposition：%q", disposition)
+	}
+	if !regexp.MustCompile(`^tengshou-backup-\d{8}-\d{6}\.zip$`).MatchString(nameMatch[1]) {
+		t.Fatalf("导出文件名不符合 tengshou-backup-YYYYMMDD-HHMMSS.zip：%q", nameMatch[1])
+	}
 	zr, err := zip.NewReader(bytes.NewReader(body), int64(len(body)))
 	if err != nil {
 		t.Fatalf("export is not a zip: %v", err)
@@ -77,6 +87,30 @@ func TestBackupExportAndRestoreEndpoints(t *testing.T) {
 	}
 	if !foundManifest {
 		t.Fatal("export has no manifest.json")
+	}
+	// 变更记录摘要须含完整 manifest.ID 与原有信息片段（issue #265）。
+	logs, err := f.reader.ListChangeLogs(context.Background(), store.ChangeFilter{
+		Entity: model.ChangeEntityBackup, Limit: 50,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	foundExportLog := false
+	for _, entry := range logs.Items {
+		if entry.Action != model.ChangeActionExport {
+			continue
+		}
+		summary := entry.Summary
+		if !strings.Contains(summary, "（"+entry.EntityID+"）") {
+			continue
+		}
+		foundExportLog = true
+		if !strings.Contains(summary, "个文件") || !strings.Contains(summary, "数据库 schema v") {
+			t.Fatalf("导出变更记录摘要缺少文件数或 schema 版本：%q", summary)
+		}
+	}
+	if !foundExportLog {
+		t.Fatalf("未找到含完整备份 ID 的 backup/export 变更记录：%+v", logs.Items)
 	}
 
 	// The exported package is valid input for a staged restore.

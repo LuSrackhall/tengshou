@@ -13,7 +13,7 @@
 // 合同表单内渲染。合同详情里的生成面板与批量生成对话框由本域 Vue 组件渲染
 // （模板页的「批量生成 / 整改重出」也经 tengshou:open-batch-generate 落到
 // 这里）；外部写入经 shell/realtime.ts 派发的 tengshou:data-changed 到达后重取。
-import { computed, nextTick, onBeforeUnmount, onMounted, ref } from "vue";
+import { computed, onBeforeUnmount, onMounted, ref } from "vue";
 import {
   deleteContract as deleteContractRequest,
   downloadExcelLedger,
@@ -41,27 +41,24 @@ import {
   toast,
   type BatchGenerateOptions,
   type ContractFormOptions,
-  type LedgerBridge,
   type PartyRef,
 } from "../../bridge/app";
 import ListPagination from "../common/ListPagination.vue";
 import SignatureDialog from "../signatures/SignatureDialog.vue";
 import { useSignatureDialog } from "../signatures/useSignatureDialog";
 import BatchGenerateDialog from "./BatchGenerateDialog.vue";
+import ContractDetailModal from "./ContractDetailModal.vue";
 import ContractFormModal from "./ContractFormModal.vue";
 import ContractLedgerTable from "./ContractLedgerTable.vue";
 import ContractSearchBar from "./ContractSearchBar.vue";
 import LedgerColumnsDialog from "./LedgerColumnsDialog.vue";
 import TerminateContractDialog from "./TerminateContractDialog.vue";
 import { saveDownloadedFile } from "./download";
-import {
-  LOCATE_ENTITY_EVENT,
-  TAB_CHANGE_EVENT,
-  type LocateEntityDetail,
-} from "../../shell/events";
-import { consumePendingLocate } from "../../shell/globalSearch";
 import { statusLabel } from "./format";
+import type { DataChangedDetail } from "../../shell/events";
+import { useContractLedgerInteractions, type ContractListBridge } from "./useContractLedgerInteractions";
 import { useContractListQuery } from "./useContractListQuery";
+import { useContractViewRequest } from "./useContractViewRequest";
 import { useLedgerColumns } from "./useLedgerColumns";
 
 interface FormRequest {
@@ -102,12 +99,10 @@ const {
 let formSeq = 0;
 let batchSeq = 0;
 let terminateSeq = 0;
-let locateSeq = 0;
 let unsubData: (() => void) | null = null;
 let unsubOpenForm: (() => void) | null = null;
 let unsubBatch: (() => void) | null = null;
 let unsubLocate: (() => void) | null = null;
-let unsubTabChange: (() => void) | null = null;
 
 const {
   ledgerFields,
@@ -145,7 +140,6 @@ const {
   dispose,
 } = useContractListQuery({ bootstrap, fields, partyFields, assetFields, parties, assets });
 
-const highlightedContractId = ref<string | null>(null);
 
 const reminders = computed(() => {
   let soon = 0;
@@ -190,10 +184,24 @@ const currentYear = computed(() =>
   bootstrap.value ? bootstrap.value.current_year : null,
 );
 
-const ledgerBridge: LedgerBridge & { fetchFilteredContracts?: () => Promise<Contract[]> } = {
+const ledgerBridge: ContractListBridge & { fetchFilteredContracts?: () => Promise<Contract[]> } = {
   currentContracts: () => contracts.value.slice(),
   fetchFilteredContracts,
+  resetPage,
+  reload,
+  scheduleReload,
+  year,
+  statusFilter,
+  search,
+  page,
 };
+const {
+  highlightedContractId,
+  clearContractSearch,
+  showAllContractYears,
+  clearContractStatusFilter,
+  listenLocate,
+} = useContractLedgerInteractions({ bridge: ledgerBridge, onFilterChange });
 
 function isSelected(id: string): boolean {
   return selectedIds.value.includes(id);
@@ -236,6 +244,13 @@ async function openEdit(contract: Contract, focusGenerate = false): Promise<void
     toast(errorMessage(error), true);
   }
 }
+
+const {
+  viewRequest,
+  openView,
+  closeView,
+  onEditFromDetail,
+} = useContractViewRequest(() => formRequest.value !== null, openEdit);
 
 async function openRenew(contract: Contract): Promise<void> {
   try {
@@ -364,83 +379,10 @@ async function exportLedger(): Promise<void> {
   }
 }
 
-async function highlightContractRow(contractId: string): Promise<boolean> {
-  await nextTick();
-  const row = document.querySelector<HTMLElement>(
-    `#contractTable tr[data-id="${CSS.escape(contractId)}"]`,
-  );
-  if (!row) {
-    return false;
-  }
-  highlightedContractId.value = contractId;
-  row.scrollIntoView({ block: "center" });
-  return true;
-}
-
-async function locateContract(contractId: string): Promise<void> {
-  const seq = ++locateSeq;
-  highlightedContractId.value = null;
-  const hadFilters =
-    year.value !== "" || statusFilter.value !== "" || search.value !== "" || page.value !== 1;
-  if (hadFilters) {
-    year.value = "";
-    statusFilter.value = "";
-    search.value = "";
-    resetPage();
-    // 清空 search 由 watch(search) 在微任务内立即置 activeQuery="" 并触发
-    // 一次 reload(false)：原 activeQuery 非空时共 2 次请求（微任务内 1 次 +
-    // 280ms 后 1 次）；原 activeQuery 为空（仅防抖未生效的 next === activeQuery
-    // 早退子情形）时仅 280ms 后 1 次。loadSeq 仅在首次请求晚于 280ms 的第二次
-    // reload(false) 返回时才丢弃它（首次若在 280ms 内返回会被正常应用，随后被
-    // 第二次 reload 覆盖）。280ms 等待仍用于覆盖 scheduleReload(150) 旧计时器。
-    await new Promise((resolve) => setTimeout(resolve, 280));
-    await reload(false);
-  } else {
-    await reload(false);
-  }
-  if (seq !== locateSeq) {
-    return;
-  }
-  if (!(await highlightContractRow(contractId))) {
-    toast("未找到对应的合同", true);
-  }
-}
-
-function onLocateEntity(event: Event): void {
-  const detail = (event as CustomEvent<LocateEntityDetail>).detail;
-  if (detail.kind === "contract") {
-    void locateContract(detail.id);
-  }
-}
-
-function onTabChangeClear(): void {
-  const pending = consumePendingLocate("contract");
-  if (pending) {
-    void locateContract(pending.id);
-    return;
-  }
-  highlightedContractId.value = null;
-}
-
-/** 空态出口：只置空 search，由 watch(search) 立即清空 activeQuery 并重取。 */
-function clearContractSearch(): void {
-  search.value = "";
-}
-
-function showAllContractYears(): void {
-  year.value = "";
-  onFilterChange();
-}
-
-function clearContractStatusFilter(): void {
-  statusFilter.value = "";
-  onFilterChange();
-}
-
 onMounted(() => {
   window.__tengshouContracts = ledgerBridge;
   void reload(true);
-  unsubData = subscribeDataChanged((detail) => {
+  unsubData = subscribeDataChanged((detail: DataChangedDetail) => {
     const entities = detail.entities;
     if (entities.includes("party") && !entities.includes("contract")) {
       void refreshParties();
@@ -458,10 +400,7 @@ onMounted(() => {
     openFromBridge(detail.contract, detail.options ?? {});
   });
   unsubBatch = subscribeOpenBatchGenerate(openBatchFromBridge);
-  unsubLocate = () => window.removeEventListener(LOCATE_ENTITY_EVENT, onLocateEntity);
-  unsubTabChange = () => window.removeEventListener(TAB_CHANGE_EVENT, onTabChangeClear);
-  window.addEventListener(LOCATE_ENTITY_EVENT, onLocateEntity);
-  window.addEventListener(TAB_CHANGE_EVENT, onTabChangeClear);
+  unsubLocate = listenLocate();
 });
 
 onBeforeUnmount(() => {
@@ -476,8 +415,6 @@ onBeforeUnmount(() => {
   unsubBatch = null;
   unsubLocate?.();
   unsubLocate = null;
-  unsubTabChange?.();
-  unsubTabChange = null;
   dispose();
 });
 </script>
@@ -526,6 +463,7 @@ onBeforeUnmount(() => {
     @toggle-select="toggleSelect"
     @toggle-all="toggleAll"
     @edit="openEdit"
+    @view="openView"
     @remove="remove"
     @sign="openSignature"
     @generate="openEdit($event, true)"
@@ -536,6 +474,16 @@ onBeforeUnmount(() => {
     @clear-status-filter="clearContractStatusFilter"
   />
   <ListPagination :page="page" :total-pages="totalPages" :total="total" @update:page="onPageChange" />
+  <ContractDetailModal
+    v-if="viewRequest"
+    :key="viewRequest.key"
+    :contract="viewRequest.contract"
+    :detail="viewRequest.detail"
+    :fields="fields"
+    :parties="parties"
+    @close="closeView"
+    @edit="onEditFromDetail"
+  />
   <ContractFormModal
     v-if="formRequest"
     :key="formRequest.key"

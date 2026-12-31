@@ -64,9 +64,15 @@ runs-on `windows-latest`，`timeout-minutes: 30`。
 3. `node e2e/tools/user-view-issue-reporter.mjs`：读 `report.json`，按 findings 与
    `design_questions`（同一 `max_issues` 预算，findings 在前、design_questions
    在后）逐条开 GitHub Issue：标题 `[用户视角] <title>`、label
-   `user-view-review`（不存在自动建）、统一模板（场景 / 我做了什么 / 我看到 /
-   我以为 / 证据 / 严重度 / run 链接）+ 隐藏指纹
+   `user-view-review`（不存在自动建）、统一模板（**场景 ID** / **口径判定提示** /
+   场景 / 我做了什么 / 我看到 / 我以为 / 证据 / 严重度 / run 链接）+ 隐藏指纹
    `<!-- user-view-review:<sha256> -->`（GitHub search 去重），写 `issues.json`。
+   **口径防跑偏**：`docs/user-view-scenarios.md` 的「需求范围外场景」（当前
+   UV-14 / UV-21 / UV-40，假设产品尚未提供的能力）不参与维度轮换；即便人工传入
+   命中，reporter 也只把发现写入 `issues.json`
+   （`status: deferred_for_human_judgment`）留痕、**不自动开 Issue**，交人判断是否
+   要做新功能。常态场景的 Issue 正文带「口径判定提示」：先判 fix（现有已交付
+   能力内断点）还是疑似新功能（须由人判断，不自动进 fix 队列）。
    `design_questions` 的 Issue 正文带 `- 发现类型：设计/体验质疑` 与独立隐藏指纹
    `<!-- user-view-review-design-question:<sha256> -->`（独立前缀，不与 findings 混用）。
    只建 Issue，不改代码、不建珠。
@@ -93,6 +99,10 @@ runs-on `windows-latest`，`timeout-minutes: 30`。
   design_questions 全部候选（同一 `max_issues` 预算，`items[].index` 为合并候选的
   0 起序号；`kind: "design_question"` 标识 design question 条目）。
 - 下游进入既有 github-issue-triage → github-issue-fix 流程，不新增 role。
+- 口径（2026-12-31 用户明确）：**疑似新功能必须由人判断**，不自动进 fix 队列；现有
+  已交付能力内的 bug 定位确认根因后可自行修；口径不清时交人二次确认。每条 Issue 的
+  正文必须用明确的中文写清「问题是什么、现有产品怎么表现、希望怎么改」，让人能直接
+  看懂。
 
 ## 跨轮目录与 journal 记忆
 

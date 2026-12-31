@@ -125,6 +125,19 @@ jobs:
           SCENARIO_INPUT: ${{ inputs.scenario }}
           SCENARIO_DIMENSION: ${{ inputs.scenario_dimension }}
         run: |
+          $lines = Get-Content -LiteralPath "docs/user-view-scenarios.md" -Encoding UTF8
+          function Get-ExcludedScenarioIds($content) {
+            $inScope = $false
+            $ids = @()
+            foreach ($line in $content) {
+              if ($line.StartsWith("## ")) { $inScope = $line.Contains("需求范围外场景") }
+              elseif ($inScope) { foreach ($m in [regex]::Matches($line, "UV-\d+")) { $ids += $m.Value } }
+            }
+            return ($ids -join ",")
+          }
+          $excluded = Get-ExcludedScenarioIds $lines
+          "UVR_EXCLUDED_SCENARIOS=$excluded" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+
           $scenario = $env:SCENARIO_INPUT
           if (-not [string]::IsNullOrWhiteSpace($scenario)) {
             "SCENARIO=$scenario" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
@@ -136,7 +149,6 @@ jobs:
             throw "scenario 与 scenario_dimension 都为空（默认 none）：请填写 scenario，或选择 scenario_dimension 按维度轮换表取一条。"
           }
 
-          $lines = Get-Content -LiteralPath "docs/user-view-scenarios.md" -Encoding UTF8
           $row = $lines | Where-Object { $_ -match ("^\|\s*" + [regex]::Escape($dimension) + "\s*\|") } | Select-Object -First 1
           if (-not $row) { throw "维度轮换表里找不到维度：$dimension" }
           $ids = @([regex]::Matches($row, "UV-\d+") | ForEach-Object { $_.Value })
@@ -144,6 +156,9 @@ jobs:
 
           $index = ([int]$env:GITHUB_RUN_NUMBER - 1) % $ids.Count
           $scenarioId = $ids[$index]
+          if ($excluded.Split(",") -contains $scenarioId) {
+            throw "场景 $scenarioId 属于需求范围外场景（疑似新功能，须由人判断），不运行 UVR。"
+          }
 
           $entry = ""
           for ($i = 0; $i -lt $lines.Count; $i++) {
@@ -160,6 +175,7 @@ jobs:
           if (-not $entry) { throw "场景条目不存在：$scenarioId" }
 
           $text = ($entry -split "—", 2)[1].Trim()
+          "SCENARIO_ID=$scenarioId" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
           "SCENARIO=$text" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
 
       - name: 运行用户视角体验评审
@@ -183,6 +199,8 @@ jobs:
         env:
           REPORT_PATH: ${{ github.workspace }}/e2e/user-view-review-out/report.json
           ISSUES_PATH: ${{ github.workspace }}/e2e/user-view-review-out/issues.json
+          UVR_SCENARIO_ID: ${{ env.SCENARIO_ID }}
+          UVR_EXCLUDED_SCENARIOS: ${{ env.UVR_EXCLUDED_SCENARIOS }}
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GITHUB_REPOSITORY: ${{ github.repository }}
           GITHUB_RUN_ID: ${{ github.run_id }}

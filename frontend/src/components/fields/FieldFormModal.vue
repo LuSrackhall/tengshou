@@ -265,7 +265,7 @@ onBeforeUnmount(() => {
                 <option value="">全部类型</option>
                 <option value="house">房产</option>
               </select>
-              <span class="help">留空表示所有资产类型；房产专属字段只在房产表单出现。</span>
+              <span class="help">选择「全部类型」即不限定资产类型；「房产」专属字段只在房产表单出现。</span>
             </div>
             <div class="field">
               <label for="fieldSort">排序</label>

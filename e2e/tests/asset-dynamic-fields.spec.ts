@@ -131,6 +131,14 @@ async function runScenario(baseURL: string, page: Page): Promise<void> {
     await dialog.locator("#fieldOptions").fill("精装\n简装");
     // 默认适用类型是「全部类型」，不改。
     await expect(dialog.locator("#fieldAppliesTo")).toHaveValue("");
+    await expect(dialog.locator("#fieldAppliesTo option")).toHaveText([
+      "全部类型",
+      "房产",
+    ]);
+    const appliesHelp = dialog.locator("#fieldAppliesTo").locator("xpath=following-sibling::span[contains(@class, 'help')]");
+    await expect(appliesHelp).toContainText("选择「全部类型」即不限定资产类型");
+    await expect(appliesHelp).toContainText("「房产」专属字段只在房产表单出现");
+    await expect(appliesHelp).not.toContainText("留空表示");
     await dialog.getByRole("button", { name: "保存", exact: true }).click();
     await expect(dialog).toBeHidden();
 

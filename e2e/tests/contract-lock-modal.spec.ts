@@ -327,3 +327,145 @@ test("锁定态灰化只读、零变更不发 PUT，合法状态前进与残余�
 
   expect(consoleErrors).toEqual([]);
 });
+
+test("编辑弹窗头部当前状态徽标：首屏、同步与锁定态", async ({ app, page }) => {
+  const consoleErrors = trackConsoleErrors(page);
+  const suffix = `B${Date.now().toString(36)}`;
+  const y = new Date().getFullYear();
+  const lease = { year: y, lease_start: `${y}-01-01`, lease_end: `${y}-12-31` };
+  const openEditAcrossYears = async (target: CreatedContract) => {
+    await page.goto(`${app.baseURL}/app/`, { waitUntil: "domcontentloaded" });
+    await page.locator('#tabs button[data-tab="contracts"]').click();
+    await expect(page.locator("#view-contracts")).toHaveClass(/active/);
+    await expect(page.locator("#yearSelect")).not.toHaveValue("");
+    await page.locator("#yearSelect").selectOption("");
+    // 必须等默认年度 reload(false) 切换为「全部年度」完成后再找行，否则旧年度表格会覆盖或点不到
+    await expect(page.locator("#contractSummary")).toContainText("全部年度 · 共 ");
+    const row = page.locator(`#contractTable tr[data-id="${target.id}"]`);
+    await expect(row).toBeVisible();
+    await row.click();
+    const dialog = page
+      .getByRole("dialog")
+      .filter({ has: page.getByRole("heading", { name: `编辑合同 · ${target.contract_no}` }) });
+    await expect(dialog).toBeVisible();
+    return dialog;
+  };
+
+  const tenantID = await seedTenant(page, app, `徽标租户${suffix}`);
+  const activeContract = await seedContract(page, app, {
+    ...lease,
+    title: `徽标生效合同${suffix}`,
+    status: "active",
+    party_b_id: tenantID,
+    amount: 1000,
+  });
+  const draftContract = await seedContract(page, app, {
+    ...lease,
+    title: `徽标草稿合同${suffix}`,
+    status: "draft",
+    party_b_id: tenantID,
+    amount: 900,
+  });
+  const archivedContract = await seedContract(page, app, {
+    ...lease,
+    title: `徽标归档合同${suffix}`,
+    status: "archived",
+    party_b_id: tenantID,
+    amount: 800,
+  });
+  const terminatedBase = await seedContract(page, app, {
+    ...lease,
+    title: `徽标终止合同${suffix}`,
+    status: "active",
+    party_b_id: tenantID,
+    amount: 850,
+  });
+  const terminatedRes = await page.request.post(
+    `${app.baseURL}/app/api/v1/contracts/${terminatedBase.id}/terminate`,
+    { headers: API_HEADERS, data: { terminated_on: `${y}-06-01`, reason: "提前退租", note: "" } },
+  );
+  expect(terminatedRes.ok(), await terminatedRes.text()).toBeTruthy();
+
+  await test.step("生效锁定合同首屏：徽标与标题并列显示「生效」与 active 配色", async () => {
+    const dialog = await openEditAcrossYears(activeContract);
+    await expect(dialog).toHaveClass(/contract-locked/);
+    await expect(dialog.locator("#contractLockNotice")).toBeVisible();
+    const badge = dialog.locator("#contractCurrentStatusBadge");
+    await expect(badge).toBeVisible();
+    await expect(badge).toHaveText("生效");
+    await expect(badge).toHaveAttribute("aria-label", "当前状态：生效");
+    await expect(badge).toHaveClass(/\bactive\b/);
+    await expect(
+      dialog.getByRole("heading", { name: `编辑合同 · ${activeContract.contract_no}` }),
+    ).toBeVisible();
+    await dialog.getByRole("button", { name: "取消" }).click();
+    await expect(dialog).toBeHidden();
+  });
+
+  await test.step("锁定态改状态徽标即时同步；取消关闭不保存，重开恢复已保存「生效」", async () => {
+    const dialog = await openEditAcrossYears(activeContract);
+    const badge = dialog.locator("#contractCurrentStatusBadge");
+    await dialog.locator("#f_contract_status").selectOption("归档");
+    await expect(badge).toHaveText("归档");
+    await expect(badge).toHaveAttribute("aria-label", "当前状态：归档");
+    await expect(badge).toHaveClass(/\barchived\b/);
+    await expect(dialog.locator("#f_contract_status")).toHaveValue("归档");
+    await dialog.getByRole("button", { name: "取消" }).click();
+    await expect(dialog).toBeHidden();
+
+    const reopened = await openEditAcrossYears(activeContract);
+    const reopenedBadge = reopened.locator("#contractCurrentStatusBadge");
+    await expect(reopenedBadge).toHaveText("生效");
+    await expect(reopenedBadge).toHaveClass(/\bactive\b/);
+    await expect(reopenedBadge).toHaveAttribute("aria-label", "当前状态：生效");
+    await reopened.getByRole("button", { name: "取消" }).click();
+    await expect(reopened).toBeHidden();
+  });
+
+  await test.step("四态文案与配色：已终止 / 归档 / 草稿（含非锁定态同步）", async () => {
+    const terminatedDialog = await openEditAcrossYears(terminatedBase);
+    await expect(terminatedDialog).toHaveClass(/contract-locked/);
+    await expect(terminatedDialog.locator("#contractLockNotice")).toBeVisible();
+    const terminatedBadge = terminatedDialog.locator("#contractCurrentStatusBadge");
+    await expect(terminatedBadge).toHaveText("已终止");
+    await expect(terminatedBadge).toHaveClass(/\bterminated\b/);
+    await expect(terminatedBadge).toHaveAttribute("aria-label", "当前状态：已终止");
+    await terminatedDialog.getByRole("button", { name: "取消" }).click();
+    await expect(terminatedDialog).toBeHidden();
+
+    const archivedDialog = await openEditAcrossYears(archivedContract);
+    const archivedBadge = archivedDialog.locator("#contractCurrentStatusBadge");
+    await expect(archivedBadge).toHaveText("归档");
+    await expect(archivedBadge).toHaveClass(/\barchived\b/);
+    await expect(archivedBadge).toHaveAttribute("aria-label", "当前状态：归档");
+    await archivedDialog.getByRole("button", { name: "取消" }).click();
+    await expect(archivedDialog).toBeHidden();
+
+    const draftDialog = await openEditAcrossYears(draftContract);
+    await expect(draftDialog).not.toHaveClass(/contract-locked/);
+    const draftBadge = draftDialog.locator("#contractCurrentStatusBadge");
+    await expect(draftBadge).toHaveText("草稿");
+    await expect(draftBadge).toHaveClass(/\bdraft\b/);
+    await expect(draftBadge).toHaveAttribute("aria-label", "当前状态：草稿");
+    await draftDialog.locator("#f_contract_status").selectOption("生效");
+    await expect(draftBadge).toHaveText("生效");
+    await expect(draftBadge).toHaveClass(/\bactive\b/);
+    await expect(draftBadge).toHaveAttribute("aria-label", "当前状态：生效");
+    await draftDialog.getByRole("button", { name: "取消" }).click();
+    await expect(draftDialog).toBeHidden();
+  });
+
+  await test.step("新建态不显示徽标且状态默认值仍为「草稿」", async () => {
+    await page.locator("#newContractBtn").click();
+    const createDialog = page.getByRole("dialog").filter({
+      has: page.getByRole("heading", { name: "新建合同", exact: true }),
+    });
+    await expect(createDialog).toBeVisible();
+    await expect(createDialog.locator("#contractCurrentStatusBadge")).toHaveCount(0);
+    await expect(createDialog.locator("#f_contract_status")).toHaveValue("草稿");
+    await createDialog.getByRole("button", { name: "取消" }).click();
+    await expect(createDialog).toBeHidden();
+  });
+
+  expect(consoleErrors).toEqual([]);
+});

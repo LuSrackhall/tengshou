@@ -73,6 +73,22 @@ export function statusLabel(status: string): string {
   }
 }
 
+/** statusLabel 的反向映射：表单中文标签 → 机器态（.badge 配色 class）；未知标签回落 draft。 */
+export function statusValueFromLabel(label: string): string {
+  switch (label) {
+    case "生效":
+      return "active";
+    case "已终止":
+      return "terminated";
+    case "归档":
+      return "archived";
+    case "草稿":
+      return "draft";
+    default:
+      return "draft";
+  }
+}
+
 /** 终止原因展示（service.TerminationReasonLabel）。 */
 export function terminationReasonLabel(reason: string | undefined): string {
   switch (reason) {

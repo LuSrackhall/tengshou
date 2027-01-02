@@ -48,13 +48,7 @@ import TerminationFields from "./TerminationFields.vue";
 import { useContractPricing } from "./useContractPricing";
 import { useContractFormSubmit, type RenewalBannerState } from "./useContractFormSubmit";
 import { snapshotContractValues } from "./useAllowedLifecycleDirty";
-import {
-  CONTRACT_GROUP_BASIC,
-  CONTRACT_GROUP_LEASE,
-  CONTRACT_GROUP_MONEY,
-  contractFormEntryKey,
-  groupContractFields,
-} from "./fieldGroups";
+import { CONTRACT_GROUP_BASIC, CONTRACT_GROUP_LEASE, CONTRACT_GROUP_MONEY, contractFormEntryKey, groupContractFields } from "./fieldGroups";
 import { draftCompleteness, LEASE_DEFAULT_HINT, LEASE_DEFAULT_TEXT } from "./sourceHints";
 import {
   defaultPartyAID,
@@ -62,7 +56,7 @@ import {
   rememberPartyA,
   todayISO,
 } from "./lease";
-import { isAgentActor } from "../../ui/format";
+import { isAgentActor, statusValueFromLabel } from "../../ui/format";
 import { partyName } from "./format";
 import {
   renewalSeed,
@@ -255,6 +249,9 @@ const title = computed(() => {
   return "新建合同";
 });
 
+const currentStatusLabel = computed(() => (values.status ?? "").trim());
+const currentStatusValue = computed(() => statusValueFromLabel(currentStatusLabel.value));
+
 const reusedCount = computed(() => props.renewal?.reused?.length ?? 0);
 
 /** 表单分组（te-bzqhx）：内置字段固定归组，动态字段按 group 归位。 */
@@ -425,6 +422,7 @@ onBeforeUnmount(() => {
       <div class="modal wide" :class="{ 'contract-locked': formLocked }" role="dialog" aria-modal="true">
         <div class="modal-head">
           <h2>{{ title }}</h2>
+          <span v-if="mode === 'edit' && props.contract && currentStatusLabel" id="contractCurrentStatusBadge" class="badge" :class="currentStatusValue" :aria-label="`当前状态：${currentStatusLabel}`">{{ currentStatusLabel }}</span>
           <button type="button" class="close" aria-label="关闭" @click="emit('close')">×</button>
         </div>
         <div ref="bodyEl" class="modal-body">

@@ -36,6 +36,7 @@ import {
   type LocateEntityDetail,
 } from "../../shell/events";
 import { consumePendingLocate } from "../../shell/globalSearch";
+import { switchTab } from "../../shell/tabs";
 import ListPagination from "../common/ListPagination.vue";
 import AssetFormModal from "./AssetFormModal.vue";
 import AssetRevenuePanel from "./AssetRevenuePanel.vue";
@@ -256,6 +257,11 @@ async function locateAsset(assetId: string): Promise<void> {
   }
 }
 
+/** 资产档案页「字段配置」：直达「字段」页并选中「资产字段」页签。 */
+function openAssetFieldConfig(): void {
+  switchTab("fields", { entity: "asset" });
+}
+
 function openCreate(): void {
   editingAsset.value = null;
   formOpen.value = true;
@@ -340,6 +346,7 @@ onBeforeUnmount(() => {
       <option value="vacant">空置</option>
     </select>
     <span class="spacer"></span>
+    <button type="button" id="assetFieldConfigBtn" title="配置资产字段" @click="openAssetFieldConfig">字段配置</button>
     <button type="button" id="newAssetBtn" class="primary" @click="openCreate">新建房产</button>
   </div>
   <div id="assetSummary" class="summary">{{ loaded ? summary : "" }}</div>

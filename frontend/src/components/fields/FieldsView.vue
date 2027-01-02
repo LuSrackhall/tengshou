@@ -34,7 +34,7 @@ import {
   isArchiveRequired,
   isSystemRequired,
 } from "./labels";
-import { currentTab } from "../../shell/tabs";
+import { currentTab, fieldsInitialEntity } from "../../shell/tabs";
 
 const fieldsByEntity = ref<FieldsByEntityResponse>({ contract: [], party: [], asset: [] });
 const entity = ref<FieldEntity>("contract");
@@ -189,6 +189,16 @@ watch(currentTab, (tab) => {
   }
 });
 
+// 「字段」页签预定位（来自 switchTab("fields", { entity })）：进入字段页时
+// 一次性消费并立即清空，避免残留影响下一次从顶栏默认入口进入。
+watch(fieldsInitialEntity, (target) => {
+  if (!target) {
+    return;
+  }
+  entity.value = target;
+  fieldsInitialEntity.value = null;
+});
+
 onMounted(() => {
   void fetchData();
   unsubscribe = subscribeDataChanged((detail) => {
@@ -214,16 +224,19 @@ onBeforeUnmount(() => {
     <div class="segmented">
       <button
         type="button"
+        id="fieldEntityContractTab"
         :class="{ active: entity === 'contract' }"
         @click="entity = 'contract'"
       >合同字段</button>
       <button
         type="button"
+        id="fieldEntityPartyTab"
         :class="{ active: entity === 'party' }"
         @click="entity = 'party'"
       >相对方字段</button>
       <button
         type="button"
+        id="fieldEntityAssetTab"
         :class="{ active: entity === 'asset' }"
         @click="entity = 'asset'"
       >资产字段</button>

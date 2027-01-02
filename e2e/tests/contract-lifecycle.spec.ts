@@ -188,6 +188,8 @@ test.describe("场景 G：终止 → 重新出租 → 续签", { tag: "@smoke" }
 
     await test.step("重新出租：重叠原租期的新生效合同可保存", async () => {
       const dialog = await openNewContract(page);
+      const createBadge = dialog.locator("#contractCurrentStatusBadge");
+      await expect(createBadge).toHaveCount(0);
       await dialog.locator("#f_contract_title").fill(`E2E 重新出租合同 ${stamp}`);
       await choosePartyB(dialog, tenantName);
       await chooseAsset(dialog, assetName);
@@ -214,12 +216,25 @@ test.describe("场景 G：终止 → 重新出租 → 续签", { tag: "@smoke" }
         .getByRole("dialog")
         .filter({ has: page.getByRole("heading", { name: /编辑合同/ }) });
       await expect(editDialog).toBeVisible();
+      const badge = editDialog.locator("#contractCurrentStatusBadge");
+      await expect(editDialog).toHaveClass(/contract-locked/);
+      await expect(badge).toBeVisible();
+      await expect(badge).toHaveText("生效");
+      await expect(badge).toHaveClass(/\bactive\b/);
+      await expect(badge).toHaveAttribute("aria-label", "当前状态：生效");
+      await editDialog.locator("#f_contract_status").selectOption("归档");
+      await expect(badge).toHaveText("归档");
+      await expect(badge).toHaveClass(/\barchived\b/);
+      await expect(badge).toHaveAttribute("aria-label", "当前状态：归档");
+      await editDialog.locator("#f_contract_status").selectOption("生效");
+      await expect(badge).toHaveText("生效");
       await editDialog.getByRole("button", { name: "续签" }).click();
 
       const renewalDialog = page
         .getByRole("dialog")
         .filter({ has: page.getByRole("heading", { name: /续签自/ }) });
       await expect(renewalDialog).toBeVisible();
+      await expect(renewalDialog.locator("#contractCurrentStatusBadge")).toHaveCount(0);
       await renewalDialog.locator("#f_contract_title").fill(`E2E 续签合同 ${stamp}`);
       await renewalDialog.locator("#f_contract_lease_start").fill(`${year + 1}-01-01`);
       await renewalDialog.locator("#f_contract_lease_end").fill(`${year + 1}-12-31`);

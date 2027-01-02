@@ -9,9 +9,22 @@
 // 入口与首装自动进入打开。
 
 import { ref } from "vue";
+import type { FieldEntity } from "../api/types";
 import { TAB_CHANGE_EVENT } from "./events";
 
 export const currentTab = ref("home");
+
+/**
+ * 进入「字段」页时一次性选中的字段实体页签。
+ * switchTab("fields") 未显式指定时写入默认 "contract"；切到其它 tab 清空。
+ * FieldsView 消费后立即清空，避免残留影响下一次默认入口。
+ */
+export const fieldsInitialEntity = ref<FieldEntity | null>(null);
+
+export interface SwitchTabOptions {
+  /** 仅 tab === "fields" 时生效：进入字段页后选中的字段实体页签。 */
+  entity?: FieldEntity;
+}
 
 export interface TabDefinition {
   id: string;
@@ -69,7 +82,9 @@ export const ONBOARDING_TAB: TabDefinition = {
   label: "新手引导",
 };
 
-export function switchTab(tab: string): void {
+export function switchTab(tab: string, options: SwitchTabOptions = {}): void {
+  fieldsInitialEntity.value =
+    tab === "fields" ? (options.entity ?? "contract") : null;
   currentTab.value = tab;
   window.dispatchEvent(
     new CustomEvent(TAB_CHANGE_EVENT, { detail: { tab } }),

@@ -77,7 +77,7 @@ X-Api-Token: <token>
 | GET | `/api/v1/fields?entity=contract\|party` | 字段定义（运行时新增字段立即可见） |
 | GET | `/api/v1/parties?q=&limit=&offset=` | 相对方列表（按姓名 / 任一证件号码搜索） |
 | GET | `/api/v1/parties/{id}` | 相对方详情（含证件照路径与档案级签名 id） |
-| GET | `/api/v1/contracts?q=&status=&year=&party_id=&limit=&offset=` | 合同列表；`year` 省略即跨年查询；`party_id` 按相对方（甲方或乙方）过滤 |
+| GET | `/api/v1/contracts?q=&status=&year=&signed_month=&party_id=&limit=&offset=` | 合同列表；`year` 省略即跨年查询；`signed_month=YYYY-MM` 按签订日期（`signed_on`）所在月份过滤；`party_id` 按相对方（甲方或乙方）过滤 |
 | GET | `/api/v1/contracts/{id}` | 合同详情（相对方、签名、公章关联、模板版本、PDF 记录） |
 | GET | `/api/v1/templates?q=&limit=&offset=` | 模板版本列表（不含 HTML 正文；PDF 模板含 kind / 页数 / 位置映射元数据） |
 | GET | `/api/v1/templates/{id}` | 模板详情（HTML 模板含正文；PDF 模板含 placements 标定位置） |
@@ -152,6 +152,10 @@ S3 起合同与资产的读取路径附带只读派生字段（不落库）：�
 `active_contract_count`、`current_asset_amount`、`vacant_days`。
 `GET /app/api/v1/assets` 支持 `lease_status=rented|vacant`（与 `status` 叠加），
 `q` 同时匹配当前租户名称；`GET /app/api/v1/contracts` 的 `q` 同时匹配关联资产名称。
+
+- `GET /app/api/v1/contracts`（以及只读 `GET /api/v1/contracts`）与 `GET /app/api/v1/excel/ledger` 均支持查询参数 `signed_month=YYYY-MM`（如 `signed_month=2026-11`）：按合同 `signed_on` 落在该自然月（`YYYY-MM-01` 含至下月 1 日不含）过滤，与 `year`、`status`、`q`、`party_id` 以 AND 叠加。
+- 口径：空值或非法格式（非 `YYYY-MM`、月份不在 `01`–`12` 内）按未设置处理（忽略该参数、返回 HTTP 200，不报错）；`q` 仍只匹配合同编号、标题、相对方名称与关联资产名称，**不匹配 `signed_on`**。
+- 台账导出使用同一过滤口径，导出列、隐藏 `_合同ID` / `_腾手快照` 与文件名规则不变；不提供 `signed_from`/`signed_to` 日期区间参数。
 
 签名会话响应中的 `urls` 是手机可访问的局域网签名页地址，`qr_url` 是二维码
 PNG。二维码中的一次性 token 只出现在 URL 里，不出现在 JSON 响应中。

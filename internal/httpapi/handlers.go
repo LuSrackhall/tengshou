@@ -252,11 +252,12 @@ func (s *Server) handleListDocuments(w http.ResponseWriter, r *http.Request) {
 
 func filter(r *http.Request) model.ListFilter {
 	f := model.ListFilter{
-		Limit:  intParam(r, "limit", 50),
-		Offset: intParam(r, "offset", 0),
-		Query:  strings.TrimSpace(r.URL.Query().Get("q")),
-		Status: strings.TrimSpace(r.URL.Query().Get("status")),
-		Year:   intParam(r, "year", 0),
+		Limit:       intParam(r, "limit", 50),
+		Offset:      intParam(r, "offset", 0),
+		Query:       strings.TrimSpace(r.URL.Query().Get("q")),
+		Status:      strings.TrimSpace(r.URL.Query().Get("status")),
+		Year:        intParam(r, "year", 0),
+		SignedMonth: normalizeSignedMonthParam(r.URL.Query().Get("signed_month")),
 	}
 	if f.Year < 0 {
 		f.Year = 0

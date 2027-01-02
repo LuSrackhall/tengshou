@@ -55,6 +55,7 @@ import LedgerColumnsDialog from "./LedgerColumnsDialog.vue";
 import TerminateContractDialog from "./TerminateContractDialog.vue";
 import { saveDownloadedFile } from "./download";
 import { statusLabel } from "./format";
+import { signedMonthLabel } from "./signedMonth";
 import type { DataChangedDetail } from "../../shell/events";
 import { useContractLedgerInteractions, type ContractListBridge } from "./useContractLedgerInteractions";
 import { useContractListQuery } from "./useContractListQuery";
@@ -119,6 +120,7 @@ const {
   total,
   year,
   statusFilter,
+  signedMonth,
   search,
   activeQuery,
   pendingQuery,
@@ -128,6 +130,7 @@ const {
   loaded,
   selectedIds,
   yearOptions,
+  signedMonthOptions,
   page,
   totalPages,
   resetPage,
@@ -159,6 +162,7 @@ const summary = computed(
     `${year.value ? `${year.value} 年度` : "全部年度"} · 共 ${total.value} 份` +
     (year.value && allYearsTotal.value > 0 ? ` · 全部年度共 ${allYearsTotal.value} 份` : "") +
     (statusFilter.value ? ` · 状态：${statusLabel(statusFilter.value)}` : "") +
+    (signedMonth.value ? ` · 签订月份：${signedMonth.value}` : "") +
     (reminders.value.soon ? ` · 即将到期 ${reminders.value.soon} 份` : "") +
     (reminders.value.expired ? ` · 已到期未续签 ${reminders.value.expired} 份` : "") +
     (activeQuery.value ? ` · 搜索「${activeQuery.value}」` : "") +
@@ -192,6 +196,7 @@ const ledgerBridge: ContractListBridge & { fetchFilteredContracts?: () => Promis
   scheduleReload,
   year,
   statusFilter,
+  signedMonth,
   search,
   page,
 };
@@ -200,6 +205,7 @@ const {
   clearContractSearch,
   showAllContractYears,
   clearContractStatusFilter,
+  clearContractSignedMonthFilter,
   listenLocate,
 } = useContractLedgerInteractions({ bridge: ledgerBridge, onFilterChange });
 
@@ -372,6 +378,7 @@ async function exportLedger(): Promise<void> {
       year: year.value ? Number(year.value) : undefined,
       status: statusFilter.value || undefined,
       q: activeQuery.value || undefined,
+      signed_month: signedMonth.value || undefined,
     });
     saveDownloadedFile(file, "tengshou-ledger.xlsx");
   } catch (error) {
@@ -437,6 +444,13 @@ onBeforeUnmount(() => {
       <option value="terminated">已终止</option>
       <option value="archived">归档</option>
     </select>
+    <label class="inline">签订月份
+      <select id="signedMonthFilter" v-model="signedMonth" aria-label="签订月份" @change="onFilterChange">
+        <option value="">全部月份</option>
+        <option v-for="option in signedMonthOptions" :key="option.value" :value="option.value">{{ option.label }}</option>
+        <option v-if="signedMonth && !signedMonthOptions.some(o => o.value === signedMonth)" :value="signedMonth">{{ signedMonthLabel(signedMonth) }}</option>
+      </select>
+    </label>
     <span class="spacer"></span>
     <button type="button" id="newContractBtn" class="primary" @click="openCreate(null)">新建合同</button>
     <button type="button" id="batchGenerateBtn" :disabled="!selectedIds.length" @click="batchGenerate">
@@ -459,6 +473,7 @@ onBeforeUnmount(() => {
     :search-term="activeQuery"
     :year-filter="year"
     :status-filter-label="statusFilter ? statusLabel(statusFilter) : ''"
+    :signed-month-filter="signedMonth"
     :has-any-contracts="hasAnyContracts"
     @toggle-select="toggleSelect"
     @toggle-all="toggleAll"
@@ -472,6 +487,7 @@ onBeforeUnmount(() => {
     @clear-search="clearContractSearch"
     @show-all-years="showAllContractYears"
     @clear-status-filter="clearContractStatusFilter"
+    @clear-signed-month-filter="clearContractSignedMonthFilter"
   />
   <ListPagination :page="page" :total-pages="totalPages" :total="total" @update:page="onPageChange" />
   <ContractDetailModal

@@ -18,6 +18,7 @@ const props = defineProps<{
   searchTerm: string;
   yearFilter: string;
   statusFilterLabel: string;
+  signedMonthFilter: string;
   hasAnyContracts: boolean;
 }>();
 
@@ -34,6 +35,7 @@ const emit = defineEmits<{
   "clear-search": [];
   "show-all-years": [];
   "clear-status-filter": [];
+  "clear-signed-month-filter": [];
 }>();
 
 // 「当前筛选」行只渲染存在的条件，绝不出现「状态：」空值。
@@ -44,6 +46,9 @@ const filterSummary = computed(() => {
   }
   if (props.statusFilterLabel) {
     parts.push(`状态：${props.statusFilterLabel}`);
+  }
+  if (props.signedMonthFilter) {
+    parts.push(`签订月份：${props.signedMonthFilter}`);
   }
   return parts.join(" · ");
 });
@@ -231,7 +236,7 @@ function onToggleSelect(id: string): void {
                 </div>
               </td>
               <td
-                v-else-if="hasAnyContracts && (yearFilter || statusFilterLabel)"
+                v-else-if="hasAnyContracts && (yearFilter || statusFilterLabel || signedMonthFilter)"
                 class="empty"
                 data-contract-empty="filter"
                 :colspan="fields.length + 3"
@@ -252,6 +257,12 @@ function onToggleSelect(id: string): void {
                       id="contractEmptyClearStatusBtn"
                       @click.stop="emit('clear-status-filter')"
                     >清空状态筛选</button>
+                    <button
+                      v-if="signedMonthFilter"
+                      type="button"
+                      id="contractEmptyClearSignedMonthBtn"
+                      @click.stop="emit('clear-signed-month-filter')"
+                    >清空签订月份筛选</button>
                   </div>
                 </div>
               </td>

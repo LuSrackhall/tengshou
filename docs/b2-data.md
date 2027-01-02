@@ -152,6 +152,7 @@ other 其他 / renewal 续签联动），合同保留在台账并可按「已终
 
 - 合同列表支持 `year=YYYY` 与不传年度（跨年查询）；`/app/api/v1/contracts/years`
   返回各年度数量。年度只是字段/索引，不是分库断档。
+- 合同列表支持 `signed_month=YYYY-MM` 按签订月份筛选（`/app/api/v1/contracts` 与导出台账 `/app/api/v1/excel/ledger` 同口径；非法或空值忽略）。签订月份按 `signed_on` 月份匹配，与年度 `year`、状态 `status`、关键词 `q` 叠加（AND）；关键词 `q` 不匹配 `signed_on`。
 - 变更记录包含创建、修改、删除、字段归档；修改记录字段级 `旧值 → 新值`，
   操作者默认为系统用户，可用 `config.json` 的 `operator` 覆盖。
 

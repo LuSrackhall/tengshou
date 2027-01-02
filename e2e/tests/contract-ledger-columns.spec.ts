@@ -5,6 +5,7 @@
 // 编辑表单中（模板与「导出台账」同理由服务端字段定义驱动，导出全部字段）。
 // 只驱动发布形态 tengshou-cli serve；数据经页面接口准备，断言走界面。
 import type { Locator, Page } from "@playwright/test";
+import { readFileSync } from "node:fs";
 import { expect, test } from "./support/app-fixture";
 import type { AppHandle } from "./support/app";
 import { shot, trackConsoleErrors } from "./support/ui";
@@ -180,13 +181,19 @@ test.describe("合同台账列设置", () => {
       });
       createdContracts.push(contract.id);
       // 30 天内到期的合同：状态列带「即将到期」徽标，默认布局仍不能横向溢出。
+      // 守护（issue #277）：expiring 租期必须同为相对今天的日期（禁止写死固定月日），起租日恒早于到期日。
+      const specSource = readFileSync(testInfo.file, "utf8");
+      expect(specSource, "expiring 夹具租期必须使用相对今天的日期，禁止写死固定月日").toMatch(
+        /const expiring = await seedContract\(page, app, \{(?:(?!\}\);)[\s\S])*?lease_start: localDay\(-30\),\s*lease_end: localDay\(10\),/,
+      );
+      expect(localDay(-30) < localDay(10), "expiring 夹具起租日必须早于到期日").toBe(true);
       const expiring = await seedContract(page, app, {
         party_b_id: tenant.id,
         year,
         title: `E2E 列设置到期合同 ${stamp}`,
         status: "active",
         signed_on: `${year}-01-05`,
-        lease_start: `${year}-02-01`,
+        lease_start: localDay(-30),
         lease_end: localDay(10),
         amount: 2800,
         data: { type: "租赁", monthly_rent: "2800" },

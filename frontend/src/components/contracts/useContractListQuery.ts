@@ -18,6 +18,7 @@ import type {
 } from "../../api/types";
 import { errorMessage, toast } from "../../bridge/app";
 import { useListPagination } from "../../composables/useListPagination";
+import { deriveSignedMonthOptions, normalizeSignedMonth } from "./signedMonth";
 
 export type StatusFilter = "" | ContractStatus;
 
@@ -45,8 +46,10 @@ export function useContractListQuery(options: ContractListQueryOptions) {
   const contracts = ref<Contract[]>([]);
   const total = ref(0);
   const years = ref<YearCount[]>([]);
+  const allContractsForMonths = ref<Contract[]>([]);
   const year = ref("");
   const statusFilter = ref<StatusFilter>("");
+  const signedMonth = ref("");
   const search = ref("");
   const activeQuery = ref("");
   const loaded = ref(false);
@@ -92,6 +95,31 @@ export function useContractListQuery(options: ContractListQueryOptions) {
     return list;
   });
 
+  const signedMonthOptions = computed(() =>
+    deriveSignedMonthOptions(allContractsForMonths.value),
+  );
+
+  async function fetchAllContractsForMonthOptions(
+    seq: number,
+  ): Promise<Contract[]> {
+    const all: Contract[] = [];
+    const pageSize = 500;
+    const maxPages = 200; // 安全阀：最多 200 页（10 万条），防异常 total 导致死循环
+    for (let pages = 0; pages < maxPages; pages += 1) {
+      if (seq !== loadSeq) break; // 过期 loadSeq 尽早终止剩余分页请求
+      const pageData = await listContracts({
+        limit: pageSize,
+        offset: pages * pageSize,
+      });
+      const items = pageData.items ?? [];
+      all.push(...items);
+      if (items.length === 0 || all.length >= (pageData.total ?? all.length)) {
+        break;
+      }
+    }
+    return all;
+  }
+
   function buildQuery(): NonNullable<Parameters<typeof listContracts>[0]> {
     const query: NonNullable<Parameters<typeof listContracts>[0]> = { ...windowQuery.value };
     if (year.value) {
@@ -99,6 +127,10 @@ export function useContractListQuery(options: ContractListQueryOptions) {
     }
     if (statusFilter.value) {
       query.status = statusFilter.value;
+    }
+    const month = normalizeSignedMonth(signedMonth.value);
+    if (month) {
+      query.signed_month = month;
     }
     if (activeQuery.value) {
       query.q = activeQuery.value;
@@ -111,14 +143,21 @@ export function useContractListQuery(options: ContractListQueryOptions) {
     requestInFlight.value = true;
     try {
       if (includeMeta) {
-        const [boot, fieldData, partyData, assetData] = await Promise.all([
+        const [boot, fieldData, partyData, assetData, monthContracts] = await Promise.all([
           getBootstrap(),
           listFields({ archived: "1" }),
           listParties({ limit: 500 }),
           listAssets({ limit: 500 }),
+          // 月份快照拉取失败时保留上次月份选项（静默降级）：主列表与 URL 的
+          // signed_month 过滤不受影响；首次即失败时月份下拉暂只有「全部月份」，
+          // 不弹错误 toast 干扰主流程。
+          fetchAllContractsForMonthOptions(seq).catch(() => null),
         ]);
         if (seq !== loadSeq) {
           return;
+        }
+        if (monthContracts !== null) {
+          allContractsForMonths.value = monthContracts;
         }
         options.bootstrap.value = boot;
         options.fields.value = (fieldData.contract ?? []).filter((field) => !field.archived);
@@ -208,10 +247,12 @@ export function useContractListQuery(options: ContractListQueryOptions) {
 
   async function fetchFilteredContracts(): Promise<Contract[]> {
     try {
+      const month = normalizeSignedMonth(signedMonth.value);
       const data = await listContracts({
         limit: 200,
         ...(year.value ? { year: Number(year.value) } : {}),
         ...(statusFilter.value ? { status: statusFilter.value } : {}),
+        ...(month ? { signed_month: month } : {}),
         ...(activeQuery.value ? { q: activeQuery.value } : {}),
       });
       return (data.items ?? []).slice(0, 200);
@@ -266,6 +307,7 @@ export function useContractListQuery(options: ContractListQueryOptions) {
     total,
     year,
     statusFilter,
+    signedMonth,
     search,
     activeQuery,
     pendingQuery,
@@ -275,6 +317,7 @@ export function useContractListQuery(options: ContractListQueryOptions) {
     loaded,
     selectedIds,
     yearOptions,
+    signedMonthOptions,
     page,
     totalPages,
     windowQuery,

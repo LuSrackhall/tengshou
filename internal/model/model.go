@@ -653,6 +653,10 @@ type ListFilter struct {
 	Status string
 	// Year limits contracts to one contract year; 0 means all years.
 	Year int
+	// SignedMonth limits contracts by signing month in YYYY-MM format (matched
+	// against signed_on); empty means all months. Used by contract list and
+	// ledger export filters only.
+	SignedMonth string
 	// ContractID limits signature assets or output documents to one contract;
 	// empty means all.
 	ContractID string

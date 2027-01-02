@@ -383,6 +383,15 @@ func (r *Reader) ListContracts(ctx context.Context, f model.ListFilter) (model.L
 		where = append(where, "year = ?")
 		args = append(args, f.Year)
 	}
+	if month := strings.TrimSpace(f.SignedMonth); len(month) == 7 {
+		if start, err := time.Parse("2006-01", month); err == nil {
+			end := start.AddDate(0, 1, 0)
+			// 半开区间保证 [本月 1 日, 下月 1 日)；追加 LIKE 守卫排除非标准
+			// 自由文本（如 2026/11/22 在 ASCII 排序下会落入 2026-12 区间）。
+			where = append(where, "signed_on >= ? AND signed_on < ? AND signed_on LIKE ?")
+			args = append(args, start.Format("2006-01-02"), end.Format("2006-01-02"), start.Format("2006-01")+"-%")
+		}
+	}
 	if partyID := strings.TrimSpace(f.PartyID); partyID != "" {
 		where = append(where, "(party_a_id = ? OR party_b_id = ?)")
 		args = append(args, partyID, partyID)

@@ -334,6 +334,8 @@ export type ContractsQuery = ListQuery & {
   year?: number;
   status?: ContractStatus;
   party_id?: string;
+  /** 签订月份筛选（YYYY-MM），与年度/状态/关键词以 AND 叠加；空/省略为全部月份。 */
+  signed_month?: string;
 };
 
 export type DocumentsQuery = ListQuery & {
@@ -372,6 +374,8 @@ export type ExcelLedgerQuery = {
   year?: number;
   status?: ContractStatus;
   q?: string;
+  /** 签订月份筛选（YYYY-MM），与年度/状态/关键词以 AND 叠加；空/省略为全部月份。 */
+  signed_month?: string;
 };
 
 // ---------- 查询响应（少量内联包装） ----------

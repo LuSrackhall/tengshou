@@ -14,6 +14,7 @@ export interface ContractListBridge {
   scheduleReload: (delay?: number) => void;
   year: { value: string };
   statusFilter: { value: string };
+  signedMonth: { value: string };
   search: { value: string };
   page: { value: number };
 }
@@ -45,11 +46,13 @@ export function useContractLedgerInteractions(options: {
     const hadFilters =
       bridge.year.value !== "" ||
       bridge.statusFilter.value !== "" ||
+      bridge.signedMonth.value !== "" ||
       bridge.search.value !== "" ||
       bridge.page.value !== 1;
     if (hadFilters) {
       bridge.year.value = "";
       bridge.statusFilter.value = "";
+      bridge.signedMonth.value = "";
       bridge.search.value = "";
       bridge.resetPage();
       // 清空 search 由 watch(search) 在微任务内立即置 activeQuery="" 并触发
@@ -102,6 +105,11 @@ export function useContractLedgerInteractions(options: {
     onFilterChange();
   }
 
+  function clearContractSignedMonthFilter(): void {
+    bridge.signedMonth.value = "";
+    onFilterChange();
+  }
+
   function listenLocate(): () => void {
     window.addEventListener(LOCATE_ENTITY_EVENT, onLocateEntity);
     window.addEventListener(TAB_CHANGE_EVENT, onTabChangeClear);
@@ -116,6 +124,7 @@ export function useContractLedgerInteractions(options: {
     clearContractSearch,
     showAllContractYears,
     clearContractStatusFilter,
+    clearContractSignedMonthFilter,
     listenLocate,
   };
 }
